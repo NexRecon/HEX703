@@ -1,0 +1,19 @@
+# secrets
+.env
+*.env
+!*.env.example
+*.pem
+*.key
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# local / generated
+.claude/settings.local.json
+data/
+backups/
+*.log

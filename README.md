@@ -1,0 +1,16 @@
+# HEX703
+
+The company's private threat-intelligence platform: **official OpenCTI** (unmodified, LTS)
+plus our own add-ons — source connectors, asset scoring, alerting and reports.
+
+**Status:** foundations. Nothing runs yet; see [ROADMAP.md](ROADMAP.md).
+
+| Read | For |
+|---|---|
+| [AGENTS.md](AGENTS.md) | the rules (humans and AI agents) |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | setup and daily flow |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | the map: components, lanes, environments |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | why things are the way they are |
+| [ROADMAP.md](ROADMAP.md) | milestones; live status on the HEX703 project board |
+
+Private: do not share code, data or logs outside the company.
