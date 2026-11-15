@@ -13,6 +13,8 @@ cp deploy/.env.example deploy/.env                   # non-secret settings; adju
 deploy/init-secrets.sh                               # secrets, see docs/SECRETS.md
 ```
 
+Then start the stack with [docs/runbook.md](docs/runbook.md).
+
 ## Daily flow
 
 1. Pick an issue in **Todo** on the HEX703 board, assign yourself, set **In progress**.
