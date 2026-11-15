@@ -44,7 +44,9 @@ Read `docs/ARCHITECTURE.md` (the map) and `docs/DECISIONS.md` (why) before your 
   touching money, secrets or redaction) ships with a test that fails without the change.
 - **Conventional commits:** `feat(connector-leakradar): skip records already sent (#12)`.
 - **Squash merge** into `main`. `main` is always deployable; CI must be green.
-- **Review:** the repo owner approves every PR. Agent-written PRs are reviewed like any other.
+- **Review:** `/hexchecker` reviews and merges PRs for the owner (§5). A PR that fails any
+  check stays open with a comment listing what to fix. PRs that change `AGENTS.md`,
+  `CLAUDE.md` or `/hexchecker` itself are merged by the owner only.
 
 ## 4. Definition of done
 
@@ -57,8 +59,21 @@ Every mission is a GitHub issue on the **HEX703** project board with one status:
 **Todo → In progress → Done**, or **Skipped** (with a one-line reason in the issue).
 - Starting: assign yourself, set **In progress**, then create the branch.
 - Blocked or parked: comment why, set **Skipped**, unassign.
-- Finished: the PR says `Closes #<n>`; merging closes it and moves it to **Done**.
-Agents update the board with `gh` the same way humans do.
+- Finished: the PR says `Closes #<n>`; when it is merged, set **Done**.
+
+Update the board with one command (humans and agents alike):
+
+```bash
+.github/scripts/board.sh <issue#> "In progress"   # or Todo | Done | Skipped
+```
+
+**Agents must update the board at every status change** — when they start an issue,
+park it, or finish it — without being asked. A task without an issue gets one first
+(`gh issue create`, then `board.sh <n> "In progress"`).
+
+**Agents run `/hexchecker` themselves** as soon as their PR is ready — no human step.
+It merges what passes and sets the issue to **Done**; if it blocks the PR, the agent fixes
+it and runs it again (at most 3 rounds), then moves on to the next issue.
 
 ## 6. Agent-specific rules
 
