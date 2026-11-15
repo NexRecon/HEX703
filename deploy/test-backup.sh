@@ -14,6 +14,7 @@ name: $project
 services:
   app:
     image: busybox:1.37.0
+    init: true # forwards SIGTERM so stop does not wait out backup.sh's 120 s grace period
     command: ["sleep", "3600"]
     volumes: ["data:/data"]
 volumes:
@@ -55,6 +56,34 @@ n=$(find "$t/bk" -mindepth 1 -maxdepth 1 -name '20*Z' | wc -l)
 echo "BACKUP_ENABLED=false" >>"$d/.env"; sleep 1; "$here/backup.sh" >/dev/null
 [ "$(find "$t/bk" -mindepth 1 -maxdepth 1 -name '20*Z' | wc -l)" = "$n" ] || fail "BACKUP_ENABLED=false still backed up"
 sed -i '/BACKUP_ENABLED/d' "$d/.env"
+
+newest() { find "$t/bk" -mindepth 1 -maxdepth 1 -name '20*Z' | sort | tail -1; }
+
+# .env values with quotes and inline comments are read like compose reads them
+printf 'BACKUP_DIR="../bk"   # local\nBACKUP_ENABLED="true" # on\nBACKUP_KEEP='"'"'2'"'"'\n' >"$d/.env"
+before=$(newest); sleep 1; "$here/backup.sh" >/dev/null
+[ "$(newest)" != "$before" ] || fail "quoted BACKUP_ENABLED/BACKUP_DIR did not back up to ../bk"
+[ ! -e "$d/\"" ] && [ -z "$(find "$d" -maxdepth 1 -name '20*Z')" ] || fail "backup landed inside deploy/"
+
+for bad in "BACKUP_ENABLED=yes" "BACKUP_DIR=/" "BACKUP_DIR=.." "BACKUP_KEEP=0"; do
+  printf 'BACKUP_DIR=../bk\n%s\n' "$bad" >"$d/.env"
+  if "$here/backup.sh" >/dev/null 2>&1; then fail "accepted $bad"; fi
+done
+printf 'BACKUP_DIR=../bk\nBACKUP_KEEP=2\n' >"$d/.env"
+
+# a lock held by another run makes backup refuse
+flock "/run/lock/hex703-$project.lock" sleep 5 &
+sleep 1
+if "$here/backup.sh" >/dev/null 2>&1; then fail "backup ran while locked"; fi
+wait
+
+# a truncated archive is refused before any data is touched
+b=$(newest); bad="$t/broken"; mkdir "$bad"; cp -r "$b/secrets" "$b/env" "$bad/"
+docker run --rm -v "$b:/src:ro" -v "$bad:/dst" busybox:1.37.0 sh -c 'head -c 100 /src/data.tgz > /dst/data.tgz'
+"${c[@]}" exec -T app sh -c 'echo keep-me > /data/marker'
+if "$here/restore.sh" "$bad" --yes >/dev/null 2>&1; then fail "restore accepted a truncated archive"; fi
+[ "$("${c[@]}" exec -T app cat /data/marker)" = keep-me ] || fail "failed restore changed the data"
+running || fail "failed restore stopped the stack"
 
 "${c[@]}" stop >/dev/null; sleep 1; "$here/backup.sh" >/dev/null
 [ -z "$("${c[@]}" ps --services --status running)" ] || fail "a stopped stack was started by backup"
