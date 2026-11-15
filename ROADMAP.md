@@ -28,7 +28,7 @@ UI listens on the local machine only.
 - `libs/hex_common`: settings from env, secrets from files (D11), `t()` with `locales/en.json` / `ar.json`
 
 ## M1 — OpenCTI core stack on Ubuntu
-- `deploy/docker-compose.yml`: OpenCTI LTS, worker, Elasticsearch, Redis, RabbitMQ,
+- `deploy/docker-compose.yml`: OpenCTI (pinned release, D12), worker, Elasticsearch, Redis, RabbitMQ,
   S3 storage — every image pinned, loopback-only ports, healthchecks
 - `deploy/.env.example` with dev (14 GB laptop, lean) and prod (64 GB PC) sizing;
   secret files listed in `docs/SECRETS.md`
@@ -45,7 +45,7 @@ UI listens on the local machine only.
 
 ## M3 — Upgrade guard
 - `compat/`: list of OpenCTI GraphQL types/fields we use + checker script
-- CI job: run the checker against the current LTS and the newest OpenCTI release
+- CI job: run the checker against our pinned OpenCTI release and the newest one
 
 ## M4 — Official feeds + CVE view
 - Official connectors: MITRE ATT&CK, CVE (NVD), CISA KEV, AlienVault OTX, VirusTotal, EPSS — pinned images, keys as secret files

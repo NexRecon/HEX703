@@ -22,7 +22,7 @@ included. **Why:** OpenCTI already stores, searches and visualises intelligence;
 extra system costs memory, upgrades and attack surface. A component comes back only
 through a roadmap issue that shows the need.
 
-## D4 — Prod on OpenCTI LTS; CI also tests the newest release (2026-11-15)
+## D4 — Prod on OpenCTI LTS; CI also tests the newest release (2026-11-15) — superseded by D12
 **Why:** LTS gives stable official updates; testing the newest release shows breaking
 changes early.
 
@@ -66,3 +66,12 @@ reads `<NAME>_FILE`; services refuse to start while a placeholder remains. Image
 only read environment variables get a per-service gitignored env file.
 **Why:** secrets stay out of `docker inspect`, environment dumps and logs, and each one
 can be rotated alone. Secrets never pass through chat or issue text.
+
+## D12 — Pin an exact OpenCTI release; no LTS (2026-11-15, supersedes D4)
+**Decision:** run an exact regular OpenCTI release (`7.YYMMDD.N`) set in one place,
+`OPENCTI_VERSION` in `deploy/.env`. Upgrade on purpose: bump the value once the `compat/`
+check passes against the new release. **Why:** the `-lts` images block the UI and API
+until an LTS license is activated (`LTS_REQUIRED_ACTIVATION`), which conflicts with D5
+(Community Edition only). Tested 2026-11-15: `7.261109.0` runs fully as Community
+Edition. **Consequence:** no vendor long-term branch; the compat check (M3) and a
+tested backup (M1) are what make upgrades safe.
