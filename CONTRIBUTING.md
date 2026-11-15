@@ -17,7 +17,13 @@ cp deploy/.env.example deploy/.env                   # ask the owner for real va
 1. Pick an issue in **Todo** on the HEX703 board, assign yourself, set **In progress**.
 2. `git switch -c feat/<issue#>-<slug>`
 3. Make the smallest complete change, with tests.
-4. Run what CI runs (commands land here with milestone M0).
+4. Run what CI runs, from the repo root:
+   ```bash
+   uv sync                  # Python 3.12 venv with every workspace package and dev tool
+   uv run ruff check        # lint
+   uv run ruff format --check
+   uv run pytest            # all tests under libs/ (connectors/ and services/ join as they appear)
+   ```
 5. Push and open a PR: fill the template, include `Closes #<issue#>`.
 6. The owner reviews; fix comments in new commits; it is squash-merged.
 
