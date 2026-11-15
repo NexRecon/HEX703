@@ -24,6 +24,9 @@ line-length = 100
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B"]
 
+[tool.ruff.lint.isort]
+known-first-party = ["hex_common"]
+
 [tool.pytest.ini_options]
 testpaths = ["libs"]
 addopts = "--import-mode=importlib"
