@@ -21,9 +21,12 @@ write() {
   fi
 }
 
-count=$(find secrets -mindepth 1 -maxdepth 1 | wc -l)
-if [ "$count" -gt 0 ] && [ "$count" -lt 4 ]; then
-  echo "secrets/ is partly filled; shared values could disagree. Fix by hand (docs/SECRETS.md)." >&2
+# The core files share generated values: create all four or none, never a mix.
+core=(opencti.env worker.env minio.env rabbitmq.env)
+present=0
+for f in "${core[@]}"; do [ -e "secrets/$f" ] && present=$((present + 1)); done
+if [ "$present" -gt 0 ] && [ "$present" -lt "${#core[@]}" ]; then
+  echo "secrets/ has only $present of ${core[*]}; shared values would disagree. Fix by hand (docs/SECRETS.md)." >&2
   exit 1
 fi
 

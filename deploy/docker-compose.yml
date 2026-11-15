@@ -16,7 +16,7 @@ services:
     image: busybox:1.37.0
     volumes:
       - ./secrets:/secrets:ro
-    command: ["sh", "-c", "if grep -rl CHANGE_ME /secrets; then echo 'placeholder secrets above: fill them in' >&2; exit 1; fi"]
+    command: ["sh", "-c", "grep -rl CHANGE_ME /secrets; rc=$$?; if [ $$rc -eq 0 ]; then echo 'placeholder secrets above: fill them in' >&2; exit 1; elif [ $$rc -ne 1 ]; then echo 'cannot read /secrets' >&2; exit 2; fi"]
 
   redis:
     image: redis:8.10.3
@@ -51,7 +51,7 @@ services:
         hard: 65536
     depends_on: *secrets-checked
     healthcheck:
-      test: ["CMD-SHELL", "curl -s http://localhost:9200/_cluster/health?wait_for_status=yellow >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "curl -sf http://localhost:9200/_cluster/health?wait_for_status=yellow >/dev/null || exit 1"]
       interval: 5s
       timeout: 3s
       retries: 50
