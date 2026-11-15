@@ -1,4 +1,5 @@
 # secrets
+deploy/secrets/
 .env
 *.env
 !*.env.example
