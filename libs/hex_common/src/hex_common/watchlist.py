@@ -55,7 +55,7 @@ def parse(node: dict) -> Term:
         if key == "alert" and arg:
             alerts.add(arg)
         elif key == "min-score":
-            if arg.isdigit() and int(arg) <= 100:
+            if arg.isascii() and arg.isdigit() and int(arg) <= 100:  # "²".isdigit() is True
                 scores.append(int(arg))
             else:
                 log.warning("ignoring label %r: min-score takes 0-100", label["value"])

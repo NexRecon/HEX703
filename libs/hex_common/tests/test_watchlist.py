@@ -59,7 +59,9 @@ def test_lowest_min_score_wins():
     assert watchlist.parse(node("Text", "k", "min-score:80", "min-score:40")).min_score == 40
 
 
-@pytest.mark.parametrize("bad", ["min-score:abc", "min-score:101", "min-score:", "min-score:-5"])
+@pytest.mark.parametrize(
+    "bad", ["min-score:abc", "min-score:101", "min-score:", "min-score:-5", "min-score:²"]
+)
 def test_bad_min_score_is_ignored_and_logged(bad, caplog):
     with caplog.at_level(logging.WARNING):
         assert watchlist.parse(node("Text", "k", bad)).min_score is None
