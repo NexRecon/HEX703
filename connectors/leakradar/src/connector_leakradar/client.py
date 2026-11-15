@@ -26,6 +26,16 @@ FREE_PATHS = [
 ]
 
 
+class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect would skip FREE_PATHS and carry the token elsewhere: surface it as an error."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_NO_REDIRECTS = urllib.request.build_opener(_RefuseRedirect)
+
+
 class LeakRadarError(RuntimeError):
     """A failed LeakRadar call. Carries the HTTP status when there is one."""
 
@@ -45,7 +55,7 @@ class LeakRadarClient:
         base_url: str = BASE_URL,
         timeout: float = 30.0,
         retries: int = 3,
-        opener=urllib.request.urlopen,
+        opener=None,
     ):
         if not token:
             raise LeakRadarError("LeakRadar token is empty")
@@ -53,7 +63,7 @@ class LeakRadarClient:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.retries = retries
-        self._open = opener  # injectable: tests never touch the network
+        self._open = opener or _NO_REDIRECTS.open  # injectable: tests never touch the network
 
     def _get(self, path: str, params: dict | None = None):
         params = params or {}
@@ -79,9 +89,10 @@ class LeakRadarClient:
                 with self._open(request, timeout=self.timeout) as response:
                     return json.loads(response.read().decode("utf-8") or "{}")
             except urllib.error.HTTPError as e:
+                e.close()
                 if e.code == 401:
                     raise LeakRadarError("LeakRadar rejected the token (401)", 401) from None
-                if 400 <= e.code < 500 and e.code != 429:
+                if e.code < 500 and e.code != 429:  # 3xx too: redirects are refused
                     raise LeakRadarError(f"LeakRadar GET {path}: {e.code}", e.code) from None
                 last = f"HTTP {e.code}"
             except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
@@ -93,7 +104,9 @@ class LeakRadarClient:
     def notifications(self) -> list[dict]:
         """The account's monitors (what LeakRadar watches), with their auto_unlock setting."""
         data = self._get("/notifications")
-        return data if isinstance(data, list) else []
+        if not isinstance(data, list):  # never hide monitors: the auto_unlock warning reads them
+            raise LeakRadarError("LeakRadar /notifications did not return a list")
+        return data
 
     def notification_runs(self, page_size: int = 20) -> list[dict]:
         """The newest notification runs (what fired), newest first."""

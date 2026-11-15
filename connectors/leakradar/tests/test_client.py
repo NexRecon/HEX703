@@ -1,6 +1,8 @@
+import http.server
 import io
 import json
 import logging
+import threading
 import urllib.error
 import urllib.parse
 
@@ -159,3 +161,35 @@ def test_dry_run_reads_and_summarises_only(caplog):
     assert "auto_unlock on" in caplog.text and "corp.example" in caplog.text
     assert "run 7" in caplog.text and "3 items read" in caplog.text
     assert {r.get_method() for r in api.requests} == {"GET"}
+
+
+def test_default_opener_refuses_redirects():
+    """A 302 must not be followed: it would skip FREE_PATHS and carry the token elsewhere."""
+    hits = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append((self.path, self.headers.get("Authorization")))
+            self.send_response(302)
+            self.send_header("Location", "/search/advanced/unlock")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        c = LeakRadarClient(TOKEN, base_url=f"http://127.0.0.1:{server.server_port}")
+        with pytest.raises(LeakRadarError) as e:
+            c.notifications()
+    finally:
+        server.shutdown()
+    assert e.value.status == 302
+    assert [path for path, _ in hits] == ["/notifications"]  # not followed, not retried
+
+
+def test_notifications_that_are_not_a_list_fail_loudly():
+    c, _ = make({"/notifications": {"items": [{"auto_unlock": True}]}})
+    with pytest.raises(LeakRadarError):
+        c.notifications()
