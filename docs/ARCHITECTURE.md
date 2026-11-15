@@ -6,8 +6,9 @@
              ┌──────────────────── HEX703 (private) ────────────────────┐
  Sources     │  our add-ons (Python 3.12 + pycti)        official OpenCTI │  Analysts
  LeakRadar ──┼─> connectors/leakradar ─┐                 (unmodified, LTS)│
- RSS feeds ──┼─> connectors/rss ───────┼──> OpenCTI API ──> OpenCTI ──────┼─> OpenCTI UI
- NVD / KEV ──┼─> official connectors ──┘                     │           │
+ RSS feeds ──┼─> connectors/rss ───────┤
+ Telegram ───┼─> connectors/telegram ──┼──> OpenCTI API ──> OpenCTI ──────┼─> OpenCTI UI
+ NVD/KEV/VT ─┼─> official connectors ──┘                     │           │
  OTX / MITRE │   (opencti/connector-* images, no code)       │ stream    │
              │                                               v           │
              │   services/alerting  <── OpenCTI live stream               ├─> Telegram / Slack / email
@@ -22,7 +23,9 @@
 - **Our connectors** exist only for sources with no official connector (LeakRadar, our RSS
   choices). They turn source records into STIX 2.1 and send them through `pycti`.
 - **Our services** read from OpenCTI (API or live stream) and act: alerts, reports.
-- **Scoring against company assets** happens in our connectors before data reaches
+- **The watchlist** (company assets and any term to watch) and the alert rules are
+  labelled objects in OpenCTI itself (D9); connectors and services read them via the API.
+- **Scoring against the watchlist** happens in our connectors before data reaches
   OpenCTI, so OpenCTI holds the score as a normal field (confidence, labels, score).
 
 ## Repository layout and lanes
@@ -46,9 +49,10 @@ Folders appear when their first roadmap issue creates them, not before.
 
 | | dev | prod |
 |---|---|---|
-| Where | developer laptop (~14 GB RAM) | Ubuntu PC, 32 GB |
-| OpenCTI | same LTS version as prod, small Elasticsearch heap | LTS, full sizing |
+| Where | developer laptop (Ubuntu 26.04, 14 GB RAM) | office PC (Ubuntu 26.04, 64 GB RAM, 2 TB) |
+| OpenCTI | same LTS version as prod, lean profile (small Elasticsearch heap, one worker) | LTS, full sizing |
 | Data | real sources with dry-run / low limits (e.g. LeakRadar never spends points) | real sources, full limits |
+| Access | local machine only | local machine first, office LAN next, VPN later |
 | Difference | values in `.env` only — same compose file | |
 
 ## Upgrades

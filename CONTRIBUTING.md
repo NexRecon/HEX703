@@ -2,7 +2,7 @@
 
 Read [AGENTS.md](AGENTS.md) first — it holds the rules. This file is the how-to.
 
-## Setup (Ubuntu 24.04)
+## Setup (Ubuntu 26.04)
 
 ```bash
 sudo apt install -y git docker.io docker-compose-v2   # or Docker's own packages
