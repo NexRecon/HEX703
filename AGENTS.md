@@ -19,8 +19,11 @@ Read `docs/ARCHITECTURE.md` (the map) and `docs/DECISIONS.md` (why) before your 
    features (they use a separate commercial license) unless `docs/DECISIONS.md` says so.
 3. **Private by default.** This repo, its data and its deployment stay inside the company.
    Never paste code, logs, indicators or data into public services, issues or gists.
-4. **No secrets in git.** `.env` is gitignored; `.env.example` holds placeholders only.
-   Real secrets are shared privately. A committed secret is an incident: tell the owner.
+4. **No secrets in git.** Each secret is its own gitignored file under `deploy/secrets/`,
+   listed in `docs/SECRETS.md`; code reads `<NAME>_FILE` and refuses a placeholder (D11).
+   `.env` (non-secret settings) is gitignored too; `.env.example` holds placeholders only.
+   Real secrets are filled in by hand and never pass through chat, issues or PRs.
+   A committed secret is an incident: tell the owner.
 5. **No data in git.** No leak records, indicators, samples or dumps — real or fake.
    Dev uses the real stores; tests build the small records they need in code.
 6. **English in code.** Identifiers, comments, logs, commits, docs: English.
