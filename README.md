@@ -12,6 +12,7 @@ plus our own add-ons — source connectors, asset scoring, alerting and reports.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | the map: components, lanes, environments |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | why things are the way they are |
 | [docs/runbook.md](docs/runbook.md) | start, stop, log in, upgrade the stack |
+| [docs/watchlist.md](docs/watchlist.md) | add what HEX703 watches, and alert rules |
 | [ROADMAP.md](ROADMAP.md) | milestones; live status on the HEX703 project board |
 
 Private: do not share code, data or logs outside the company.
