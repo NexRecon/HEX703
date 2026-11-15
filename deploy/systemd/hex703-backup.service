@@ -7,3 +7,5 @@ After=docker.service
 Type=oneshot
 # @REPO@ is replaced with the repo path at install time (docs/runbook.md, Backup)
 ExecStart=@REPO@/deploy/backup.sh
+# then apply the retention switches (rules in OpenCTI, Docker temp files)
+ExecStart=@REPO@/deploy/retention.sh

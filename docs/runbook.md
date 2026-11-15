@@ -62,6 +62,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now hex703-backup.timer
 systemctl list-timers hex703-backup.timer             # next run
 ```
 
+After updating `deploy/systemd/`, re-run the three install commands above.
 To pause backups set `BACKUP_ENABLED=false`; for the NAS set `BACKUP_DIR=/mnt/<nas>/hex703`.
 
 ## Restore
@@ -77,6 +78,31 @@ sudo docker compose -f deploy/docker-compose.yml up -d --wait --wait-timeout 600
 On a new machine (empty `deploy/secrets/`) the backup's secrets are copied in. If
 `deploy/secrets/` holds different secrets, restore refuses: move it aside first
 (`sudo mv deploy/secrets deploy/secrets.old`), restore, and delete the old copy once it works.
+
+## Retention
+
+Switches in `deploy/.env` (days, `0` = off). OpenCTI's own retention rules do the deleting,
+so `deploy/retention.sh` only sets the rules named `hex703 <scope>` and prunes Docker temp
+files. It runs after each nightly backup; run it by hand after changing a switch.
+
+| Switch | Removes | Default |
+|---|---|---|
+| `RETENTION_DATA_DAYS` + `RETENTION_DATA_TYPES` | intel older than N days, only the listed types | off |
+| `RETENTION_FILES_DAYS` | imported files | off |
+| `RETENTION_TEMP_DAYS` | abandoned import workbenches, unused Docker images and build cache | 7 |
+| `RETENTION_HISTORY_DAYS` | change history | off |
+
+**Keep-list:** objects labelled `hex-keep` (anything you want to keep) or `hex-watch` (the
+watchlist, D9) are never deleted. Add the label in the OpenCTI UI.
+
+```bash
+sudo deploy/retention.sh --plan      # what the switches ask for (no changes)
+sudo deploy/retention.sh --dry-run   # plus how many objects each rule would delete now
+sudo deploy/retention.sh             # apply
+```
+
+Container logs are capped at 3 x 50 MB per service in `deploy/docker-compose.yml`; backups
+are capped by `BACKUP_KEEP`.
 
 ## Upgrade OpenCTI (D12)
 
