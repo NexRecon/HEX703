@@ -74,7 +74,7 @@ done
 keep_ids=()
 for l in "${keep[@]}"; do
   if [ "$mode" = apply ]; then
-    id=$(gql 'mutation($v: String!) { labelAdd(input: {value: $v}) { id } }' "$(jq -n --arg v "$l" '{v: $v}')" | jq -r .data.labelAdd.id)
+    id=$(gql 'mutation($v: String!) { labelAdd(input: {value: $v}) { id } }' "$(jq -n --arg v "$l" '{v: $v}')" | jq -er .data.labelAdd.id)
   else
     id=$(gql 'query($v: String) { labels(search: $v, first: 50) { edges { node { id value } } } }' "$(jq -n --arg v "$l" '{v: $v}')" |
       jq -r --arg v "$l" '[.data.labels.edges[].node | select(.value == $v) | .id][0] // empty')
@@ -95,8 +95,13 @@ filters() { # filter group JSON for a scope
          then [{key: ["objectLabel"], values: $ARGS.positional, operator: "not_eq", mode: "and"}] else [] end))
   }' "${keep_ids[@]}"
 }
-input() { jq -cn --arg s "$1" --argjson d "${want[$1]}" --arg f "$(filters "$1")" \
-  '{name: ("hex703 " + $s), scope: $s, max_retention: $d, retention_unit: "days", filters: $f}'; }
+input() { # plain assignment first: a failed filters() must stop here, never store filters ""
+  local f
+  f=$(filters "$1")
+  if [ "$1" = knowledge ] && [ -z "$f" ]; then echo "empty knowledge filter; no rule changed" >&2; exit 1; fi
+  jq -cn --arg s "$1" --argjson d "${want[$1]}" --arg f "$f" \
+    '{name: ("hex703 " + $s), scope: $s, max_retention: $d, retention_unit: "days", filters: $f}'
+}
 existing() { gql 'query { retentionRules(search: "hex703", first: 50) { edges { node { id name } } } }' |
   jq -r --arg n "hex703 $1" '.data.retentionRules.edges[].node | select(.name == $n) | .id'; }
 
