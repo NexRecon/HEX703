@@ -5,7 +5,7 @@
 ```text
              ┌──────────────────── HEX703 (private) ────────────────────┐
  Sources     │  our add-ons (Python 3.12 + pycti)        official OpenCTI │  Analysts
- LeakRadar ──┼─> connectors/leakradar ─┐                 (unmodified, CE)  │
+ LeakRadar ──┼─> connectors/leakradar ─┐                 (unmodified, CE) │
  RSS feeds ──┼─> connectors/rss ───────┤
  Telegram ───┼─> connectors/telegram ──┼──> OpenCTI API ──> OpenCTI ──────┼─> OpenCTI UI
  NVD/KEV/VT ─┼─> official connectors ──┘                     │           │
