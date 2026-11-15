@@ -1,0 +1,145 @@
+# HEX703 core stack: official OpenCTI (unmodified) and its dependencies.
+# Based on github.com/OpenCTI-Platform/docker (master, 2026-11-15) without XTM One,
+# xtm-composer and the bundled connectors; every image pinned; only the UI is published,
+# on ${OPENCTI_BIND} (127.0.0.1 by default). Values: .env (see .env.example), secrets:
+# secrets/*.env (see docs/SECRETS.md, created by init-secrets.sh).
+name: hex703
+
+x-secrets-checked: &secrets-checked
+  secrets-check:
+    condition: service_completed_successfully
+
+services:
+  # Refuses to start the stack while any secret file still holds a placeholder (D11).
+  # Prints only file names, never values.
+  secrets-check:
+    image: busybox:1.37.0
+    volumes:
+      - ./secrets:/secrets:ro
+    command: ["sh", "-c", "grep -rl CHANGE_ME /secrets; rc=$$?; if [ $$rc -eq 0 ]; then echo 'placeholder secrets above: fill them in' >&2; exit 1; elif [ $$rc -ne 1 ]; then echo 'cannot read /secrets' >&2; exit 2; fi"]
+
+  redis:
+    image: redis:8.10.3
+    restart: always
+    volumes:
+      - redisdata:/data
+    depends_on: *secrets-checked
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.21
+    restart: always
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    environment:
+      - discovery.type=single-node
+      - xpack.ml.enabled=false
+      - xpack.security.enabled=false # not published; reachable only inside the compose network
+      - thread_pool.search.queue_size=5000
+      - logger.org.elasticsearch.discovery=ERROR
+      - "ES_JAVA_OPTS=-Xms${ELASTIC_MEMORY_SIZE:?} -Xmx${ELASTIC_MEMORY_SIZE:?}"
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    depends_on: *secrets-checked
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9200/_cluster/health?wait_for_status=yellow >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 50
+
+  minio:
+    image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z
+    restart: always
+    command: server /data
+    env_file: secrets/minio.env
+    volumes:
+      - s3data:/data
+    depends_on: *secrets-checked
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  rabbitmq:
+    image: rabbitmq:4.3.7-management
+    restart: always
+    env_file: secrets/rabbitmq.env
+    environment:
+      - RABBITMQ_NODENAME=rabbit01@localhost
+    volumes:
+      - ./rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
+      - amqpdata:/var/lib/rabbitmq
+    depends_on: *secrets-checked
+    healthcheck:
+      test: rabbitmq-diagnostics -q ping
+      interval: 30s
+      timeout: 30s
+      retries: 3
+
+  opencti:
+    image: opencti/platform:${OPENCTI_VERSION:?}
+    restart: always
+    env_file: secrets/opencti.env
+    environment:
+      - NODE_OPTIONS=--max-old-space-size=${OPENCTI_NODE_MEMORY_MB:?}
+      - APP__PORT=8080
+      - APP__BASE_URL=${OPENCTI_BASE_URL:?}
+      - APP__ADMIN__EMAIL=${OPENCTI_ADMIN_EMAIL:?}
+      - REDIS__HOSTNAME=redis
+      - REDIS__PORT=6379
+      - ELASTICSEARCH__URL=http://elasticsearch:9200
+      - ELASTICSEARCH__NUMBER_OF_REPLICAS=0
+      - MINIO__ENDPOINT=minio
+      - MINIO__PORT=9000
+      - MINIO__USE_SSL=false
+      - RABBITMQ__HOSTNAME=rabbitmq
+      - RABBITMQ__PORT=5672
+      - RABBITMQ__PORT_MANAGEMENT=15672
+      - RABBITMQ__MANAGEMENT_SSL=false
+      - PROVIDERS__LOCAL__STRATEGY=LocalStrategy
+    ports:
+      - "${OPENCTI_BIND:?}:${OPENCTI_PORT:?}:8080"
+    depends_on:
+      redis:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      # $$ = read inside the container, so the key never lands in the compose file
+      test: ["CMD-SHELL", "wget -qO- \"http://localhost:8080/health?health_access_key=$$APP__HEALTH_ACCESS_KEY\" >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  worker:
+    image: opencti/worker:${OPENCTI_VERSION:?}
+    restart: always
+    env_file: secrets/worker.env
+    environment:
+      - OPENCTI_URL=http://opencti:8080
+    deploy:
+      mode: replicated
+      replicas: ${WORKER_REPLICAS:?}
+    depends_on:
+      opencti:
+        condition: service_healthy
+
+volumes:
+  esdata:
+  s3data:
+  redisdata:
+  amqpdata:

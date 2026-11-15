@@ -9,7 +9,8 @@ sudo apt install -y git docker.io docker-compose-v2   # or Docker's own packages
 curl -LsSf https://astral.sh/uv/install.sh | sh      # Python tooling
 gh auth login                                        # GitHub CLI
 git clone https://github.com/HEX-TEAM703/HEX703.git && cd HEX703
-cp deploy/.env.example deploy/.env                   # ask the owner for real values
+cp deploy/.env.example deploy/.env                   # non-secret settings; adjust sizing
+deploy/init-secrets.sh                               # secrets, see docs/SECRETS.md
 ```
 
 ## Daily flow

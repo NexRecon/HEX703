@@ -1,0 +1,43 @@
+# Secrets
+
+Every secret lives in a gitignored file under `deploy/secrets/` (directory `700`, files
+`600`). Nothing secret goes in `deploy/.env`, in git, in chat, in issues or in PRs (D11,
+AGENTS.md rule 4). A value starting with `CHANGE_ME` is a placeholder: the stack's
+`secrets-check` service and `hex_common.settings` refuse to start while one remains.
+The check runs on `docker compose up`; containers that Docker restarts on its own
+(`restart: always`, a reboot) or `up --no-deps` skip it, so fill placeholders before the first `up`.
+
+## Create them
+
+```bash
+deploy/init-secrets.sh   # generates internal credentials; never overwrites existing files
+```
+
+## The files
+
+OpenCTI's images read settings only from environment variables (no `*_FILE` support), so
+the core stack uses one env file per service. Values two services share are generated
+once and written to both.
+
+| File | Used by | Holds | Where it comes from |
+|---|---|---|---|
+| `opencti.env` | `opencti` | admin password, admin token, encryption key, health key, MinIO and RabbitMQ credentials | generated |
+| `worker.env` | `worker` | `OPENCTI_TOKEN` (= admin token) | generated |
+| `minio.env` | `minio` | root user and password | generated |
+| `rabbitmq.env` | `rabbitmq` | default user and password | generated |
+
+Our own connectors and services read one raw value per file through `<NAME>_FILE`
+(`hex_common.settings.secret`). External keys (LeakRadar, OTX, VirusTotal, Telegram) are
+added here by the issue that first needs them, as `CHANGE_ME` placeholders you fill in by hand.
+
+## Log in
+
+The admin login is `OPENCTI_ADMIN_EMAIL` from `deploy/.env`; the password is
+`APP__ADMIN__PASSWORD` in `deploy/secrets/opencti.env`. Read it on the machine:
+`grep APP__ADMIN__PASSWORD deploy/secrets/opencti.env`.
+
+## Rotate one
+
+Edit the value in every file that holds it (the table above), then
+`sudo docker compose -f deploy/docker-compose.yml up -d` to recreate the affected containers.
+Do not change `APP__ENCRYPTION_KEY` after first start: OpenCTI uses it for stored data.
