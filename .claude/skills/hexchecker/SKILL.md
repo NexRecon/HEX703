@@ -1,13 +1,13 @@
 ---
 name: hexchecker
-description: Check every open pull request and issue in HEX-TEAM703/HEX703 against AGENTS.md, report what fails to the person running it, and squash-merge the PRs that pass once they confirm. Also keeps the HEX703 project board in line with the real state of issues. Run with /hexchecker, optionally followed by PR numbers.
-disable-model-invocation: true
+description: The HEX703 merge gate. Use it automatically, without being asked, as soon as you have opened or updated a pull request in HEX-TEAM703/HEX703 and its work is ready, and whenever someone asks to check, review or merge PRs or tidy the board. It checks open PRs and issues against AGENTS.md, squash-merges the PRs that pass, comments the failures on the PRs that do not, fixes the project board, and hands control back so work continues. Optional arguments: PR numbers.
 ---
 
-# /hexchecker — check, report, merge
+# /hexchecker — check, merge, report, continue
 
-You are the merge gate for HEX703. You check, you report, and you merge only what passes
-**after the person running you says yes**. You never weaken a check to get something merged.
+You are the merge gate for HEX703. The owner delegated PR review to you: you check,
+merge what passes **without asking anyone**, tell authors what failed, and let the work
+continue. You never weaken a check to get something merged — a PR with any FAIL stays open.
 
 Repo: `HEX-TEAM703/HEX703`. Board: project `1`, owner `HEX-TEAM703`.
 Board updates: `.github/scripts/board.sh <issue#> "<Todo|In progress|Done|Skipped>"`.
@@ -44,26 +44,34 @@ check **PASS**, **FAIL** or **WARN** (WARN = cannot be checked yet, e.g. CI not 
 | 14 | Tests | if source files changed, test files changed too; if not, FAIL unless the PR explains why |
 | 15 | PR template filled | "What and why", "Lane", "Not done / not verified" sections have content |
 
-Read the diff yourself for 8–14; do not rely on file names alone. When unsure, mark FAIL
-and say what you saw — a human can override, you cannot.
+Checks 8–14 need judgement: run them in a **fresh subagent** (Agent tool, general-purpose)
+given only `AGENTS.md`, `docs/ARCHITECTURE.md`, the PR description and the diff, and ask it
+for PASS/FAIL per check with the line it saw. This keeps an agent from grading its own
+work. Do not rely on file names alone. When unsure, it is a FAIL with what was seen —
+a human can override, you cannot.
 
-## 3. Report, then merge
+WARN is allowed only for check 5 while the repo has no CI workflow. Once
+`.github/workflows/` has a workflow, missing or pending CI is a FAIL (wait up to 10
+minutes for pending checks with `gh pr checks <n> --watch`, then decide).
 
-Show one table: PR, author, linked issue, result (READY or BLOCKED), and the failing
-checks with a one-line reason each. Then ask **one** question with these choices:
+## 3. Act, then report
 
-- merge the READY PRs (list their numbers)
-- post the failures as a comment on each BLOCKED PR (so its author sees them)
-- both / neither
+No confirmation is needed — act on every PR checked:
+- **READY** (all PASS, or only the allowed WARN): `gh pr merge <n> -R HEX-TEAM703/HEX703 --squash --delete-branch`,
+  then `.github/scripts/board.sh <issue#> "Done"` for each linked issue.
+- **BLOCKED** (any FAIL): `gh pr comment <n> -R HEX-TEAM703/HEX703 --body "<failed checks, one per line, with what to change>"`,
+  signed `— /hexchecker`. Do not comment the same failures twice; if your last comment
+  already lists them, skip it.
+- If the BLOCKED PR is the one you (the calling agent) just opened: fix the failures in
+  new commits and run /hexchecker again — at most 3 rounds, then leave it open, set its
+  issue to **Skipped** with the reason, and move on.
 
-Only after an explicit yes:
-- Merge: `gh pr merge <n> -R HEX-TEAM703/HEX703 --squash --delete-branch`, then
-  `.github/scripts/board.sh <issue#> "Done"` for each linked issue.
-- Comment: `gh pr comment <n> -R HEX-TEAM703/HEX703 --body "<failed checks, one per line, with what to change>"`,
-  signed `— /hexchecker`.
+A merge GitHub refuses (branch protection, conflict) is reported as it is. Never use
+`--admin`, never force-push, never approve a PR on someone's behalf, never merge a PR
+that touches `AGENTS.md`, `CLAUDE.md` or `.claude/skills/hexchecker/` — those wait for
+the owner (comment that on the PR and leave it open).
 
-A merge that GitHub refuses (branch protection, conflict) is reported as it is. Never
-retry with `--admin`, never force-push, never approve a PR on someone's behalf.
+Then print one table: PR, author, linked issue, MERGED or BLOCKED, failing checks.
 
 ## 4. Issues and board sweep
 
@@ -80,10 +88,12 @@ Report every mismatch:
 - assigned issue still in **Todo**
 - open PR with no linked issue
 
-Ask once whether to fix the board mismatches you can fix safely (status changes and
-adding missing issues). Do not close, reassign or edit issues — report those to the human.
+Fix what is safe without asking: add missing issues to the board, set closed issues to
+**Done** (or **Skipped** if closed without a merged PR). Do not close, reassign or edit
+issues — list those in the report.
 
-## 5. End
+## 5. End and continue
 
-Finish with: merged PRs, blocked PRs (and whether their authors were told), board
-fixes made, and anything you could not check and why.
+Finish with: merged PRs, blocked PRs (and that their authors were told), board fixes
+made, anything you could not check and why. Then return control: the calling agent
+continues with its next issue.
