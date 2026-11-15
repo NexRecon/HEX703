@@ -40,3 +40,29 @@ Arabic delivered as a language, not as code.
 ## D8 — Previous repos are read-only references (2026-11-15)
 `HEX-TEAM703/hex-platform` and `HEX-TEAM703/HEX-PLATFORM-703` are not developed further.
 Proven pieces are ported one at a time, each through its own issue and review.
+
+## D9 — The watchlist and alert rules live in OpenCTI (2026-11-15)
+**Decision:** watchlist terms (domains, emails, people, organizations, tools, products,
+free-text keywords) are normal OpenCTI objects labelled `hex-watch`; alert rules are
+further labels on them. Connectors and services read them through the API.
+**Why:** the owner, analysts and developers edit them in a UI they already use, without a
+deploy; no settings app to build; the asset list stays out of git. **Consequence:** a
+dedicated settings page is built only if editing in OpenCTI proves too hard, and it
+writes the same labels.
+
+## D10 — No collector of our own and no file download without a security review (2026-11-15)
+**Decision:** sources that already crawl (LeakRadar, ransomware leak-site trackers,
+official connectors) come first. A crawler of our own, or downloading files posted in
+Telegram groups, needs a written security review first and then ships behind a switch,
+off by default. The Telegram collector reads text only and links back to each message.
+**Why:** security is the priority; crawling and stored dumps bring malware, legal
+exposure for leaked personal data, and constant upkeep onto the prod PC.
+
+## D11 — One secret per file (2026-11-15)
+**Decision:** each secret (API keys, tokens, Telegram session, OpenCTI admin password)
+is its own gitignored file under `deploy/secrets/`, created with a placeholder and filled
+in by hand; `docs/SECRETS.md` lists every path, its user and where to get it. Our code
+reads `<NAME>_FILE`; services refuse to start while a placeholder remains. Images that
+only read environment variables get a per-service gitignored env file.
+**Why:** secrets stay out of `docker inspect`, environment dumps and logs, and each one
+can be rotated alone. Secrets never pass through chat or issue text.
