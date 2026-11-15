@@ -45,6 +45,39 @@ sudo docker compose -f deploy/docker-compose.yml up -d --wait   # start again
 sudo docker compose -f deploy/docker-compose.yml logs -f --tail 100 opencti worker
 ```
 
+## Backup
+
+`deploy/backup.sh` stops the stack, archives every data volume plus `deploy/.env` and
+`deploy/secrets/` into `<BACKUP_DIR>/<UTC time>/`, restarts what was running and keeps the
+newest `BACKUP_KEEP`. The stack is down for about a minute. A backup holds the secrets
+(the data is encrypted with `APP__ENCRYPTION_KEY`), so it is `700`/`600`; keep it private.
+Settings: `BACKUP_ENABLED`, `BACKUP_DIR`, `BACKUP_KEEP` in `deploy/.env`.
+
+```bash
+sudo deploy/backup.sh                                  # one backup now
+# daily at 03:30 (on by default once installed; runs at next boot if the PC was off):
+sed "s|@REPO@|$PWD|" deploy/systemd/hex703-backup.service | sudo tee /etc/systemd/system/hex703-backup.service >/dev/null
+sudo cp deploy/systemd/hex703-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now hex703-backup.timer
+systemctl list-timers hex703-backup.timer             # next run
+```
+
+To pause backups set `BACKUP_ENABLED=false`; for the NAS set `BACKUP_DIR=/mnt/<nas>/hex703`.
+
+## Restore
+
+Replaces **all** stack data with the backup and starts the stack:
+
+```bash
+sudo ls backups/                                       # pick one
+sudo deploy/restore.sh backups/<UTC time> --yes
+sudo docker compose -f deploy/docker-compose.yml up -d --wait --wait-timeout 600
+```
+
+On a new machine (empty `deploy/secrets/`) the backup's secrets are copied in. If
+`deploy/secrets/` holds different secrets, restore refuses: move it aside first
+(`sudo mv deploy/secrets deploy/secrets.old`), restore, and delete the old copy once it works.
+
 ## Upgrade OpenCTI (D12)
 
 Only after the compat check passes against the new release (M3) and a backup exists (#7):
