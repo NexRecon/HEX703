@@ -5,6 +5,13 @@
 # secrets/*.env (see docs/SECRETS.md, created by init-secrets.sh).
 name: hex703
 
+# Container logs are capped so they cannot fill the disk (#26).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "3"
+
 x-secrets-checked: &secrets-checked
   secrets-check:
     condition: service_completed_successfully
@@ -14,12 +21,14 @@ services:
   # Prints only file names, never values.
   secrets-check:
     image: busybox:1.37.0
+    logging: *logging
     volumes:
       - ./secrets:/secrets:ro
     command: ["sh", "-c", "grep -rl CHANGE_ME /secrets; rc=$$?; if [ $$rc -eq 0 ]; then echo 'placeholder secrets above: fill them in' >&2; exit 1; elif [ $$rc -ne 1 ]; then echo 'cannot read /secrets' >&2; exit 2; fi"]
 
   redis:
     image: redis:8.10.3
+    logging: *logging
     restart: always
     volumes:
       - redisdata:/data
@@ -32,6 +41,7 @@ services:
 
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:8.19.21
+    logging: *logging
     restart: always
     volumes:
       - esdata:/usr/share/elasticsearch/data
@@ -58,6 +68,7 @@ services:
 
   minio:
     image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z
+    logging: *logging
     restart: always
     command: server /data
     env_file: secrets/minio.env
@@ -72,6 +83,7 @@ services:
 
   rabbitmq:
     image: rabbitmq:4.3.7-management
+    logging: *logging
     restart: always
     env_file: secrets/rabbitmq.env
     environment:
@@ -88,6 +100,7 @@ services:
 
   opencti:
     image: opencti/platform:${OPENCTI_VERSION:?}
+    logging: *logging
     restart: always
     env_file: secrets/opencti.env
     environment:
@@ -127,6 +140,7 @@ services:
 
   worker:
     image: opencti/worker:${OPENCTI_VERSION:?}
+    logging: *logging
     restart: always
     env_file: secrets/worker.env
     environment:
