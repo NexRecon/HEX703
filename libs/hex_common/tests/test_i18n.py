@@ -45,3 +45,8 @@ def test_repo_locales_have_the_same_keys():
     assert en, "locales/en.json is empty"
     assert set(en) - set(ar) == set(), "keys missing from ar.json"
     assert set(ar) - set(en) == set(), "keys missing from en.json"
+
+
+def test_lang_cannot_reach_outside_locales(locales, tmp_path):
+    (tmp_path.parent / "evil.json").write_text(json.dumps({"hello": "EVIL"}))
+    assert i18n.t("hello", "../evil", name="Ali") == "Hello Ali"

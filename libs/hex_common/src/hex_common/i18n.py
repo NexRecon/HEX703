@@ -8,6 +8,8 @@ from hex_common import settings
 
 # libs/hex_common/src/hex_common/i18n.py -> repo root; containers set HEX_LOCALES_DIR.
 _REPO_LOCALES = Path(__file__).resolve().parents[4] / "locales"
+# Only these reach the file path, so a caller-supplied lang cannot point outside locales/.
+LANGS = ("en", "ar")
 
 
 @cache
@@ -19,6 +21,8 @@ def load(lang: str) -> dict[str, str]:
 
 
 def t(key: str, lang: str = "en", **values: object) -> str:
+    if lang not in LANGS:
+        lang = "en"
     text = load(lang).get(key) or load("en").get(key)
     if text is None:
         raise KeyError(f"translation key {key!r} is missing from locales/en.json")

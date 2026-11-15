@@ -35,8 +35,9 @@ def test_bad_typed_value_is_a_clear_error(monkeypatch, getter, value):
         getattr(settings, getter)("HEX_X")
 
 
-def test_placeholder_env_value_refuses(monkeypatch):
-    monkeypatch.setenv("HEX_URL", "CHANGE_ME_opencti_url")
+@pytest.mark.parametrize("value", ["CHANGE_ME_opencti_url", "  CHANGE_ME_opencti_url"])
+def test_placeholder_env_value_refuses(monkeypatch, value):
+    monkeypatch.setenv("HEX_URL", value)
     with pytest.raises(SettingsError, match="placeholder"):
         settings.get("HEX_URL")
 

@@ -15,7 +15,7 @@ class SettingsError(Exception):
 
 
 def _check(name: str, value: str) -> str:
-    if value.startswith(PLACEHOLDER_PREFIX):
+    if value.strip().startswith(PLACEHOLDER_PREFIX):
         raise SettingsError(f"{name} is still a placeholder; fill it in before starting")
     return value
 
