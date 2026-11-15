@@ -25,6 +25,7 @@ once and written to both.
 | `worker.env` | `worker` | `OPENCTI_TOKEN` (= admin token) | generated |
 | `minio.env` | `minio` | root user and password | generated |
 | `rabbitmq.env` | `rabbitmq` | default user and password | generated |
+| `leakradar_token` | `connectors/leakradar` (`LEAKRADAR_TOKEN_FILE`) | LeakRadar API key, the raw value only | by hand, from the LeakRadar account |
 
 Our own connectors and services read one raw value per file through `<NAME>_FILE`
 (`hex_common.settings.secret`). External keys (LeakRadar, OTX, VirusTotal, Telegram) are

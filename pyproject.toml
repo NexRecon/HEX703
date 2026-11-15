@@ -3,7 +3,7 @@ name = "hex703"
 version = "0.0.0"
 description = "HEX703 add-ons around official OpenCTI (workspace root, not a package)"
 requires-python = "==3.12.*"
-dependencies = ["hex-common"]
+dependencies = ["hex-common", "connector-leakradar"]
 
 [dependency-groups]
 dev = ["pytest==9.2.0", "ruff==0.17.5"]
@@ -12,10 +12,11 @@ dev = ["pytest==9.2.0", "ruff==0.17.5"]
 package = false
 
 [tool.uv.workspace]
-members = ["libs/hex_common"]
+members = ["libs/hex_common", "connectors/leakradar"]
 
 [tool.uv.sources]
 hex-common = { workspace = true }
+connector-leakradar = { workspace = true }
 
 [tool.ruff]
 target-version = "py312"
@@ -25,8 +26,8 @@ line-length = 100
 select = ["E", "F", "W", "I", "UP", "B"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["hex_common"]
+known-first-party = ["hex_common", "connector_leakradar"]
 
 [tool.pytest.ini_options]
-testpaths = ["libs"]
+testpaths = ["libs", "connectors"]
 addopts = "--import-mode=importlib"

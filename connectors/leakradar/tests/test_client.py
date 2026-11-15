@@ -1,0 +1,195 @@
+import http.server
+import io
+import json
+import logging
+import threading
+import urllib.error
+import urllib.parse
+
+import pytest
+
+from connector_leakradar import client as client_mod
+from connector_leakradar.__main__ import dry_run
+from connector_leakradar.client import LeakRadarClient, LeakRadarError, SpendRefused
+
+TOKEN = "test-token-not-real"
+
+
+class FakeAPI:
+    """Stands in for urlopen: answers by path, records every request."""
+
+    def __init__(self, routes):
+        self.routes, self.requests = routes, []
+
+    def __call__(self, request, timeout):
+        self.requests.append(request)
+        url = urllib.parse.urlsplit(request.full_url)
+        answer = self.routes[url.path]
+        if callable(answer):
+            answer = answer(dict(urllib.parse.parse_qsl(url.query)))
+        if isinstance(answer, Exception):
+            raise answer
+        return io.BytesIO(json.dumps(answer).encode())
+
+
+def runs_page(*runs):
+    return {"items": list(runs), "total": len(runs), "page": 1, "page_size": 20}
+
+
+def items_route(total, page_size):
+    def answer(q):
+        start = (int(q["page"]) - 1) * page_size
+        return {
+            "items": [{"n": i} for i in range(start, min(start + page_size, total))],
+            "total": total,
+            "page": int(q["page"]),
+            "page_size": page_size,
+        }
+
+    return answer
+
+
+ROUTES = {
+    "/notifications": [{"id": 1, "value": "corp.example", "auto_unlock": False}],
+    "/notification_runs": runs_page({"id": 7, "notification_value": "corp.example"}),
+    "/notification_runs/7/items": items_route(3, 2),
+}
+
+
+def make(routes=ROUTES, **kw):
+    api = FakeAPI(routes)
+    return LeakRadarClient(TOKEN, opener=api, **kw), api
+
+
+def test_every_call_is_a_body_less_get_to_a_free_path():
+    c, api = make()
+    c.notifications()
+    c.notification_runs()
+    c.run_items(7, page_size=2)
+    assert api.requests
+    for r in api.requests:
+        path = urllib.parse.urlsplit(r.full_url).path
+        assert r.get_method() == "GET" and r.data is None
+        assert any(p.fullmatch(path) for p in client_mod.FREE_PATHS)
+        assert "unlock" not in r.full_url.lower()
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/notification_runs/7/leaks/unlock",
+        "/search/advanced/unlock",
+        "/search/advanced/unlock/task",
+        "/search/combolist/unlock",
+        "/search/domain/corp.example/employees",  # takes auto_unlock
+        "/search/raw/part",  # takes auto_unlock
+        "/raw/download",
+        "/notification_runs/7/export",
+        "/notification_runs/7/items/../leaks/unlock",
+        "/notifications/1",
+    ],
+)
+def test_paths_outside_the_free_list_never_leave_the_client(path):
+    c, api = make()
+    with pytest.raises(SpendRefused):
+        c._get(path)
+    assert api.requests == []
+
+
+@pytest.mark.parametrize("param", ["auto_unlock", "AUTO_UNLOCK", "unlock"])
+def test_unlock_parameters_are_refused(param):
+    c, api = make()
+    with pytest.raises(SpendRefused):
+        c._get("/notification_runs", {param: "true"})
+    assert api.requests == []
+
+
+def test_no_spending_call_exists():
+    assert not [n for n in dir(LeakRadarClient) if "unlock" in n.lower()]
+    source = open(client_mod.__file__).read()
+    assert "POST" not in source and "data=" not in source
+
+
+def test_run_id_must_be_an_integer():
+    c, api = make()
+    with pytest.raises(ValueError):
+        c.run_items("7/leaks/unlock")
+    assert api.requests == []
+
+
+def test_run_items_follows_pages():
+    c, api = make()
+    assert [i["n"] for i in c.run_items(7, page_size=2)] == [0, 1, 2]
+    assert len(api.requests) == 2
+
+
+def test_bad_token_error_does_not_echo_token():
+    err = urllib.error.HTTPError("u", 401, "Unauthorized", {}, io.BytesIO(b'{"detail":"x"}'))
+    c, _ = make({"/notifications": err})
+    with pytest.raises(LeakRadarError) as e:
+        c.notifications()
+    assert e.value.status == 401 and TOKEN not in str(e.value)
+
+
+def test_server_errors_are_retried_then_reported_without_body(monkeypatch):
+    monkeypatch.setattr(client_mod.time, "sleep", lambda s: None)
+    body = io.BytesIO(b'{"leak": "jdoe@corp.example:Summer2026!"}')
+    c, api = make({"/notifications": urllib.error.HTTPError("u", 503, "x", {}, body)}, retries=3)
+    with pytest.raises(LeakRadarError) as e:
+        c.notifications()
+    assert len(api.requests) == 3
+    assert "Summer2026" not in str(e.value) and "503" in str(e.value)
+
+
+def test_empty_token_is_refused():
+    with pytest.raises(LeakRadarError):
+        LeakRadarClient("")
+
+
+def test_dry_run_reads_and_summarises_only(caplog):
+    routes = dict(
+        ROUTES,
+        **{
+            "/notifications": [
+                {"id": 1, "value": "corp.example", "auto_unlock": True, "max_points": 5}
+            ]
+        },
+    )
+    c, api = make(routes)
+    with caplog.at_level(logging.INFO):
+        dry_run(c, runs=5)
+    assert "auto_unlock on" in caplog.text and "corp.example" in caplog.text
+    assert "run 7" in caplog.text and "3 items read" in caplog.text
+    assert {r.get_method() for r in api.requests} == {"GET"}
+
+
+def test_default_opener_refuses_redirects():
+    """A 302 must not be followed: it would skip FREE_PATHS and carry the token elsewhere."""
+    hits = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append((self.path, self.headers.get("Authorization")))
+            self.send_response(302)
+            self.send_header("Location", "/search/advanced/unlock")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        c = LeakRadarClient(TOKEN, base_url=f"http://127.0.0.1:{server.server_port}")
+        with pytest.raises(LeakRadarError) as e:
+            c.notifications()
+    finally:
+        server.shutdown()
+    assert e.value.status == 302
+    assert [path for path, _ in hits] == ["/notifications"]  # not followed, not retried
+
+
+def test_notifications_that_are_not_a_list_fail_loudly():
+    c, _ = make({"/notifications": {"items": [{"auto_unlock": True}]}})
+    with pytest.raises(LeakRadarError):
+        c.notifications()

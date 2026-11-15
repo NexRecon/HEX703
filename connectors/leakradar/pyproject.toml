@@ -1,0 +1,13 @@
+[project]
+name = "connector-leakradar"
+version = "0.0.0"
+description = "HEX703 connector: LeakRadar notification runs into OpenCTI (free reads only)"
+requires-python = "==3.12.*"
+dependencies = ["hex-common"]
+
+[tool.uv.sources]
+hex-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build==0.13.7"]
+build-backend = "uv_build"
