@@ -1,6 +1,6 @@
 # HEX703
 
-The company's private threat-intelligence platform: **official OpenCTI** (unmodified, LTS)
+The company's private threat-intelligence platform: **official OpenCTI** (unmodified, Community Edition)
 plus our own add-ons — source connectors, asset scoring, alerting and reports.
 
 **Status:** foundations. Nothing runs yet; see [ROADMAP.md](ROADMAP.md).

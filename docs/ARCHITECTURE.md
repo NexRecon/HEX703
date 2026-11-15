@@ -5,7 +5,7 @@
 ```text
              ┌──────────────────── HEX703 (private) ────────────────────┐
  Sources     │  our add-ons (Python 3.12 + pycti)        official OpenCTI │  Analysts
- LeakRadar ──┼─> connectors/leakradar ─┐                 (unmodified, LTS)│
+ LeakRadar ──┼─> connectors/leakradar ─┐                 (unmodified, CE)  │
  RSS feeds ──┼─> connectors/rss ───────┤
  Telegram ───┼─> connectors/telegram ──┼──> OpenCTI API ──> OpenCTI ──────┼─> OpenCTI UI
  NVD/KEV/VT ─┼─> official connectors ──┘                     │           │
@@ -50,13 +50,14 @@ Folders appear when their first roadmap issue creates them, not before.
 | | dev | prod |
 |---|---|---|
 | Where | developer laptop (Ubuntu 26.04, 14 GB RAM) | office PC (Ubuntu 26.04, 64 GB RAM, 2 TB) |
-| OpenCTI | same LTS version as prod, lean profile (small Elasticsearch heap, one worker) | LTS, full sizing |
+| OpenCTI | same pinned release as prod, lean profile (small Elasticsearch heap, one worker) | pinned release, full sizing |
 | Data | real sources with dry-run / low limits (e.g. LeakRadar never spends points) | real sources, full limits |
 | Access | local machine only | local machine first, office LAN next, VPN later |
 | Difference | values in `.env` only — same compose file | |
 
 ## Upgrades
 
-OpenCTI ships weekly releases and an LTS line. Prod runs LTS. CI runs our
-`compat/` check against the current LTS **and** the newest release, so a breaking
-change is visible before we upgrade. Upgrading = changing one version in `.env`.
+OpenCTI ships weekly releases and a licensed LTS line; we run Community Edition, so we
+pin an exact weekly release (D12). CI runs our `compat/` check against the pinned
+release **and** the newest one, so a breaking change is visible before we upgrade.
+We upgrade on purpose, never automatically. Upgrading = changing one version in `.env`.
