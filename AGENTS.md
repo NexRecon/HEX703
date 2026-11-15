@@ -31,8 +31,8 @@ Read `docs/ARCHITECTURE.md` (the map) and `docs/DECISIONS.md` (why) before your 
    `locales/ar.json`. CI fails on Arabic script outside `locales/`.
 7. **Ubuntu only.** No PowerShell, no Windows paths, no WSL instructions.
    Commands in docs are bash and run from the repo root.
-8. **Pin everything.** Docker images by version (OpenCTI on its LTS tag in prod),
-   Python dependencies by exact version. Never `:latest`.
+8. **Pin everything.** Docker images by version (OpenCTI on the exact release pinned in
+   `deploy/.env`, D12), Python dependencies by exact version. Never `:latest`.
 
 ## 3. How to change things
 
