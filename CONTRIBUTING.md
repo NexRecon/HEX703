@@ -23,7 +23,12 @@ cp deploy/.env.example deploy/.env                   # ask the owner for real va
    uv run ruff check        # lint
    uv run ruff format --check
    uv run pytest            # all tests under libs/ (connectors/ and services/ join as they appear)
+   .github/scripts/no-arabic.sh   # no Arabic script outside locales/
+   sudo docker run --rm -v "$PWD:/repo" -w /repo \
+     ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+     git --redact --no-banner /repo   # secret scan, whole history
    ```
+   CI (`.github/workflows/ci.yml`) runs exactly these on every PR and push to `main`.
 5. Push and open a PR: fill the template, include `Closes #<issue#>`.
 6. The owner reviews; fix comments in new commits; it is squash-merged.
 
