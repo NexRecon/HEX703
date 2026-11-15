@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily HEX703 stack backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+# run at next boot if the machine was off at 03:30
+Persistent=true
+
+[Install]
+WantedBy=timers.target

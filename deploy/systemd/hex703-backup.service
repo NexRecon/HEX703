@@ -1,0 +1,9 @@
+[Unit]
+Description=HEX703 stack backup (deploy/backup.sh)
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+# @REPO@ is replaced with the repo path at install time (docs/runbook.md, Backup)
+ExecStart=@REPO@/deploy/backup.sh
