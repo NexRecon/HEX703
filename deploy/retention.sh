@@ -7,6 +7,7 @@
 #   --dry-run  also ask OpenCTI how many objects each rule would delete (no changes)
 #   (none)     apply: create/replace/remove the rules, prune Docker temp files
 set -euo pipefail
+shopt -s inherit_errexit # a failed API call inside $(...) must stop the script, never yield ""
 deploy=$(cd "${HEX_DEPLOY_DIR:-$(dirname "$0")}" && pwd -P)
 # shellcheck source=deploy/lib.sh
 . "$(dirname "$0")/lib.sh"
@@ -30,8 +31,13 @@ declare -A want=([knowledge]=$data [file]=$files [workbench]=$temp [history]=$hi
 scopes=(knowledge file workbench history)
 keep=(hex-keep hex-watch)
 types=$(conf RETENTION_DATA_TYPES "")
-if [ "${want[knowledge]}" -gt 0 ] && [ -z "$types" ]; then
-  echo "RETENTION_DATA_DAYS is set: list the types to expire in RETENTION_DATA_TYPES" >&2; exit 1
+if [ "${want[knowledge]}" -gt 0 ]; then
+  [ -n "$types" ] || { echo "RETENTION_DATA_DAYS is set: list the types to expire in RETENTION_DATA_TYPES" >&2; exit 1; }
+  IFS=, read -ra list <<<"$types,"
+  for ty in "${list[@]}"; do
+    [[ $ty =~ ^[[:space:]]*[A-Za-z][A-Za-z-]*[[:space:]]*$ ]] ||
+      { echo "RETENTION_DATA_TYPES has an empty or invalid entry: '$types'" >&2; exit 1; }
+  done
 fi
 
 for s in "${scopes[@]}"; do
@@ -44,13 +50,24 @@ if [ "$temp" -eq 0 ]; then echo "docker-temp: off"; else echo "docker-temp: unus
 
 url="http://127.0.0.1:$(conf OPENCTI_PORT 8080)/graphql"
 token=$(grep '^APP__ADMIN__TOKEN=' "$deploy/secrets/opencti.env" | cut -d= -f2-)
+[[ -n $token && $token != CHANGE_ME* ]] || { echo "APP__ADMIN__TOKEN is missing or a placeholder" >&2; exit 1; }
 gql() { # gql <query> [variables-json]; the token goes through a file descriptor, never argv
   local out
   out=$(jq -n --arg q "$1" --argjson v "${2:-"{}"}" '{query: $q, variables: $v}' |
-    curl -fsS -H @<(printf 'Authorization: Bearer %s\n' "$token") -H 'Content-Type: application/json' "$url" -d @-)
+    curl -fsS -H @<(printf 'Authorization: Bearer %s\n' "$token") -H 'Content-Type: application/json' "$url" -d @-) ||
+    { echo "OpenCTI API call failed ($url)" >&2; exit 1; }
+  jq -e '.data' <<<"$out" >/dev/null 2>&1 || { echo "OpenCTI API returned no data" >&2; exit 1; }
   if jq -e '.errors' <<<"$out" >/dev/null; then jq -r '.errors[].message' <<<"$out" >&2; exit 1; fi
   echo "$out"
 }
+
+# After the nightly cold backup OpenCTI is still starting: wait until the API answers.
+wait_s=${HEX_API_WAIT:-300}
+until (gql '{ about { version } }') >/dev/null 2>&1; do # subshell: gql's exit only ends the probe
+  wait_s=$((wait_s - 5))
+  [ "$wait_s" -gt 0 ] || { echo "OpenCTI API did not answer at $url" >&2; exit 1; }
+  sleep 5
+done
 
 # Label ids for the keep filter. Apply creates the labels so the filter holds from day one;
 # dry-run only looks them up (a label that does not exist yet is on nothing).
@@ -64,6 +81,10 @@ for l in "${keep[@]}"; do
   fi
   [ -n "$id" ] && keep_ids+=("$id")
 done
+# Fail closed: never store a knowledge rule without the full keep-list.
+if [ "$mode" = apply ] && [ "${#keep_ids[@]}" -ne "${#keep[@]}" ]; then
+  echo "could not resolve every keep label (${keep[*]}); no rule changed" >&2; exit 1
+fi
 
 filters() { # filter group JSON for a scope
   if [ "$1" != knowledge ]; then echo ""; return; fi
@@ -86,7 +107,8 @@ for s in "${scopes[@]}"; do
     echo "$s: would delete $n now"
     continue
   fi
-  for id in $(existing "$s"); do
+  ids=$(existing "$s") # a failed lookup stops here instead of leaving an old rule active
+  for id in $ids; do
     gql 'mutation($id: ID!) { retentionRuleEdit(id: $id) { delete } }' "$(jq -n --arg id "$id" '{id: $id}')" >/dev/null
   done
   if [ "${want[$s]}" -gt 0 ]; then
