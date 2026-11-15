@@ -57,8 +57,18 @@ Every mission is a GitHub issue on the **HEX703** project board with one status:
 **Todo → In progress → Done**, or **Skipped** (with a one-line reason in the issue).
 - Starting: assign yourself, set **In progress**, then create the branch.
 - Blocked or parked: comment why, set **Skipped**, unassign.
-- Finished: the PR says `Closes #<n>`; merging closes it and moves it to **Done**.
-Agents update the board with `gh` the same way humans do.
+- Finished: the PR says `Closes #<n>`; when it is merged, set **Done**.
+
+Update the board with one command (humans and agents alike):
+
+```bash
+.github/scripts/board.sh <issue#> "In progress"   # or Todo | Done | Skipped
+```
+
+**Agents must update the board at every status change** — when they start an issue,
+park it, or finish it — without being asked. A task without an issue gets one first
+(`gh issue create`, then `board.sh <n> "In progress"`). `/hexchecker` merges finished PRs
+and reports what is out of line.
 
 ## 6. Agent-specific rules
 
