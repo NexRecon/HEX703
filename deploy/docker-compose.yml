@@ -172,6 +172,7 @@ services:
     environment:
       - OPENCTI_URL=http://opencti:8080
       - CONNECTOR_ID=9f6dc0b5-b3bb-48b4-9262-0d8588e5da60
+      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI/RabbitMQ if they move to https (pycti default off, warns)
 
   connector-kev:
     <<: *connector
@@ -180,6 +181,7 @@ services:
     environment:
       - OPENCTI_URL=http://opencti:8080
       - CONNECTOR_ID=50b86773-a9a4-47b1-b85f-ac83b43a08a9
+      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI/RabbitMQ if they move to https (pycti default off, warns)
 
   connector-epss: # enriches each new Vulnerability with its EPSS score
     <<: *connector
@@ -188,6 +190,7 @@ services:
     environment:
       - OPENCTI_URL=http://opencti:8080
       - CONNECTOR_ID=a5650379-91ac-4625-9f4f-cef310abbede
+      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI/RabbitMQ if they move to https (pycti default off, warns)
       - CONNECTOR_AUTO=true
 
   connector-cve: # NVD; new and changed CVEs only (history: docs/connectors.md)
@@ -199,6 +202,9 @@ services:
       - OPENCTI_URL=http://opencti:8080
       - CONNECTOR_ID=9c6a3369-4cb4-4de0-9263-90d329d0a786
       - CVE_PULL_HISTORY=false
+      - CVE_MAX_DATE_RANGE=${CVE_MAX_DATE_RANGE:?} # first run only
+      - CONNECTOR_LOG_LEVEL=info # default error logs nothing while it imports
+      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI/RabbitMQ if they move to https (pycti default off, warns)
 
   connector-otx:
     <<: *connector
@@ -208,7 +214,9 @@ services:
     environment:
       - OPENCTI_URL=http://opencti:8080
       - CONNECTOR_ID=1e0ba291-2d24-434e-a84d-befcaa011a6c
-      - ALIENVAULT_PULSE_START_TIMESTAMP=2026-10-01T00:00:00Z # default 2020 floods the queues
+      - ALIENVAULT_PULSE_START_TIMESTAMP=${ALIENVAULT_PULSE_START_TIMESTAMP:?}
+      - CONNECTOR_LOG_LEVEL=info
+      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI/RabbitMQ if they move to https (pycti default off, warns)
 
   connector-virustotal: # enrichment on demand only: the free key allows 500 lookups a day
     <<: *connector
@@ -219,6 +227,7 @@ services:
       - OPENCTI_URL=http://opencti:8080
       - CONNECTOR_ID=2f0bff7c-1976-4df6-8f06-1c2500fa9b9e
       - CONNECTOR_AUTO=false
+      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI/RabbitMQ if they move to https (pycti default off, warns)
 
   connector-ransomware: # victim posts from ransomware.live (tracker, no crawler of ours: D10)
     <<: *connector
@@ -232,7 +241,7 @@ services:
       - RANSOMWARELIVE_PULL_HISTORY=false
       - RANSOMWARELIVE_CREATE_LEAK_SITE_DOMAINS=false
       - RANSOMWARELIVE_CREATE_LEAK_POST_REFS=false
-      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify the API's certificate (pycti default: off)
+      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI/RabbitMQ if they move to https (pycti default off, warns)
 
   connector-datasets: # OpenCTI reference data: countries, regions, sectors (weekly)
     <<: *connector
@@ -242,7 +251,7 @@ services:
       - OPENCTI_URL=http://opencti:8080
       - CONNECTOR_ID=4b686b7a-1693-4e59-9bc3-f9af57f1f875
       - CONNECTOR_LOG_LEVEL=info
-      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify external APIs' certificates (pycti default: off)
+      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI/RabbitMQ if they move to https (pycti default off, warns)
       - CONFIG_COMPANIES_FILE_URL=${DATASETS_COMPANIES_FILE_URL:-} # empty or unset = off
 
 volumes:

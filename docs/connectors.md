@@ -10,8 +10,8 @@ pinned to `OPENCTI_VERSION` (D12). Each is off until its profile is listed in
 | `mitre` | MITRE ATT&CK: techniques, groups, software, mitigations (weekly) | none |
 | `kev` | CISA Known Exploited Vulnerabilities | none |
 | `epss` | EPSS score on every new Vulnerability (FIRST API, enrichment) | none |
-| `cve` | NVD CVEs, new and changed ones only (`CVE_PULL_HISTORY=false`) | `cve.env`: `CVE_API_KEY=<NVD key>` |
-| `otx` | AlienVault OTX pulses since 2026-10-01 from the subscribed feeds | `otx.env`: `ALIENVAULT_API_KEY=<key>` |
+| `cve` | NVD CVEs: the last `CVE_MAX_DATE_RANGE` days on first start, then new and changed ones | `cve.env`: `CVE_API_KEY=<NVD key>` |
+| `otx` | AlienVault OTX pulses since `ALIENVAULT_PULSE_START_TIMESTAMP` from the subscribed feeds | `otx.env`: `ALIENVAULT_API_KEY=<key>` |
 | `virustotal` | VirusTotal enrichment, on demand only (free key: 500 lookups/day) | `virustotal.env`: `VIRUSTOTAL_TOKEN=<key>` |
 | `ransomware` | Ransomware victim posts from ransomware.live (free API: its recent-victims list on first start, then new posts; no history pull; victim domains kept, leak-site domains and post links off, D10). Victims are not scored against the watchlist yet (#70) | none |
 
@@ -22,7 +22,13 @@ never a `CHANGE_ME` line (it stops the whole stack, `docs/SECRETS.md`).
 ## Turn one on
 
 One at a time: the first import of a large source fills the queues (the old platform's
-2026-11-01 overload). Order and limits for a full first import: #14.
+2026-11-01 overload). The first-import limits are settings in `deploy/.env`
+(`CVE_MAX_DATE_RANGE`, `ALIENVAULT_PULSE_START_TIMESTAMP`, see `.env.example`). Measured on
+dev: a cve first start with 30 days fetched in 7 minutes and queued about 93,000 messages,
+about 1.5–1.8 hours of work for one worker (`WORKER_REPLICAS=1`); each new CVE also queues an
+EPSS lookup when `epss` is on. An otx first start from 2026-10-01 imported 328 pulses in
+about 4 minutes and queued about 296,000 messages (about 3 hours with `WORKER_REPLICAS=2`, about 1,500 a minute): pick a
+later `ALIENVAULT_PULSE_START_TIMESTAMP` for a quicker start. Order and limits for a full first import: #14.
 
 ```bash
 # 1. for cve/otx/virustotal: create its key file first
