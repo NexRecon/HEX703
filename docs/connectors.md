@@ -25,9 +25,9 @@ One at a time: the first import of a large source fills the queues (the old plat
 2026-11-01 overload). The first-import limits are settings in `deploy/.env`
 (`CVE_MAX_DATE_RANGE`, `ALIENVAULT_PULSE_START_TIMESTAMP`, see `.env.example`). Measured on
 dev: a cve first start with 30 days fetched in 7 minutes and queued about 93,000 messages,
-about 1.8 hours of work for one worker (`WORKER_REPLICAS`); each new CVE also queues an
+about 1.5–1.8 hours of work for one worker (`WORKER_REPLICAS=1`); each new CVE also queues an
 EPSS lookup when `epss` is on. An otx first start from 2026-10-01 imported 328 pulses in
-about 4 minutes and queued about 296,000 messages (about 3 hours for two workers): pick a
+about 4 minutes and queued about 296,000 messages (about 3 hours with `WORKER_REPLICAS=2`, about 1,500 a minute): pick a
 later `ALIENVAULT_PULSE_START_TIMESTAMP` for a quicker start. Order and limits for a full first import: #14.
 
 ```bash
