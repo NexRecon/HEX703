@@ -12,6 +12,7 @@ pinned to `OPENCTI_VERSION` (D12). Each is off until its profile is listed in
 | `cve` | NVD CVEs: the last `CVE_MAX_DATE_RANGE` days on first start, then new and changed ones | `cve.env`: `CVE_API_KEY=<NVD key>` |
 | `otx` | AlienVault OTX pulses since `ALIENVAULT_PULSE_START_TIMESTAMP` from the subscribed feeds | `otx.env`: `ALIENVAULT_API_KEY=<key>` |
 | `virustotal` | VirusTotal enrichment, on demand only (free key: 500 lookups/day) | `virustotal.env`: `VIRUSTOTAL_TOKEN=<key>` |
+| `ransomware` | Ransomware victim posts from ransomware.live (free API: its recent-victims list on first start, then new posts; no history pull; victim domains kept, leak-site domains and post links off, D10). Victims are not scored against the watchlist yet (#70) | none |
 
 Keys: NVD at nvd.nist.gov/developers/request-an-api-key, OTX in the OTX account settings,
 VirusTotal in the account's API key page. Put the real value in the file with an editor;
