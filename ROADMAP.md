@@ -38,7 +38,8 @@ UI listens on the local machine only.
 
 ## M2 — LeakRadar connector + watchlist
 - Watchlist and alert rules as labelled OpenCTI objects, read by `hex_common` (D9)
-- Port the LeakRadar client from `hex-platform` (free pull only; spending points is impossible by design)
+- Port the LeakRadar client from `hex-platform` (free pull only; it cannot spend points)
+- Opt-in point spending: off by default, per-record approval in OpenCTI, daily cap, no double buy (D13)
 - Map records to STIX 2.1 (identity, indicators, observables, report) with stable ids
 - Score against the watchlist; redact secrets before anything is stored or logged
 - Dedup across runs; dry-run mode for dev
