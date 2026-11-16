@@ -1,0 +1,6 @@
+# Compose override for compat/run-check.sh only: lets the throwaway OpenCTI answer schema
+# introspection (an official OpenCTI setting, off by default). Never used on dev or prod.
+services:
+  opencti:
+    environment:
+      - APP__GRAPHQL__PLAYGROUND__FORCE_DISABLED_INTROSPECTION=false
