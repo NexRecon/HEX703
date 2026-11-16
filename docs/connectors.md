@@ -6,7 +6,7 @@ pinned to `OPENCTI_VERSION` (D12). Each is off until its profile is listed in
 
 | Profile | What it adds | Key file (by hand, `600`) |
 |---|---|---|
-| `datasets` | OpenCTI reference data: countries, regions, sectors (weekly); companies only if `DATASETS_COMPANIES_FILE_URL` is set (`https://raw.githubusercontent.com/OpenCTI-Platform/datasets/master/data/companies.json`). Turn it on first: other connectors link to these countries and sectors (a country created earlier under its ISO code, e.g. `TR`, is renamed in place through the dataset's aliases; checked on dev) | none |
+| `datasets` | OpenCTI reference data: countries, regions, sectors (weekly); companies only if `DATASETS_COMPANIES_FILE_URL` is set (upstream follows the datasets repo's master branch, like the built-in country and sector URLs: `https://raw.githubusercontent.com/OpenCTI-Platform/datasets/master/data/companies.json`). Turn it on first: other connectors link to these countries and sectors (a country created earlier under its ISO code, e.g. `TR`, is renamed in place through the dataset's aliases; checked on dev) | none |
 | `mitre` | MITRE ATT&CK: techniques, groups, software, mitigations (weekly) | none |
 | `kev` | CISA Known Exploited Vulnerabilities | none |
 | `epss` | EPSS score on every new Vulnerability (FIRST API, enrichment) | none |
@@ -27,7 +27,7 @@ One at a time: the first import of a large source fills the queues (the old plat
 ```bash
 # 1. for cve/otx/virustotal: create its key file first
 install -m 600 /dev/null deploy/secrets/otx.env && nano deploy/secrets/otx.env
-# 2. add the profile, e.g. COMPOSE_PROFILES=mitre,kev,epss,otx in deploy/.env, then:
+# 2. add the profile, e.g. COMPOSE_PROFILES=datasets,mitre,kev,epss,otx in deploy/.env, then:
 sudo docker compose -f deploy/docker-compose.yml up -d
 # 3. watch it: Data > Ingestion > Connectors in OpenCTI, or its log
 sudo docker compose -f deploy/docker-compose.yml logs --tail 50 connector-otx
