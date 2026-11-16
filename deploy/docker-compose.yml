@@ -220,6 +220,15 @@ services:
       - CONNECTOR_ID=2f0bff7c-1976-4df6-8f06-1c2500fa9b9e
       - CONNECTOR_AUTO=false
 
+  connector-ransomware: # victim posts from ransomware.live (tracker, no crawler of ours: D10)
+    <<: *connector
+    image: opencti/connector-ransomwarelive:${OPENCTI_VERSION:?}
+    profiles: [ransomware]
+    environment:
+      - OPENCTI_URL=http://opencti:8080
+      - CONNECTOR_ID=d0520084-62ca-4ce4-9204-9b36c95032be
+      - CONNECTOR_LOG_LEVEL=info
+
 volumes:
   esdata:
   s3data:
