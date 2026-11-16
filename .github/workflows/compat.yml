@@ -1,0 +1,52 @@
+name: compat
+
+# The upgrade guard (compat/README.md, D12): every OpenCTI operation we use, checked against
+# the release we pin and the newest one. Weekly, and on PRs that touch code that talks to OpenCTI.
+on:
+  schedule:
+    - cron: "0 5 * * 1" # Mondays 05:00 UTC
+  workflow_dispatch:
+  pull_request:
+    paths: ["compat/**", "libs/**", "connectors/**", "deploy/**", ".github/workflows/compat.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        release: [pinned, newest]
+    # On a PR a break in the newest release is shown but does not block; weekly it fails.
+    continue-on-error: ${{ matrix.release == 'newest' && github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.7"
+      - name: Pick the OpenCTI release
+        id: v
+        run: |
+          if [ "${{ matrix.release }}" = pinned ]; then
+            v=$(grep -E '^OPENCTI_VERSION=' deploy/.env.example | cut -d= -f2)
+          else
+            v=$(curl -fsS 'https://hub.docker.com/v2/repositories/opencti/platform/tags?page_size=100&ordering=last_updated' |
+              jq -r '.results[].name' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          fi
+          [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "no valid ${{ matrix.release }} release: '$v'" >&2; exit 1; }
+          echo "version=$v" >>"$GITHUB_OUTPUT"
+      - run: sudo sysctl -w vm.max_map_count=262144 # Elasticsearch
+      - run: uv sync --locked
+      - name: compat check on OpenCTI ${{ steps.v.outputs.version }}
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          RELEASE: ${{ matrix.release }}
+        run: |
+          code=0
+          compat/run-check.sh "$VERSION" >out.txt 2>&1 || code=$?
+          cat out.txt
+          { echo "### OpenCTI $RELEASE: $VERSION"; echo '```'; cat out.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          exit "$code"
