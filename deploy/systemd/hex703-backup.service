@@ -2,6 +2,8 @@
 Description=HEX703 stack backup (deploy/backup.sh)
 Requires=docker.service
 After=docker.service
+# a failed backup, restart or retention run sends a Telegram alert (docs/runbook.md, Alerts)
+OnFailure=hex703-alert@%n.service
 
 [Service]
 Type=oneshot

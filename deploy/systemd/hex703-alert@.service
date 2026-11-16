@@ -1,0 +1,7 @@
+[Unit]
+Description=HEX703 Telegram alert: %i failed (deploy/alert.sh)
+
+[Service]
+Type=oneshot
+# @REPO@ is replaced with the repo path at install time (docs/runbook.md, Alerts)
+ExecStart=@REPO@/deploy/alert.sh %i
