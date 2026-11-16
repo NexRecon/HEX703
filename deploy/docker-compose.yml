@@ -232,6 +232,7 @@ services:
       - RANSOMWARELIVE_PULL_HISTORY=false
       - RANSOMWARELIVE_CREATE_LEAK_SITE_DOMAINS=false
       - RANSOMWARELIVE_CREATE_LEAK_POST_REFS=false
+      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify the API's certificate (pycti default: off)
 
 volumes:
   esdata:
