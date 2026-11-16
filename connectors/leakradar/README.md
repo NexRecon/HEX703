@@ -15,8 +15,8 @@ mean it.
 | Step | Issue |
 |---|---|
 | Free-read client and dry run | #10 |
-| Map records to STIX 2.1 and send to OpenCTI | #11 (this) |
-| Score against the watchlist, redact secrets | #12 |
+| Map records to STIX 2.1 and send to OpenCTI | #11 |
+| Score against the watchlist, redact secrets | #12 (this) |
 | Opt-in point spending (D13) | #56 |
 
 ## What lands in OpenCTI
@@ -32,6 +32,30 @@ One Report per finding, authored by the organization "LeakRadar", labelled `leak
 The password is never mapped. Ids are deterministic, so running again updates the same
 objects instead of adding new ones. No Indicators are created: the observables are our own
 assets, not something to detect.
+
+## Score
+
+Each finding is scored 0-100 against the watchlist kept in OpenCTI (docs/watchlist.md):
+
+    score = (severity weight x relevance + tag modifiers, capped at +/-12) x (0.6 + 0.4 x confidence)
+
+| Part | Values |
+|---|---|
+| severity | credential: employees `high`, customers/third parties `medium`, unlocked with a weak password `critical`; raw file hit: from the file name (`All Passwords.txt` `high`, `System Info.txt` `medium`, unknown `medium`) |
+| weight | info 0, low 20, medium 45, high 70, critical 90 |
+| relevance | the strongest watchlist hit: domain or email 1.0, person/organization/product/tool name 0.7, keyword 0.6, nothing of ours 0.35 |
+| tags | employees +12, third parties +2, customers -12, locked -3, credential-leak +10, infostealer +10, initial-access +12, carding +6 |
+
+Observables carry the score (`x_opencti_score`); the Report gets `risk:<level>`,
+`severity:<level>`, `asset-match` when the watchlist matched, and the reasons in its
+description. The watchlist is read whenever `OPENCTI_TOKEN_FILE` is set, also in a dry run;
+without it nothing can match.
+
+## Secrets
+
+Items are redacted the moment they arrive (`redact.py`, applied in `client.run_items`):
+passwords, tokens, cookies, card data and raw leaked lines become `[redacted]`, so mapping,
+logs and errors never hold them. Tests prove no password reaches the bundle, logs or errors.
 
 ## Setup
 
@@ -62,4 +86,4 @@ logged and skipped, and the exit code is 1; the next run tries it again.
 | `LEAKRADAR_RUNS` | `20` | how many of the newest runs to read |
 | `LEAKRADAR_DRY_RUN` | `true` | `false` imports into OpenCTI |
 | `OPENCTI_URL` | `http://127.0.0.1:8080` | OpenCTI to import into |
-| `OPENCTI_TOKEN_FILE` | — | path to an OpenCTI API token file (only when importing) |
+| `OPENCTI_TOKEN_FILE` | — | path to an OpenCTI API token file; needed to import and to read the watchlist |

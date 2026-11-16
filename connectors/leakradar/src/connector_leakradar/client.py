@@ -16,6 +16,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from connector_leakradar.redact import redact
+
 BASE_URL = "https://api.leakradar.io"
 USER_AGENT = "hex703-connector-leakradar"
 
@@ -113,7 +115,7 @@ class LeakRadarClient:
         return self._get("/notification_runs", {"page": 1, "page_size": page_size})["items"]
 
     def run_items(self, run_id: int, page_size: int = 100) -> list[dict]:
-        """Every item of one run. Items arrive locked: no password."""
+        """Every item of one run, secrets already replaced (redact.py)."""
         items, page = [], 1
         while True:
             data = self._get(
@@ -121,5 +123,5 @@ class LeakRadarClient:
             )
             items += data["items"]
             if not data["items"] or len(items) >= data["total"]:
-                return items
+                return redact(items)
             page += 1
