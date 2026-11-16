@@ -234,6 +234,17 @@ services:
       - RANSOMWARELIVE_CREATE_LEAK_POST_REFS=false
       - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify the API's certificate (pycti default: off)
 
+  connector-datasets: # OpenCTI reference data: countries, regions, sectors (weekly)
+    <<: *connector
+    image: opencti/connector-opencti:${OPENCTI_VERSION:?}
+    profiles: [datasets]
+    environment:
+      - OPENCTI_URL=http://opencti:8080
+      - CONNECTOR_ID=4b686b7a-1693-4e59-9bc3-f9af57f1f875
+      - CONNECTOR_LOG_LEVEL=info
+      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify external APIs' certificates (pycti default: off)
+      - CONFIG_COMPANIES_FILE_URL=${DATASETS_COMPANIES_FILE_URL:-} # empty or unset = off
+
 volumes:
   esdata:
   s3data:
