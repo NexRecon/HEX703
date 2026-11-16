@@ -1,0 +1,80 @@
+import importlib.util
+import json
+import re
+from pathlib import Path
+
+from graphql import build_schema
+
+here = Path(__file__).parent
+spec = importlib.util.spec_from_file_location("compat_check", here / "check.py")
+check = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(check)
+
+SCHEMA = build_schema("""
+type Query { about: AppInfo  labels(search: String, first: Int): String }
+type AppInfo { version: String }
+input LabelAddInput { value: String! }
+type Label { id: ID }
+type Mutation { labelAdd(input: LabelAddInput!): Label }
+""")
+
+
+def op(query, **variables):
+    return {"name": "t", "query": query, "variables": variables}
+
+
+def never_run(query, variables):
+    raise AssertionError("must not run")
+
+
+def test_a_field_the_server_lacks_fails_without_running():
+    problems = check.check(SCHEMA, op("{ about { version build } }"), never_run)
+    assert problems and "build" in problems[0]
+
+
+def test_a_renamed_argument_or_input_field_fails():
+    assert check.check(SCHEMA, op('{ labels(query: "x") }'), never_run)
+    m = "mutation($v: LabelAddInput!) { labelAdd(input: $v) { id } }"
+    assert check.check(SCHEMA, op(m, v={"name": "x"}), never_run)
+
+
+def test_a_valid_mutation_is_never_run():
+    m = "mutation($v: String!) { labelAdd(input: {value: $v}) { id } }"
+    assert check.check(SCHEMA, op(m, v="hex-keep"), never_run) == []
+
+
+def test_a_query_runs_and_server_errors_fail():
+    calls = []
+
+    def run(query, variables):
+        calls.append(query)
+        return ["Unsupported filter key"]
+
+    assert check.check(SCHEMA, op("{ about { version } }"), run) == ["Unsupported filter key"]
+    assert calls == ["{ about { version } }"]
+
+
+def test_manifest_resolves_our_real_queries():
+    from hex_common import watchlist
+
+    ops = check.operations(json.loads(check.MANIFEST.read_text()))
+    (wl,) = [o for o in ops if o["name"] == "watchlist read"]
+    assert wl["query"] is watchlist._QUERY and wl["variables"]["filters"] is watchlist._FILTERS
+
+
+def test_manifest_lists_every_retention_call():
+    script = (here.parent / "deploy/retention.sh").read_text()
+    used = set(re.findall(r"gql '([^']+)'", script))
+    listed = {o.get("query") for o in json.loads(check.MANIFEST.read_text())["operations"]}
+    assert used and used <= listed, used - listed
+
+
+def test_fragments_are_allowed():
+    q = "query { about { ...v } } fragment v on AppInfo { version }"
+    assert check.check(SCHEMA, op(q), lambda q, v: []) == []
+
+
+def test_only_hex_module_references_resolve():
+    assert check.resolve("hex_common.watchlist:WATCH_LABEL") == "hex-watch"
+    assert check.resolve("hex_x: a:b") == "hex_x: a:b"
+    assert check.resolve("hex-keep") == "hex-keep"
