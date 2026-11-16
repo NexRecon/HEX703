@@ -22,9 +22,10 @@ never a `CHANGE_ME` line (it stops the whole stack, `docs/SECRETS.md`).
 
 One at a time: the first import of a large source fills the queues (the old platform's
 2026-11-01 overload). The first-import limits are settings in `deploy/.env`
-(`CVE_MAX_DATE_RANGE`, `ALIENVAULT_PULSE_START_TIMESTAMP`, see `.env.example`); a cve
-first start with NVD's maximum of 120 days queued about 55,000 messages on dev, about an
-hour of work for one worker. Order and limits for a full first import: #14.
+(`CVE_MAX_DATE_RANGE`, `ALIENVAULT_PULSE_START_TIMESTAMP`, see `.env.example`). Measured on
+dev: a cve first start with 30 days fetched in 7 minutes and queued about 93,000 messages,
+about 1.8 hours of work for one worker (`WORKER_REPLICAS`); each new CVE also queues an
+EPSS lookup when `epss` is on. Order and limits for a full first import: #14.
 
 ```bash
 # 1. for cve/otx/virustotal: create its key file first
