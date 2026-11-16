@@ -45,6 +45,8 @@ jobs:
         run: deploy/test-backup.sh
       - name: retention tests
         run: deploy/test-retention.sh
+      - name: secrets-check tests
+        run: deploy/test-secrets-check.sh
       - name: Compose file is valid with the example settings
         run: |
           cp deploy/.env.example deploy/.env
