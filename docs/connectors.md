@@ -1,0 +1,41 @@
+# Official connectors
+
+Official OpenCTI connector images, unmodified, defined in `deploy/docker-compose.yml` and
+pinned to `OPENCTI_VERSION` (D12). Each is off until its profile is listed in
+`COMPOSE_PROFILES` in `deploy/.env`. They use the admin token from `secrets/worker.env`.
+
+| Profile | What it adds | Key file (by hand, `600`) |
+|---|---|---|
+| `mitre` | MITRE ATT&CK: techniques, groups, software, mitigations (weekly) | none |
+| `kev` | CISA Known Exploited Vulnerabilities | none |
+| `epss` | EPSS score on every new Vulnerability (FIRST API, enrichment) | none |
+| `cve` | NVD CVEs, new and changed ones only (`CVE_PULL_HISTORY=false`) | `cve.env`: `CVE_API_KEY=<NVD key>` |
+| `otx` | AlienVault OTX pulses since 2026-10-01 from the subscribed feeds | `otx.env`: `ALIENVAULT_API_KEY=<key>` |
+| `virustotal` | VirusTotal enrichment, on demand only (free key: 500 lookups/day) | `virustotal.env`: `VIRUSTOTAL_TOKEN=<key>` |
+
+Keys: NVD at nvd.nist.gov/developers/request-an-api-key, OTX in the OTX account settings,
+VirusTotal in the account's API key page. Put the real value in the file with an editor;
+never a `CHANGE_ME` line (it stops the whole stack, `docs/SECRETS.md`).
+
+## Turn one on
+
+One at a time: the first import of a large source fills the queues (the old platform's
+2026-11-01 overload). Order and limits for a full first import: #14.
+
+```bash
+# 1. for cve/otx/virustotal: create its key file first
+install -m 600 /dev/null deploy/secrets/otx.env && nano deploy/secrets/otx.env
+# 2. add the profile, e.g. COMPOSE_PROFILES=mitre,kev,epss,otx in deploy/.env, then:
+sudo docker compose -f deploy/docker-compose.yml up -d
+# 3. watch it: Data > Ingestion > Connectors in OpenCTI, or its log
+sudo docker compose -f deploy/docker-compose.yml logs --tail 50 connector-otx
+```
+
+Turn one off: remove its profile, then
+`sudo docker compose -f deploy/docker-compose.yml up -d --remove-orphans`.
+
+## Known issue
+
+`CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT=true` (one OpenCTI account per connector) crashes on
+first start in pycti 7.261109.0 (`KeyError: 'name'` in `opencti_connector_helper.py`), so the
+connectors use the admin token as the official compose does. Revisit on an upgrade.

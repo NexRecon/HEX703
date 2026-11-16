@@ -23,15 +23,18 @@ once and written to both.
 | File | Used by | Holds | Where it comes from |
 |---|---|---|---|
 | `opencti.env` | `opencti` | admin password, admin token, encryption key, health key, MinIO and RabbitMQ credentials | generated |
-| `worker.env` | `worker` | `OPENCTI_TOKEN` (= admin token) | generated |
+| `worker.env` | `worker`, official connectors | `OPENCTI_TOKEN` (= admin token) | generated |
 | `minio.env` | `minio` | root user and password | generated |
 | `rabbitmq.env` | `rabbitmq` | default user and password | generated |
 | `leakradar_token` | `connectors/leakradar` (`LEAKRADAR_TOKEN_FILE`) | LeakRadar API key, the raw value only | by hand, from the LeakRadar account |
+| `cve.env`, `otx.env`, `virustotal.env` | official connectors (`docs/connectors.md`) | `CVE_API_KEY`, `ALIENVAULT_API_KEY`, `VIRUSTOTAL_TOKEN` | by hand, when the connector is turned on; no placeholder |
 | `telegram_alert_token` | `deploy/alert.sh` | Telegram bot token for failure alerts, the raw value only | by hand, from @BotFather (docs/runbook.md, Alerts) |
 
 Our own connectors and services read one raw value per file through `<NAME>_FILE`
-(`hex_common.settings.secret`). External keys (LeakRadar, OTX, VirusTotal, Telegram) are
-added here by the issue that first needs them, as `CHANGE_ME` placeholders you fill in by hand.
+(`hex_common.settings.secret`). External keys for our own code are added here by the issue that first needs them.
+Exception to D11's placeholders: the official connectors' key files (`cve.env`, `otx.env`,
+`virustotal.env`) are created only when the connector is turned on, with the real value. Those
+images do not refuse a placeholder, and a placeholder in any `*.env` would stop the whole stack.
 
 ## Log in
 
