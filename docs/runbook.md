@@ -75,9 +75,9 @@ or data. Without it a failed restart leaves the stack down with nobody told.
    chat (or open a chat with it) and send it any message.
 2. Put the token in the secrets file by hand (an editor, not chat):
    `install -m 600 /dev/null deploy/secrets/telegram_alert_token && nano deploy/secrets/telegram_alert_token`
-3. Find the chat id: open `https://api.telegram.org/bot<token>/getUpdates` in a browser on
-   the server and copy `chat.id` (a group id starts with `-`). Set
-   `TELEGRAM_ALERT_CHAT_ID=<id>` in `deploy/.env`.
+3. Find the chat id (the token stays out of the command line and browser history), then set
+   `TELEGRAM_ALERT_CHAT_ID=<id>` in `deploy/.env` (a group id starts with `-`):
+   `printf 'url = "https://api.telegram.org/bot%s/getUpdates"\n' "$(cat deploy/secrets/telegram_alert_token)" | curl -sK - | jq '.result[].message.chat | {id, title}'`
 4. Install the alert unit and test it:
 
 ```bash
