@@ -16,6 +16,7 @@ No Indicator objects: the observables are our own assets, not something to detec
 """
 
 import ipaddress
+import json
 
 import pycti
 import stix2
@@ -60,7 +61,20 @@ def _scored(severity, tags, labels, values, name, description, terms):
     return extra, [*labels, *tags, *risk_labels], f"{description} {reasons}"
 
 
-def _report(name: str, published: str, description: str, objects: list, labels: list):
+def locator(item: dict, run: dict, value: str | None = None) -> stix2.ExternalReference:
+    """Where the finding came from in LeakRadar, so an approved unlock (spend.py, D13) can
+    address exactly this record. Holds ids and paths only, never a secret."""
+    loc = {"run_id": run.get("id"), "item_id": item.get("id")}
+    if item.get("container_id") is not None:
+        loc |= {k: item.get(k) for k in ("container_id", "entry_path", "seq")} | {"value": value}
+    else:
+        loc["search"] = item.get("username") or item.get("url")
+    return stix2.ExternalReference(
+        source_name="leakradar", external_id=str(item.get("id")), description=json.dumps(loc)
+    )
+
+
+def _report(name, published, description, objects, labels, ref=None):
     return stix2.Report(
         id=pycti.Report.generate_id(name, published),
         name=name,
@@ -71,6 +85,7 @@ def _report(name: str, published: str, description: str, objects: list, labels: 
         confidence=70 if "locked" in labels else 85,
         created_by_ref=AUTHOR.id,
         object_refs=[o.id for o in objects],
+        external_references=[ref] if ref else None,
         allow_custom=True,
     )
 
@@ -99,7 +114,8 @@ def raw_file(item: dict, run: dict, value: str, terms) -> list:
     )  # fmt: skip
     objects = [observable(value, **extra)]
     objects += [stix2.File(name=file_name, **extra)] if file_name else []
-    return [AUTHOR, *objects, _report(name, published, description, objects, labels)]
+    ref = locator(item, run, value)
+    return [AUTHOR, *objects, _report(name, published, description, objects, labels, ref)]
 
 
 def credential(item: dict, run: dict, terms) -> list:
@@ -140,7 +156,8 @@ def credential(item: dict, run: dict, terms) -> list:
             if item.get("is_email")
             else stix2.UserAccount(account_login=username, **extra)
         )
-    return [AUTHOR, *objects, _report(name, published, description, objects, labels)]
+    ref = locator(item, run)
+    return [AUTHOR, *objects, _report(name, published, description, objects, labels, ref)]
 
 
 def item_objects(item: dict, run: dict, value: str, terms=()) -> list:
