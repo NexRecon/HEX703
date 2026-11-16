@@ -6,6 +6,7 @@ pinned to `OPENCTI_VERSION` (D12). Each is off until its profile is listed in
 
 | Profile | What it adds | Key file (by hand, `600`) |
 |---|---|---|
+| `datasets` | OpenCTI reference data: countries, regions, sectors (weekly); companies only if `DATASETS_COMPANIES_FILE_URL` is set (`https://raw.githubusercontent.com/OpenCTI-Platform/datasets/master/data/companies.json`). Turn it on first: other connectors link to these countries and sectors (a country created earlier under its ISO code, e.g. `TR`, is renamed in place through the dataset's aliases; checked on dev) | none |
 | `mitre` | MITRE ATT&CK: techniques, groups, software, mitigations (weekly) | none |
 | `kev` | CISA Known Exploited Vulnerabilities | none |
 | `epss` | EPSS score on every new Vulnerability (FIRST API, enrichment) | none |
