@@ -28,9 +28,10 @@ x-connector: &connector
       condition: service_healthy
 
 services:
-  # Refuses to start the stack while a core service env file (secrets/*.env) still holds a
-  # placeholder (D11). Connector keys are raw files that each connector checks itself, so an
-  # unfilled one never stops the stack. Prints only file names, never values.
+  # Refuses to start the stack while any secrets/*.env file still holds a placeholder (D11).
+  # Our connectors' keys are raw files that each connector checks itself; the official
+  # connectors' key files (*.env) are created by hand with the real value only, never a
+  # placeholder (docs/connectors.md). Prints only file names, never values.
   secrets-check:
     image: busybox:1.37.0
     logging: *logging
