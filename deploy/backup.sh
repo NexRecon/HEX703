@@ -40,7 +40,10 @@ partial="$dir/.partial-$ts"
 mkdir "$partial"
 
 mapfile -t running < <("${compose[@]}" ps --services --status running | grep .)
-restart() { [ ${#running[@]} -eq 0 ] || "${compose[@]}" start "${running[@]}" >/dev/null; }
+restart() {
+  [ ${#running[@]} -eq 0 ] || "${compose[@]}" start "${running[@]}" >/dev/null ||
+    { echo "restart failed: the stack is down" >&2; return 1; }
+}
 trap restart EXIT
 "${compose[@]}" stop -t 120 >/dev/null # give Elasticsearch time to flush
 

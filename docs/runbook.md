@@ -63,7 +63,30 @@ sudo systemctl daemon-reload && sudo systemctl enable --now hex703-backup.timer
 systemctl list-timers hex703-backup.timer             # next run
 ```
 
-After updating `deploy/systemd/`, re-run the three install commands above.
+After updating `deploy/systemd/`, re-run the install commands above and in Alerts.
+
+## Alerts
+
+If the nightly backup, the restart after it or retention fails, systemd runs
+`deploy/alert.sh`, which sends one Telegram message: the unit name and the time, never logs
+or data. Without it a failed restart leaves the stack down with nobody told.
+
+1. In Telegram, create a bot with @BotFather and copy its token. Add the bot to the team
+   chat (or open a chat with it) and send it any message.
+2. Put the token in the secrets file by hand (an editor, not chat):
+   `install -m 600 /dev/null deploy/secrets/telegram_alert_token && nano deploy/secrets/telegram_alert_token`
+3. Find the chat id (the token stays out of the command line and browser history), then set
+   `TELEGRAM_ALERT_CHAT_ID=<id>` in `deploy/.env` (a group id starts with `-`):
+   `printf 'url = "https://api.telegram.org/bot%s/getUpdates"\n' "$(cat deploy/secrets/telegram_alert_token)" | curl -sK - | jq '.result[].message.chat | {id, title}'`
+4. Install the alert unit and test it:
+
+```bash
+sed "s|@REPO@|$PWD|" deploy/systemd/hex703-alert@.service | sudo tee /etc/systemd/system/hex703-alert@.service >/dev/null
+sudo systemctl daemon-reload
+sudo deploy/alert.sh --test                           # the chat gets a test message
+journalctl -u 'hex703-alert@*' -n 20                  # why an alert was not sent
+```
+
 To pause backups set `BACKUP_ENABLED=false`; for the NAS set `BACKUP_DIR=/mnt/<nas>/hex703`.
 
 ## Restore
