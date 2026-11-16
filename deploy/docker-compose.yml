@@ -199,6 +199,8 @@ services:
       - OPENCTI_URL=http://opencti:8080
       - CONNECTOR_ID=9c6a3369-4cb4-4de0-9263-90d329d0a786
       - CVE_PULL_HISTORY=false
+      - CVE_MAX_DATE_RANGE=${CVE_MAX_DATE_RANGE:?} # first run only
+      - CONNECTOR_LOG_LEVEL=info # default error logs nothing while it imports
 
   connector-otx:
     <<: *connector
@@ -208,7 +210,8 @@ services:
     environment:
       - OPENCTI_URL=http://opencti:8080
       - CONNECTOR_ID=1e0ba291-2d24-434e-a84d-befcaa011a6c
-      - ALIENVAULT_PULSE_START_TIMESTAMP=2026-10-01T00:00:00Z # default 2020 floods the queues
+      - ALIENVAULT_PULSE_START_TIMESTAMP=${ALIENVAULT_PULSE_START_TIMESTAMP:?}
+      - CONNECTOR_LOG_LEVEL=info
 
   connector-virustotal: # enrichment on demand only: the free key allows 500 lookups a day
     <<: *connector
