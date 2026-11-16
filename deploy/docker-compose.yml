@@ -227,7 +227,11 @@ services:
     environment:
       - OPENCTI_URL=http://opencti:8080
       - CONNECTOR_ID=d0520084-62ca-4ce4-9204-9b36c95032be
-      - CONNECTOR_LOG_LEVEL=info
+      - CONNECTOR_LOG_LEVEL=info # default error logs nothing while it imports
+      # Set, not left to image defaults: no history flood, and no leak-site links (D10).
+      - RANSOMWARELIVE_PULL_HISTORY=false
+      - RANSOMWARELIVE_CREATE_LEAK_SITE_DOMAINS=false
+      - RANSOMWARELIVE_CREATE_LEAK_POST_REFS=false
 
 volumes:
   esdata:
