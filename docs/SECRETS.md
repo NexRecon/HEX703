@@ -23,10 +23,11 @@ once and written to both.
 | File | Used by | Holds | Where it comes from |
 |---|---|---|---|
 | `opencti.env` | `opencti` | admin password, admin token, encryption key, health key, MinIO and RabbitMQ credentials | generated |
-| `worker.env` | `worker` | `OPENCTI_TOKEN` (= admin token) | generated |
+| `worker.env` | `worker`, official connectors | `OPENCTI_TOKEN` (= admin token) | generated |
 | `minio.env` | `minio` | root user and password | generated |
 | `rabbitmq.env` | `rabbitmq` | default user and password | generated |
 | `leakradar_token` | `connectors/leakradar` (`LEAKRADAR_TOKEN_FILE`) | LeakRadar API key, the raw value only | by hand, from the LeakRadar account |
+| `cve.env`, `otx.env`, `virustotal.env` | official connectors (`docs/connectors.md`) | `CVE_API_KEY`, `ALIENVAULT_API_KEY`, `VIRUSTOTAL_TOKEN` | by hand, when the connector is turned on; no placeholder |
 | `telegram_alert_token` | `deploy/alert.sh` | Telegram bot token for failure alerts, the raw value only | by hand, from @BotFather (docs/runbook.md, Alerts) |
 
 Our own connectors and services read one raw value per file through `<NAME>_FILE`
