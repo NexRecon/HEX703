@@ -3,7 +3,7 @@ name = "connector-leakradar"
 version = "0.0.0"
 description = "HEX703 connector: LeakRadar notification runs into OpenCTI (free reads only)"
 requires-python = "==3.12.*"
-dependencies = ["hex-common"]
+dependencies = ["hex-common", "pycti==7.261109.0", "stix2==3.0.2"]
 
 [tool.uv.sources]
 hex-common = { workspace = true }

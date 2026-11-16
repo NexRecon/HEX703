@@ -9,7 +9,7 @@ import urllib.parse
 import pytest
 
 from connector_leakradar import client as client_mod
-from connector_leakradar.__main__ import dry_run
+from connector_leakradar.__main__ import pull
 from connector_leakradar.client import LeakRadarClient, LeakRadarError, SpendRefused
 
 TOKEN = "test-token-not-real"
@@ -157,9 +157,9 @@ def test_dry_run_reads_and_summarises_only(caplog):
     )
     c, api = make(routes)
     with caplog.at_level(logging.INFO):
-        dry_run(c, runs=5)
+        skipped = pull(c, runs=5)  # dry run; these items have no shape, so the run is skipped
     assert "auto_unlock on" in caplog.text and "corp.example" in caplog.text
-    assert "run 7" in caplog.text and "3 items read" in caplog.text
+    assert skipped == 1 and "run 7 skipped" in caplog.text
     assert {r.get_method() for r in api.requests} == {"GET"}
 
 
