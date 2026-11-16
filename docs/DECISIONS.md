@@ -85,3 +85,4 @@ lives in its own code path. **Why:** the owner wants the full record for finding
 paying for; points are money, so no loop, retry or score may spend them on its own.
 **Consequence:** spending ships with tests for each refusal (switch off, no approval,
 over the cap, bought before), and is tested live only once the paid plan is active.
+Dev keeps the switch off (docs/ARCHITECTURE.md, Environments).
