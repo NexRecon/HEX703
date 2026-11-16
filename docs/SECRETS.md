@@ -3,7 +3,8 @@
 Every secret lives in a gitignored file under `deploy/secrets/` (directory `700`, files
 `600`). Nothing secret goes in `deploy/.env`, in git, in chat, in issues or in PRs (D11,
 AGENTS.md rule 4). A value starting with `CHANGE_ME` is a placeholder: the stack's
-`secrets-check` service and `hex_common.settings` refuse to start while one remains.
+`secrets-check` service refuses to start while a core file (`*.env`) holds one, and each
+connector refuses to start while its own key file does (`hex_common.settings`).
 The check runs on `docker compose up`; containers that Docker restarts on its own
 (`restart: always`, a reboot) or `up --no-deps` skip it, so fill placeholders before the first `up`.
 

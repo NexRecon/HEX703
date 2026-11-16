@@ -17,14 +17,15 @@ x-secrets-checked: &secrets-checked
     condition: service_completed_successfully
 
 services:
-  # Refuses to start the stack while any secret file still holds a placeholder (D11).
-  # Prints only file names, never values.
+  # Refuses to start the stack while a core service env file (secrets/*.env) still holds a
+  # placeholder (D11). Connector keys are raw files that each connector checks itself, so an
+  # unfilled one never stops the stack. Prints only file names, never values.
   secrets-check:
     image: busybox:1.37.0
     logging: *logging
     volumes:
       - ./secrets:/secrets:ro
-    command: ["sh", "-c", "grep -rl CHANGE_ME /secrets; rc=$$?; if [ $$rc -eq 0 ]; then echo 'placeholder secrets above: fill them in' >&2; exit 1; elif [ $$rc -ne 1 ]; then echo 'cannot read /secrets' >&2; exit 2; fi"]
+    command: ["sh", "-c", "grep -l CHANGE_ME /secrets/*.env; rc=$$?; if [ $$rc -eq 0 ]; then echo 'placeholder secrets above: fill them in' >&2; exit 1; elif [ $$rc -ne 1 ]; then echo 'cannot read /secrets' >&2; exit 2; fi"]
 
   redis:
     image: redis:8.10.3

@@ -26,7 +26,8 @@ sudo docker compose -f deploy/docker-compose.yml ps -a
 
 Expected: `elasticsearch`, `minio`, `opencti`, `rabbitmq`, `redis` are `(healthy)`, `worker`
 is `Up`, and `secrets-check` is `Exited (0)`. `Exited (1)` from `secrets-check` means a
-secret file still holds a `CHANGE_ME` placeholder; it prints which file.
+core secret file (`deploy/secrets/*.env`) still holds a `CHANGE_ME` placeholder; it prints
+which file. Unfilled connector keys do not stop the stack.
 
 ## Log in
 
