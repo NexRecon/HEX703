@@ -75,3 +75,14 @@ until an LTS license is activated (`LTS_REQUIRED_ACTIVATION`), which conflicts w
 (Community Edition only). Tested 2026-11-15: `7.261109.0` runs fully as Community
 Edition. **Consequence:** no vendor long-term branch; the compat check (M3) and a
 tested backup (M1) are what make upgrades safe.
+
+## D13 — LeakRadar points: free by default, spending only on approval (2026-11-16)
+**Decision:** the LeakRadar connector reads only free data unless spending is switched on
+(`LEAKRADAR_SPEND_ENABLED`, off by default). With it on, a record is unlocked only when an
+analyst approved that record in OpenCTI, the daily points cap is not reached, and the
+spend ledger shows it was not bought before. The free client stays read-only; spending
+lives in its own code path. **Why:** the owner wants the full record for findings worth
+paying for; points are money, so no loop, retry or score may spend them on its own.
+**Consequence:** spending ships with tests for each refusal (switch off, no approval,
+over the cap, bought before), and is tested live only once the paid plan is active.
+Dev keeps the switch off (docs/ARCHITECTURE.md, Environments).
