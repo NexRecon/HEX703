@@ -201,6 +201,7 @@ services:
       - CVE_PULL_HISTORY=false
       - CVE_MAX_DATE_RANGE=${CVE_MAX_DATE_RANGE:?} # first run only
       - CONNECTOR_LOG_LEVEL=info # default error logs nothing while it imports
+      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify external APIs' certificates (pycti default: off)
 
   connector-otx:
     <<: *connector
@@ -212,6 +213,7 @@ services:
       - CONNECTOR_ID=1e0ba291-2d24-434e-a84d-befcaa011a6c
       - ALIENVAULT_PULSE_START_TIMESTAMP=${ALIENVAULT_PULSE_START_TIMESTAMP:?}
       - CONNECTOR_LOG_LEVEL=info
+      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify external APIs' certificates (pycti default: off)
 
   connector-virustotal: # enrichment on demand only: the free key allows 500 lookups a day
     <<: *connector
@@ -222,6 +224,7 @@ services:
       - OPENCTI_URL=http://opencti:8080
       - CONNECTOR_ID=2f0bff7c-1976-4df6-8f06-1c2500fa9b9e
       - CONNECTOR_AUTO=false
+      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify external APIs' certificates (pycti default: off)
 
 volumes:
   esdata:
