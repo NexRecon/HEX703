@@ -67,3 +67,14 @@ def test_manifest_lists_every_retention_call():
     used = set(re.findall(r"gql '([^']+)'", script))
     listed = {o.get("query") for o in json.loads(check.MANIFEST.read_text())["operations"]}
     assert used and used <= listed, used - listed
+
+
+def test_fragments_are_allowed():
+    q = "query { about { ...v } } fragment v on AppInfo { version }"
+    assert check.check(SCHEMA, op(q), lambda q, v: []) == []
+
+
+def test_only_hex_module_references_resolve():
+    assert check.resolve("hex_common.watchlist:WATCH_LABEL") == "hex-watch"
+    assert check.resolve("hex_x: a:b") == "hex_x: a:b"
+    assert check.resolve("hex-keep") == "hex-keep"
