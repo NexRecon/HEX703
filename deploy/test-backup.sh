@@ -85,6 +85,20 @@ if "$here/restore.sh" "$bad" --yes >/dev/null 2>&1; then fail "restore accepted 
 [ "$("${c[@]}" exec -T app cat /data/marker)" = keep-me ] || fail "failed restore changed the data"
 running || fail "failed restore stopped the stack"
 
+# a volume added to the stack after the backup is emptied by restore, not refused
+b=$(newest)
+sed -i 's|volumes: \["data:/data"\]|volumes: ["data:/data", "later:/later"]|; s|^  data:$|  data:\n  later:|' "$d/docker-compose.yml"
+"${c[@]}" up -d >/dev/null
+"${c[@]}" exec -T app sh -c 'echo newer > /later/state; echo changed > /data/marker'
+out=$("$here/restore.sh" "$b" --yes 2>&1) || fail "restore refused a backup older than a new volume: $out"
+grep -q 'later is newer than this backup' <<<"$out" || fail "the emptied volume was not reported: $out"
+"${c[@]}" exec -T app test ! -e /later/state || fail "the newer volume kept data the backup does not match"
+[ "$("${c[@]}" exec -T app cat /data/marker)" = original ] || fail "the old volume was not restored"
+
+# an unfinished backup folder is refused
+cp -r "$b" "$t/bk/.partial-test"
+if "$here/restore.sh" "$t/bk/.partial-test" --yes >/dev/null 2>&1; then fail "restore accepted an unfinished backup"; fi
+
 "${c[@]}" stop >/dev/null; sleep 1; "$here/backup.sh" >/dev/null
 [ -z "$("${c[@]}" ps --services --status running)" ] || fail "a stopped stack was started by backup"
 echo "backup/restore: all tests passed"

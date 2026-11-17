@@ -103,6 +103,13 @@ On a new machine (empty `deploy/secrets/`) the backup's secrets are copied in. I
 `deploy/secrets/` holds different secrets, restore refuses: move it aside first
 (`sudo mv deploy/secrets deploy/secrets.old`), restore, and delete the old copy once it works.
 
+Every compose volume is in the backup, including the Telegram collector's `telegramstate` (the
+newest message id read per chat), so after a restore it continues from where the backup was.
+A volume added to the stack after the backup was made (e.g. `telegramstate` for backups from
+before 2026-11-17) is emptied and named in a note: the collector then re-reads the newest
+`TELEGRAM_FIRST_RUN_MESSAGES` per chat, which updates the same Reports. Unfinished backups
+(`.partial-*`) are refused.
+
 ## Retention
 
 Switches in `deploy/.env` (days, `0` = off). OpenCTI's own retention rules do the deleting,
