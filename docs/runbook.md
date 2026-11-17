@@ -105,10 +105,12 @@ On a new machine (empty `deploy/secrets/`) the backup's secrets are copied in. I
 
 Every compose volume is in the backup, including the Telegram collector's `telegramstate` (the
 newest message id read per chat), so after a restore it continues from where the backup was.
-A volume added to the stack after the backup was made (e.g. `telegramstate` for backups from
-before 2026-11-17) is emptied and named in a note: the collector then re-reads the newest
-`TELEGRAM_FIRST_RUN_MESSAGES` per chat, which updates the same Reports. Unfinished backups
-(`.partial-*`) are refused.
+Each backup lists its volumes (`volumes`); restore refuses, changing nothing, when one of them
+has no archive (e.g. a copy to another machine that was cut short). A volume added to the stack
+after the backup was made is emptied and named in a note. For backups made before that list
+existed (before 2026-11-17), only `telegramstate` may be missing. After it is emptied, the
+collector re-reads the newest `TELEGRAM_FIRST_RUN_MESSAGES` per chat, which updates the same
+Reports. Unfinished backups (`.partial-*`) are refused.
 
 ## Retention
 
