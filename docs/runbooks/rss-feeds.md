@@ -25,12 +25,12 @@ Running feeds are listed under Integrations > Deployed (type RSS Feed) with thei
 status; start, stop or edit one from its card. A failed run (e.g. the site timed out) is
 logged and tried again on the next scheduled run. Check the result under Analyses > Reports.
 
-## What it does not do yet
+## Links in the reports
 
-The Reports hold the text and the link only: CVEs, indicators and countries named in the text
-are not linked (checked on dev 2026-11-17: 28 CISA advisories, 0 linked objects). Linking them
-reuses the Telegram collector's extraction (#88) and is its own issue (#94). Until then,
-the reports are searchable text, and they do not feed the CVE view's country lens.
+OpenCTI's RSS ingestion creates Reports with the text and the link only. The `report-links`
+add-on (`connectors/report-links`, profile `report-links`) then links the CVEs, countries and
+marked indicators (hashes, defanged addresses) the text names, within its next pass (15
+minutes by default). That is what brings RSS reporting into the CVE view's country lens 2.
 
 ## Sources checked (2026-11-17)
 

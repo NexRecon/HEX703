@@ -11,8 +11,8 @@ import pycti
 from telethon import TelegramClient
 from telethon.sessions import StringSession
 
-from connector_telegram import chats, collect, countries
-from hex_common import settings, watchlist
+from connector_telegram import chats, collect
+from hex_common import countries, settings, watchlist
 
 log = logging.getLogger("connector_telegram")
 

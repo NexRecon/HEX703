@@ -15,8 +15,8 @@
     },
     {
       "name": "telegram country names",
-      "used_by": "connectors/telegram/src/connector_telegram/countries.py",
-      "python": "connector_telegram.countries:_QUERY",
+      "used_by": "libs/hex_common/src/hex_common/countries.py (telegram, report-links)",
+      "python": "hex_common.countries:_QUERY",
       "variables": { "after": null }
     },
     {
@@ -24,6 +24,12 @@
       "used_by": "connectors/nvd-kev/src/connector_nvd_kev/kev.py",
       "python": "connector_nvd_kev.kev:_QUERY",
       "variables": { "filters": "connector_nvd_kev.kev:_FILTERS", "after": null }
+    },
+    {
+      "name": "reports without links",
+      "used_by": "connectors/report-links/src/connector_report_links/reports.py",
+      "python": "connector_report_links.reports:_QUERY",
+      "variables": { "filters": "connector_report_links.reports:_FILTERS", "after": null }
     },
     {
       "name": "API answers",

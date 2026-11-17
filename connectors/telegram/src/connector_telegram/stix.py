@@ -10,15 +10,11 @@ countries (the chat's own, and those it names). A mention is not a claim that an
 targets them, so no relationship is created.
 """
 
-import re
-
 import pycti
 import stix2
 
-from connector_telegram import match
 from connector_telegram.chats import Chat
-
-_CVE = re.compile(r"(?<![\w-])CVE-([0-9]{4})-([0-9]{4,7})(?!\w)", re.IGNORECASE)
+from hex_common.textmatch import cve_ids
 
 AUTHOR = stix2.Identity(
     id=pycti.Identity.generate_id("HEX703 Telegram collector", "system"),
@@ -29,8 +25,9 @@ AUTHOR = stix2.Identity(
 
 def vulnerabilities(text: str) -> list[stix2.Vulnerability]:
     """One Vulnerability per CVE id the text names; the same id OpenCTI gives that CVE."""
-    names = dict.fromkeys(f"CVE-{y}-{n}" for y, n in _CVE.findall(match.normalize(text)))
-    return [stix2.Vulnerability(id=pycti.Vulnerability.generate_id(n), name=n) for n in names]
+    return [
+        stix2.Vulnerability(id=pycti.Vulnerability.generate_id(n), name=n) for n in cve_ids(text)
+    ]
 
 
 def report(

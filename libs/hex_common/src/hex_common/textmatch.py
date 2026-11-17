@@ -1,4 +1,6 @@
-"""Which watchlist terms (hex_common.watchlist) a message names.
+"""Finding terms, countries and CVE ids in free text (Telegram messages, report text).
+
+Shared by connectors/telegram and connectors/report-links (#94).
 
 Every term matches as whole words, case-insensitive, so "acme" does not match "acmesoft";
 spaces inside a term match any run of whitespace. A domain also matches its subdomains
@@ -84,3 +86,12 @@ def found(normalized: str, kind: str, value: str) -> bool:
 def hits(text: str, terms) -> list[Term]:
     text = normalize(text)
     return [t for t in terms if found(text, t.kind, t.value)]
+
+
+_CVE = re.compile(r"(?<![\w-])CVE-([0-9]{4})-([0-9]{4,7})(?!\w)", re.IGNORECASE)
+
+
+def cve_ids(text: str) -> list[str]:
+    """CVE ids the text names, upper-case, each once, in order; hidden characters and
+    Arabic-Indic digits do not hide one."""
+    return list(dict.fromkeys(f"CVE-{y}-{n}" for y, n in _CVE.findall(normalize(text))))

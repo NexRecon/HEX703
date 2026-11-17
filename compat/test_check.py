@@ -63,7 +63,8 @@ def test_manifest_resolves_our_real_queries():
 
 
 def test_manifest_resolves_connector_queries():
-    from connector_telegram import chats, countries
+    from connector_telegram import chats
+    from hex_common import countries
 
     ops = check.operations(json.loads(check.MANIFEST.read_text()))
     (tg,) = [o for o in ops if o["name"] == "telegram chat list"]
@@ -74,6 +75,10 @@ def test_manifest_resolves_connector_queries():
 
     (k,) = [o for o in ops if o["name"] == "KEV CVEs without CVSS"]
     assert k["query"] is kev._QUERY and k["variables"]["filters"] is kev._FILTERS
+    from connector_report_links import reports
+
+    (rl,) = [o for o in ops if o["name"] == "reports without links"]
+    assert rl["query"] is reports._QUERY and rl["variables"]["filters"] is reports._FILTERS
 
 
 def test_manifest_lists_every_deploy_script_call():
