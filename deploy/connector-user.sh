@@ -60,6 +60,7 @@ if [ "$name" = monitor ]; then # the stack monitor (#21) reads connector and que
 fi
 if [ -n "$official" ]; then # OpenCTI's own role and group, used as they are (#69)
   role_name="Connector" group_name="Connectors" caps=()
+  confidence=${confidence:-100} # official data is stored at 100; not left to the group's level
   token_file="$deploy/secrets/connector_${name}.env"
 fi
 
@@ -134,7 +135,11 @@ if [ -n "$confidence" ] && [ "$(jq -r '.user_confidence_level.max_confidence // 
   echo "user: confidence set to $confidence"
 fi
 
-if [ -s "$token_file" ] && ! grep -q '^\(OPENCTI_TOKEN=\)\?CHANGE_ME' "$token_file"; then
+token_ok() { # a usable token file: an env file needs exactly OPENCTI_TOKEN=<value>
+  if [ -n "$official" ]; then grep -qx 'OPENCTI_TOKEN=[^[:space:]]\+' "$token_file" && ! grep -q '=CHANGE_ME' "$token_file"
+  else ! grep -q '^CHANGE_ME' "$token_file"; fi
+}
+if [ -s "$token_file" ] && token_ok; then
   echo "kept    secrets/$(basename "$token_file")"
 else
   umask 077
