@@ -75,6 +75,12 @@ def test_manifest_resolves_connector_queries():
 
     (k,) = [o for o in ops if o["name"] == "KEV CVEs without CVSS"]
     assert k["query"] is kev._QUERY and k["variables"]["filters"] is kev._FILTERS
+    from connector_nvd_kev import exploits
+
+    (ex,) = [o for o in ops if o["name"] == "CVEs in OpenCTI by exact name (exploit pass)"]
+    assert (
+        ex["query"] is exploits._EXISTING and ex["variables"]["filters"] is exploits._SAMPLE_FILTERS
+    )
     from connector_nvd_kev import cisa
 
     (kc,) = [o for o in ops if o["name"] == "KEV CVEs in OpenCTI (for CISA notes)"]

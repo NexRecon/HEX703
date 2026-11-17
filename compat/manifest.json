@@ -32,6 +32,12 @@
       "variables": { "filters": "connector_nvd_kev.cisa:_NOTED_FILTERS", "after": null }
     },
     {
+      "name": "CVEs in OpenCTI by exact name (exploit pass)",
+      "used_by": "connectors/nvd-kev/src/connector_nvd_kev/exploits.py",
+      "python": "connector_nvd_kev.exploits:_EXISTING",
+      "variables": { "filters": "connector_nvd_kev.exploits:_SAMPLE_FILTERS" }
+    },
+    {
       "name": "KEV CVEs without CVSS",
       "used_by": "connectors/nvd-kev/src/connector_nvd_kev/kev.py",
       "python": "connector_nvd_kev.kev:_QUERY",

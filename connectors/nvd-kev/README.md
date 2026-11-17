@@ -18,6 +18,17 @@ On a CVE page it shows under Notes. The first pass adds one per KEV CVE (1,781 o
 passes add only new KEV entries. A CVE that has its note keeps it as written: if CISA rewords
 an entry later, the note is not updated.
 
+**Public exploits (#76).** NVD tags each CVE reference (Exploit, Patch, Vendor Advisory, ...);
+the official CVE connector keeps the URLs but drops the tags. In the same daily pass this
+connector reads every NVD record modified since its last pass (in bulk, 2,000 a request; the
+first pass looks back `NVD_EXPLOIT_FIRST_RUN_DAYS`), and each CVE in OpenCTI with a reference
+tagged **Exploit** gets the label **`exploit-public`** and a Note "Public exploit references
+(NVD)" listing those links. The label is a filter in the CVE list: e.g. tier 3 (critical, low
+EPSS) **and** `exploit-public` is "critical, and someone has published how to exploit it". The
+label is added to the CVE (its other fields stay as they are); the time of the last pass is kept
+in the `nvdkevstate` volume. "Exploit" is NVD's tag: a proof of concept as well as a working
+exploit; no tag, no label.
+
 This is option (b), light. Option (a), the CVE connector's full history, is a setting
 (`docs/connectors.md`); with it on, KEV CVEs already have their scores and this connector finds
 nothing to do.
@@ -28,7 +39,7 @@ nothing to do.
    an update from a user with lower confidence than the object.
 
    ```bash
-   deploy/connector-user.sh --confidence 100 nvd-kev   # writes deploy/secrets/connector_nvd-kev_token
+   deploy/connector-user.sh --confidence 100 nvd-kev exploit-public   # token + the label it sets
    ```
 
 2. The NVD API key as a raw file. It is the same key as `CVE_API_KEY` in `secrets/cve.env`:

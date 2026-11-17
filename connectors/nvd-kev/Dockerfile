@@ -11,7 +11,8 @@ COPY . .
 RUN uv sync --locked --no-dev --no-editable --package connector-nvd-kev
 # uid 1000 = the deploy user who owns deploy/secrets (files 600), so the mounted secrets are
 # readable without widening their mode (#87 covers other uids).
-RUN useradd --uid 1000 --create-home hex
+# /state: when the exploit pass (#76) last read NVD.
+RUN useradd --uid 1000 --create-home hex && mkdir /state && chown hex /state
 USER hex
-ENV PATH=/app/.venv/bin:$PATH
+ENV PATH=/app/.venv/bin:$PATH NVD_KEV_STATE_FILE=/state/nvd-kev.json
 CMD ["python", "-m", "connector_nvd_kev"]

@@ -1,17 +1,22 @@
 """Fill in NVD details for KEV CVEs that have none, and add CISA's required action, due date and
-ransomware use as a Note to each KEV CVE (#75); then again every NVD_KEV_INTERVAL_HOURS.
+ransomware use as a Note to each KEV CVE (#75), and mark CVEs with public exploits named by NVD
+(#76); then again every NVD_KEV_INTERVAL_HOURS.
 
     OPENCTI_TOKEN_FILE=... NVD_API_KEY_FILE=... uv run python -m connector_nvd_kev
 
 Setup and settings: README.md.
 """
 
+import json
 import logging
+import os
 import time
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pycti
 
-from connector_nvd_kev import cisa, kev, nvd, stix
+from connector_nvd_kev import cisa, exploits, kev, nvd, stix
 from hex_common import settings
 
 log = logging.getLogger("connector_nvd_kev")
@@ -60,6 +65,31 @@ def kev_notes(api_query, entries: list[dict], send) -> int:
     return len(todo)
 
 
+def exploit_pass(api_query, client: nvd.NvdClient, send, start: datetime, end: datetime) -> int:
+    """NVD records modified in [start, end): label and note each CVE in OpenCTI that has a
+    reference tagged Exploit (#76). Returns how many CVEs were marked."""
+    tagged = {
+        c["id"]: refs for c in client.modified(start, end) if (refs := exploits.references(c))
+    }
+    present = sorted(exploits.in_opencti(api_query, sorted(tagged)))
+    for i in range(0, len(present), BATCH):
+        batch = present[i : i + BATCH]
+        send(exploits.bundle([o for name in batch for o in exploits.objects(name, tagged[name])]))
+    return len(present)
+
+
+def load_since(path: Path, first_days: int) -> datetime:
+    if path.is_file():
+        return datetime.fromisoformat(json.loads(path.read_text())["exploits_since"])
+    return datetime.now(UTC) - timedelta(days=first_days)
+
+
+def save_since(path: Path, since: datetime) -> None:
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"exploits_since": since.isoformat()}))
+    os.replace(tmp, path)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     for noisy in ("api", "worker"):  # pycti logs every object it imports at INFO
@@ -74,6 +104,8 @@ def main() -> None:
         log.warning("no NVD_API_KEY_FILE: NVD allows 5 requests per 30 s, about 10x slower")
     client = nvd.NvdClient(key)
     every = settings.get_int("NVD_KEV_INTERVAL_HOURS", 24) * 3600
+    state = Path(settings.get("NVD_KEV_STATE_FILE", "nvd-kev-state.json"))
+    first_days = settings.get_int("NVD_EXPLOIT_FIRST_RUN_DAYS")
 
     def send(bundle_json: str) -> None:
         api.stix2.import_bundle_from_json(bundle_json, update=True)
@@ -89,6 +121,13 @@ def main() -> None:
             log.info(
                 "pass done in %d s: %s", took, ", ".join(f"{v} {k}" for k, v in counts.items())
             )
+        try:  # exploits named by NVD since the last pass; a failed pass is redone next time
+            end = datetime.now(UTC)
+            marked = exploit_pass(api, client, send, load_since(state, first_days), end)
+            save_since(state, end)
+            log.info("CVEs marked %s: %d", exploits.LABEL, marked)
+        except Exception as e:
+            log.error("exploit pass failed: %s: %s", type(e).__name__, e)
         try:  # its own try: NVD trouble must not hold up CISA's notes, nor the other way round
             log.info("CISA KEV notes added: %d", kev_notes(api, cisa.catalog(), send))
         except Exception as e:
