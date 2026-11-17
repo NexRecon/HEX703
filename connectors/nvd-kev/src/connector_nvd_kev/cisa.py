@@ -6,12 +6,16 @@ do. Each pass reads CISA's catalog (the file the kev connector reads too) and ad
 authored by CISA, to every KEV CVE in OpenCTI that has none yet.
 """
 
+import logging
+
 import pycti
 import requests
 import stix2
 
 FEED = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 ABSTRACT = "CISA KEV: required action"
+NEEDED = ("cveID", "requiredAction", "dueDate", "knownRansomwareCampaignUse", "dateAdded")
+log = logging.getLogger(__name__)
 # the same author the official kev connector gives its CVEs
 AUTHOR = stix2.Identity(
     id=pycti.Identity.generate_id(
@@ -32,7 +36,7 @@ _KEV_FILTERS = {"mode": "and", "filterGroups": [],
 
 _NOTED = """query KevNotes($filters: FilterGroup, $after: ID) {
   notes(first: 500, after: $after, filters: $filters) {
-    edges { node { objects(first: 5, types: ["Vulnerability"]) {
+    edges { node { createdBy { standard_id } objects(first: 5, types: ["Vulnerability"]) {
       edges { node { ... on Vulnerability { name } } } } } }
     pageInfo { endCursor hasNextPage }
   }
@@ -66,10 +70,16 @@ def to_note(client, entries: list[dict]) -> list[dict]:
     noted = {
         o["node"]["name"]
         for n in _pages(client, _NOTED, _NOTED_FILTERS, "notes")
+        if (n.get("createdBy") or {}).get("standard_id") == AUTHOR.id  # someone's look-alike: no
         for o in n["objects"]["edges"]
         if o["node"]
     }
-    return [e for e in entries if e["cveID"] in in_opencti - noted]
+    todo = in_opencti - noted
+    complete = [e for e in entries if all(e.get(k) for k in NEEDED)]
+    if len(complete) < len(entries):  # one odd entry must not stop every other note
+        log.warning("CISA catalog: %d entries without %s skipped",
+                    len(entries) - len(complete), "/".join(NEEDED))  # fmt: skip
+    return [e for e in complete if e["cveID"] in todo]
 
 
 def note(entry: dict) -> stix2.Note:
