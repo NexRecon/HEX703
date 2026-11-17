@@ -21,7 +21,7 @@
     },
     {
       "name": "API answers",
-      "used_by": "deploy/retention.sh",
+      "used_by": "deploy/lib.sh (api_init)",
       "query": "{ about { version } }"
     },
     {
@@ -58,6 +58,82 @@
       "used_by": "deploy/retention.sh",
       "query": "mutation($i: RetentionRuleAddInput!) { retentionRuleAdd(input: $i) { id } }",
       "variables": { "i": { "name": "hex703 files", "scope": "file", "max_retention": 30, "retention_unit": "days", "filters": "" } }
+    },
+    {
+      "name": "find connector role",
+      "used_by": "deploy/connector-user.sh",
+      "query": "query($s: String) { roles(search: $s, first: 50) { edges { node { id name capabilities { name } } } } }",
+      "variables": {"s": "hex703 connector"}
+    },
+    {
+      "name": "create connector role",
+      "used_by": "deploy/connector-user.sh",
+      "query": "mutation($i: RoleAddInput!) { roleAdd(input: $i) { id } }",
+      "variables": {"i": {"name": "hex703 connector", "description": "x"}}
+    },
+    {
+      "name": "list capabilities",
+      "used_by": "deploy/connector-user.sh",
+      "query": "query { capabilities(first: 500) { edges { node { id name } } } }"
+    },
+    {
+      "name": "give the connector role a capability",
+      "used_by": "deploy/connector-user.sh",
+      "query": "mutation($id: ID!, $c: ID) { roleEdit(id: $id) { relationAdd(input: {toId: $c, relationship_type: \"has-capability\"}) { id } } }",
+      "variables": {"id": "00000000-0000-0000-0000-000000000000", "c": "00000000-0000-0000-0000-000000000000"}
+    },
+    {
+      "name": "find connector group",
+      "used_by": "deploy/connector-user.sh",
+      "query": "query($s: String) { groups(search: $s, first: 50) { edges { node { id name roles { edges { node { id } } } allowed_marking { id } } } } }",
+      "variables": {"s": "hex703 connectors"}
+    },
+    {
+      "name": "create connector group",
+      "used_by": "deploy/connector-user.sh",
+      "query": "mutation($i: GroupAddInput!) { groupAdd(input: $i) { id } }",
+      "variables": {"i": {"name": "hex703 connectors", "description": "x", "group_confidence_level": {"max_confidence": 75, "overrides": []}}}
+    },
+    {
+      "name": "give the connector group its role",
+      "used_by": "deploy/connector-user.sh",
+      "query": "mutation($id: ID!, $r: ID) { groupEdit(id: $id) { relationAdd(input: {toId: $r, relationship_type: \"has-role\"}) { id } } }",
+      "variables": {"id": "00000000-0000-0000-0000-000000000000", "r": "00000000-0000-0000-0000-000000000000"}
+    },
+    {
+      "name": "list markings",
+      "used_by": "deploy/connector-user.sh",
+      "query": "query { markingDefinitions(first: 500) { edges { node { id definition } } } }"
+    },
+    {
+      "name": "let the connector group read a marking",
+      "used_by": "deploy/connector-user.sh",
+      "query": "mutation($id: ID!, $m: ID) { groupEdit(id: $id) { relationAdd(input: {toId: $m, relationship_type: \"accesses-to\"}) { id } } }",
+      "variables": {"id": "00000000-0000-0000-0000-000000000000", "m": "00000000-0000-0000-0000-000000000000"}
+    },
+    {
+      "name": "find connector user",
+      "used_by": "deploy/connector-user.sh",
+      "query": "query($s: String) { users(search: $s, first: 50) { edges { node { id user_email groups { edges { node { id } } } } } } }",
+      "variables": {"s": "connector-telegram@hex703.local"}
+    },
+    {
+      "name": "create connector user",
+      "used_by": "deploy/connector-user.sh",
+      "query": "mutation($i: UserAddInput!) { userAdd(input: $i) { id } }",
+      "variables": {"i": {"name": "connector-telegram", "user_email": "connector-telegram@hex703.local", "user_service_account": true, "prevent_default_groups": true, "groups": ["00000000-0000-0000-0000-000000000000"]}}
+    },
+    {
+      "name": "add the connector user to its group",
+      "used_by": "deploy/connector-user.sh",
+      "query": "mutation($id: ID!, $g: ID) { userEdit(id: $id) { relationAdd(input: {toId: $g, relationship_type: \"member-of\"}) { id } } }",
+      "variables": {"id": "00000000-0000-0000-0000-000000000000", "g": "00000000-0000-0000-0000-000000000000"}
+    },
+    {
+      "name": "create the connector user's token",
+      "used_by": "deploy/connector-user.sh",
+      "query": "mutation($u: ID!, $i: UserTokenAddInput!) { userAdminTokenAdd(userId: $u, input: $i) { plaintext_token } }",
+      "variables": {"u": "00000000-0000-0000-0000-000000000000", "i": {"name": "hex703 telegram", "duration": "UNLIMITED"}}
     }
   ]
 }

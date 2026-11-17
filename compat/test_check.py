@@ -72,9 +72,13 @@ def test_manifest_resolves_connector_queries():
     assert names["query"] is countries._QUERY
 
 
-def test_manifest_lists_every_retention_call():
-    script = (here.parent / "deploy/retention.sh").read_text()
-    used = set(re.findall(r"gql '([^']+)'", script))
+def test_manifest_lists_every_deploy_script_call():
+    scripts = ("retention.sh", "connector-user.sh", "lib.sh")
+    used = {
+        q
+        for f in scripts
+        for q in re.findall(r"gql '([^']+)'", (here.parent / "deploy" / f).read_text())
+    }
     listed = {o.get("query") for o in json.loads(check.MANIFEST.read_text())["operations"]}
     assert used and used <= listed, used - listed
 
