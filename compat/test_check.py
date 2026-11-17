@@ -75,6 +75,12 @@ def test_manifest_resolves_connector_queries():
 
     (k,) = [o for o in ops if o["name"] == "KEV CVEs without CVSS"]
     assert k["query"] is kev._QUERY and k["variables"]["filters"] is kev._FILTERS
+    from connector_nvd_kev import cisa
+
+    (kc,) = [o for o in ops if o["name"] == "KEV CVEs in OpenCTI (for CISA notes)"]
+    assert kc["query"] is cisa._KEV_CVES and kc["variables"]["filters"] is cisa._KEV_FILTERS
+    (kn,) = [o for o in ops if o["name"] == "KEV CVEs that have a CISA note"]
+    assert kn["query"] is cisa._NOTED and kn["variables"]["filters"] is cisa._NOTED_FILTERS
     from service_alerting import stream
 
     (st,) = [o for o in ops if o["name"] == "find the alerting live stream"]

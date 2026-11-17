@@ -1,4 +1,5 @@
-"""Fill in NVD details for KEV CVEs that have none, then again every NVD_KEV_INTERVAL_HOURS.
+"""Fill in NVD details for KEV CVEs that have none, and add CISA's required action, due date and
+ransomware use as a Note to each KEV CVE (#75); then again every NVD_KEV_INTERVAL_HOURS.
 
     OPENCTI_TOKEN_FILE=... NVD_API_KEY_FILE=... uv run python -m connector_nvd_kev
 
@@ -10,7 +11,7 @@ import time
 
 import pycti
 
-from connector_nvd_kev import kev, nvd, stix
+from connector_nvd_kev import cisa, kev, nvd, stix
 from hex_common import settings
 
 log = logging.getLogger("connector_nvd_kev")
@@ -51,6 +52,14 @@ def enrich(api_query, client: nvd.NvdClient, send) -> dict:
     return counts
 
 
+def kev_notes(api_query, entries: list[dict], send) -> int:
+    """One pass of CISA notes (#75): a Note for each KEV CVE in OpenCTI that has none."""
+    todo = cisa.to_note(api_query, entries)
+    for i in range(0, len(todo), BATCH):
+        send(cisa.bundle([cisa.note(e) for e in todo[i : i + BATCH]]))
+    return len(todo)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     for noisy in ("api", "worker"):  # pycti logs every object it imports at INFO
@@ -80,6 +89,10 @@ def main() -> None:
             log.info(
                 "pass done in %d s: %s", took, ", ".join(f"{v} {k}" for k, v in counts.items())
             )
+        try:  # its own try: NVD trouble must not hold up CISA's notes, nor the other way round
+            log.info("CISA KEV notes added: %d", kev_notes(api, cisa.catalog(), send))
+        except Exception as e:
+            log.error("CISA KEV notes failed: %s: %s", type(e).__name__, e)
         time.sleep(every)
 
 

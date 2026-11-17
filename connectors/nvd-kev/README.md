@@ -9,6 +9,15 @@ Vulnerability: description, CVSS v3.x (NVD's own score before a vendor's) and v2
 NVD page and advisory links as external references. Same fields and author ("NIST NVD") as the
 official CVE connector.
 
+**CISA's own fields (#75).** The official `kev` connector keeps only CISA's short description
+and drops what CISA asks defenders to do. In the same daily pass this connector reads CISA's KEV
+catalog (the file the `kev` connector reads) and adds a Note, authored by CISA, with abstract
+**"CISA KEV: required action"** to each KEV CVE in OpenCTI that has none yet: the required
+action, due date, known ransomware campaign use, date added and CISA's notes (advisory links).
+On a CVE page it shows under Notes. The first pass adds one per KEV CVE (1,781 on dev); later
+passes add only new KEV entries. A CVE that has its note keeps it as written: if CISA rewords
+an entry later, the note is not updated.
+
 This is option (b), light. Option (a), the CVE connector's full history, is a setting
 (`docs/connectors.md`); with it on, KEV CVEs already have their scores and this connector finds
 nothing to do.
