@@ -28,7 +28,7 @@ own OpenCTI user, never the admin token: `deploy/connector-user.sh` creates it (
 |---|---|---|
 | `telegram` | Messages naming a watchlist term in the Telegram chats listed in OpenCTI, text only (`connectors/telegram/README.md`) | `secrets/telegram_api_hash`, `secrets/telegram_session` (login step in the README), `secrets/connector_telegram_token` (`deploy/connector-user.sh telegram telegram asset-match`); `TELEGRAM_API_ID`, `TELEGRAM_POLL_SECONDS`, `TELEGRAM_FIRST_RUN_MESSAGES` in `.env` |
 
-| `nvd-kev` | NVD details (CVSS v3/v2, CWE, advisory links) for CISA KEV CVEs that have none, daily (`connectors/nvd-kev/README.md`) | `secrets/connector_nvd-kev_token` (`deploy/connector-user.sh --confidence 100 nvd-kev`), `secrets/nvd_api_key` (the `cve.env` key, raw); `NVD_KEV_INTERVAL_HOURS` in `.env` |
+| `nvd-kev` | NVD details (CVSS v3/v2, CWE, advisory links) for CISA KEV CVEs that have none, and CISA's required action, due date and ransomware use as a Note on each KEV CVE (#75), daily (`connectors/nvd-kev/README.md`) | `secrets/connector_nvd-kev_token` (`deploy/connector-user.sh --confidence 100 nvd-kev`), `secrets/nvd_api_key` (the `cve.env` key, raw); `NVD_KEV_INTERVAL_HOURS` in `.env` |
 
 | `report-links` | Links the CVEs, countries and marked indicators named in reports that have no links (e.g. RSS items), every 15 minutes (`connectors/report-links/README.md`) | `secrets/connector_report-links_token` (`deploy/connector-user.sh --confidence 100 report-links`); `REPORT_LINKS_INTERVAL_MINUTES`, `REPORT_LINKS_FIRST_RUN_DAYS` in `.env` |
 

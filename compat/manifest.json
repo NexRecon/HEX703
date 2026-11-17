@@ -20,6 +20,18 @@
       "variables": { "after": null }
     },
     {
+      "name": "KEV CVEs in OpenCTI (for CISA notes)",
+      "used_by": "connectors/nvd-kev/src/connector_nvd_kev/cisa.py",
+      "python": "connector_nvd_kev.cisa:_KEV_CVES",
+      "variables": { "filters": "connector_nvd_kev.cisa:_KEV_FILTERS", "after": null }
+    },
+    {
+      "name": "KEV CVEs that have a CISA note",
+      "used_by": "connectors/nvd-kev/src/connector_nvd_kev/cisa.py",
+      "python": "connector_nvd_kev.cisa:_NOTED",
+      "variables": { "filters": "connector_nvd_kev.cisa:_NOTED_FILTERS", "after": null }
+    },
+    {
       "name": "KEV CVEs without CVSS",
       "used_by": "connectors/nvd-kev/src/connector_nvd_kev/kev.py",
       "python": "connector_nvd_kev.kev:_QUERY",
