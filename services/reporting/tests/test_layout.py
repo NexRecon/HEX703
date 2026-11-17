@@ -3,7 +3,7 @@ from service_reporting.layout import Report
 
 def test_report_renders_a_pdf_with_arabic_text_and_page_numbers(tmp_path):
     r = Report("Test report")
-    r.heading("Heading سوريا")
+    r.heading("Heading \u0633\u0648\u0631\u064a\u0627")
     r.row("Empty value", "")
     r.para("hash " + "a" * 64)  # a long value wraps by character
     r.table(["A", "B"], [["1", None]] * 80, [40, 40])  # spills onto more pages
