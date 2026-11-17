@@ -34,6 +34,7 @@ running() { [ "$("${c[@]}" ps --services --status running)" = app ]; }
 "$here/backup.sh" >/dev/null
 b=$(find "$t/bk" -mindepth 1 -maxdepth 1 -name '20*Z' | sort | tail -1)
 [ -f "$b/data.tgz" ] && [ -f "$b/env" ] && [ -f "$b/secrets/a.env" ] || fail "backup is incomplete"
+[ "$(cat "$b/volumes")" = data ] || fail "backup does not list its volumes"
 [ "$(stat -c %a "$t/bk")" = 700 ] || fail "backup dir is not 700"
 running || fail "app not restarted after backup"
 
@@ -84,6 +85,41 @@ docker run --rm -v "$b:/src:ro" -v "$bad:/dst" busybox:1.37.0 sh -c 'head -c 100
 if "$here/restore.sh" "$bad" --yes >/dev/null 2>&1; then fail "restore accepted a truncated archive"; fi
 [ "$("${c[@]}" exec -T app cat /data/marker)" = keep-me ] || fail "failed restore changed the data"
 running || fail "failed restore stopped the stack"
+
+# a backup that lost an archive (e.g. a copy cut short) is refused before any data is touched
+b=$(newest); lost="$t/lost"; mkdir "$lost"; cp -r "$b/secrets" "$b/env" "$b/volumes" "$lost/"
+if "$here/restore.sh" "$lost" --yes >/dev/null 2>&1; then fail "restore accepted a backup missing data.tgz"; fi
+[ "$("${c[@]}" exec -T app cat /data/marker)" = keep-me ] || fail "refused restore changed the data"
+rm "$lost/volumes" # the same, made before backups listed their volumes
+if "$here/restore.sh" "$lost" --yes >/dev/null 2>&1; then fail "restore accepted an old backup missing data.tgz"; fi
+[ "$("${c[@]}" exec -T app cat /data/marker)" = keep-me ] || fail "refused restore changed the data"
+
+# a damaged (empty) volumes list is refused, not read as "every volume is newer"
+dmg="$t/damaged"; mkdir "$dmg"; cp -r "$b/secrets" "$b/env" "$dmg/"; : >"$dmg/volumes"
+docker run --rm -v "$b:/src:ro" -v "$dmg:/dst" busybox:1.37.0 sh -c 'cp /src/data.tgz /dst/ && chmod 644 /dst/data.tgz'
+if "$here/restore.sh" "$dmg" --yes >/dev/null 2>&1; then fail "restore accepted an empty volumes list"; fi
+[ "$("${c[@]}" exec -T app cat /data/marker)" = keep-me ] || fail "refused restore changed the data"
+
+# a volume added to the stack after the backup is emptied by restore, not refused
+sed -i 's|volumes: \["data:/data"\]|volumes: ["data:/data", "telegramstate:/later"]|; s|^  data:$|  data:\n  telegramstate:|' "$d/docker-compose.yml"
+"${c[@]}" up -d >/dev/null
+"${c[@]}" exec -T app sh -c 'echo newer > /later/state; echo changed > /data/marker'
+out=$("$here/restore.sh" "$b" --yes 2>&1) || fail "restore refused a backup older than a new volume: $out"
+grep -q 'telegramstate is newer than this backup' <<<"$out" || fail "the emptied volume was not reported: $out"
+"${c[@]}" exec -T app test ! -e /later/state || fail "the newer volume kept data the backup does not match"
+[ "$("${c[@]}" exec -T app cat /data/marker)" = original ] || fail "the old volume was not restored"
+
+# the same from a backup made before backups listed their volumes (only telegramstate may lack one)
+old_b="$t/old"; mkdir "$old_b"; cp -r "$b/secrets" "$b/env" "$old_b/"
+docker run --rm -v "$b:/src:ro" -v "$old_b:/dst" busybox:1.37.0 sh -c 'cp /src/data.tgz /dst/ && chmod 644 /dst/data.tgz'
+"${c[@]}" exec -T app sh -c 'echo newer > /later/state; echo changed > /data/marker'
+out=$("$here/restore.sh" "$old_b" --yes 2>&1) || fail "restore refused an old backup without telegramstate: $out"
+"${c[@]}" exec -T app test ! -e /later/state || fail "old backup: telegramstate kept newer data"
+[ "$("${c[@]}" exec -T app cat /data/marker)" = original ] || fail "old backup: data not restored"
+
+# an unfinished backup folder is refused
+mkdir "$t/bk/.partial-test"
+if "$here/restore.sh" "$t/bk/.partial-test" --yes >/dev/null 2>&1; then fail "restore accepted an unfinished backup"; fi
 
 "${c[@]}" stop >/dev/null; sleep 1; "$here/backup.sh" >/dev/null
 [ -z "$("${c[@]}" ps --services --status running)" ] || fail "a stopped stack was started by backup"

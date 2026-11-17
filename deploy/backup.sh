@@ -52,6 +52,7 @@ for v in "${volumes[@]}"; do
   docker run --rm -v "${project}_$v:/v:ro" -v "$partial:/b" busybox:1.37.0 \
     sh -c "tar czf /b/$v.tgz -C /v . && chmod 600 /b/$v.tgz"
 done
+printf '%s\n' "${volumes[@]}" >"$partial/volumes" # restore checks every one of these is here
 cp "$deploy/.env" "$partial/env"
 cp -r "$deploy/secrets" "$partial/secrets"
 mv "$partial" "$dir/$ts"
