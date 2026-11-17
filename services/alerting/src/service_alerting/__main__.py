@@ -66,7 +66,13 @@ def look_back(client, terms, known: dict, state: State, deliver, days: int, cap:
     for t in terms:
         if not t.alerts or lookback.key(t) in state.checked:
             continue
-        found, searched = lookback.stored_alerts(client, t, days)
+        try:
+            found, searched = lookback.stored_alerts(client, t, days)
+        except Exception as e:  # one failing term must not hold up live alerts; retried next read
+            log.error(
+                "look-back for %s failed: %s: %s", f"{t.kind} '{t.value}'", type(e).__name__, e
+            )
+            continue
         new = [a for a in found if a.key not in state.raised]
         for a in new[:cap]:
             deliver(a, {n: known[n] for n in a.channels if n in known}, stored=True)
