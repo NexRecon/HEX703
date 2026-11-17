@@ -65,28 +65,41 @@ def kev_notes(api_query, entries: list[dict], send) -> int:
     return len(todo)
 
 
-def exploit_pass(api_query, client: nvd.NvdClient, send, start: datetime, end: datetime) -> int:
+OVERLAP = timedelta(minutes=10)  # each pass reaches back this far: NVD may publish a change late
+PENDING_DAYS = 30  # a tagged CVE not yet in OpenCTI is tried again for this long
+
+
+def exploit_pass(api_query, client: nvd.NvdClient, send, start: datetime, end: datetime,
+                 pending: dict) -> tuple[int, dict]:  # fmt: skip
     """NVD records modified in [start, end): label and note each CVE in OpenCTI that has a
-    reference tagged Exploit (#76). Returns how many CVEs were marked."""
-    tagged = {
-        c["id"]: refs for c in client.modified(start, end) if (refs := exploits.references(c))
-    }
+    reference tagged Exploit (#76). A tagged CVE OpenCTI does not hold yet (the CVE connector
+    imports later, or not at all) stays pending and is tried again on later passes.
+    `pending`: {cve: {"refs": [...], "seen": iso date}}. Returns (CVEs marked, still pending)."""
+    now = end.isoformat()
+    tagged = {c: dict(p) for c, p in pending.items()}
+    for cve in client.modified(start - OVERLAP, end):
+        if refs := exploits.references(cve):
+            tagged[cve["id"]] = {"refs": refs, "seen": tagged.get(cve["id"], {}).get("seen", now)}
     present = sorted(exploits.in_opencti(api_query, sorted(tagged)))
     for i in range(0, len(present), BATCH):
         batch = present[i : i + BATCH]
-        send(exploits.bundle([o for name in batch for o in exploits.objects(name, tagged[name])]))
-    return len(present)
+        send(exploits.bundle([o for c in batch for o in exploits.objects(c, tagged[c]["refs"])]))
+    oldest = end - timedelta(days=PENDING_DAYS)
+    left = {c: p for c, p in tagged.items()
+            if c not in present and datetime.fromisoformat(p["seen"]) > oldest}  # fmt: skip
+    return len(present), left
 
 
-def load_since(path: Path, first_days: int) -> datetime:
+def load_state(path: Path, first_days: int) -> tuple[datetime, dict]:
     if path.is_file():
-        return datetime.fromisoformat(json.loads(path.read_text())["exploits_since"])
-    return datetime.now(UTC) - timedelta(days=first_days)
+        data = json.loads(path.read_text())
+        return datetime.fromisoformat(data["exploits_since"]), data.get("pending", {})
+    return datetime.now(UTC) - timedelta(days=first_days), {}
 
 
-def save_since(path: Path, since: datetime) -> None:
+def save_state(path: Path, since: datetime, pending: dict) -> None:
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"exploits_since": since.isoformat()}))
+    tmp.write_text(json.dumps({"exploits_since": since.isoformat(), "pending": pending}))
     os.replace(tmp, path)
 
 
@@ -123,9 +136,11 @@ def main() -> None:
             )
         try:  # exploits named by NVD since the last pass; a failed pass is redone next time
             end = datetime.now(UTC)
-            marked = exploit_pass(api, client, send, load_since(state, first_days), end)
-            save_since(state, end)
-            log.info("CVEs marked %s: %d", exploits.LABEL, marked)
+            since, pending = load_state(state, first_days)
+            marked, pending = exploit_pass(api, client, send, since, end, pending)
+            save_state(state, end, pending)
+            log.info("CVEs marked %s: %d (%d tagged, not in OpenCTI yet)", exploits.LABEL,
+                     marked, len(pending))  # fmt: skip
         except Exception as e:
             log.error("exploit pass failed: %s: %s", type(e).__name__, e)
         try:  # its own try: NVD trouble must not hold up CISA's notes, nor the other way round

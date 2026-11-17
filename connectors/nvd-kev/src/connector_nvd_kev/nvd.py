@@ -63,21 +63,43 @@ class NvdClient:
         """The NVD record ("cve" object) or None when NVD has no such CVE."""
         answer = self._get({"cveId": cve_id}, cve_id)
         found = (answer or {}).get("vulnerabilities") or []
+        if not isinstance(found, list) or not all(isinstance(v, dict) for v in found):
+            raise NvdError(f"{cve_id}: unreadable answer")
         return found[0].get("cve") if found else None
 
     def modified(self, start: datetime, end: datetime):
-        """Every NVD record last modified in [start, end), in windows and pages NVD allows."""
+        """Every NVD record last modified in [start, end), in windows and pages NVD allows.
+
+        A record modified again while a window is being paged leaves it and shifts the rest
+        by one, which could skip a record at a page edge; NVD's total then changes, and the
+        window is read again (records are keyed by CVE id, so a re-read counts nothing twice)."""
         while start < end:
             stop = min(start + MAX_RANGE, end)
-            index = 0
-            while True:
-                params = {"lastModStartDate": start.isoformat(timespec="milliseconds"),
-                          "lastModEndDate": stop.isoformat(timespec="milliseconds"),
-                          "resultsPerPage": PAGE, "startIndex": index}  # fmt: skip
-                answer = self._get(params, f"modified {start:%Y-%m-%d}..{stop:%Y-%m-%d}") or {}
-                found = answer.get("vulnerabilities") or []
-                yield from (v["cve"] for v in found if v.get("cve"))
-                index += len(found)
-                if not found or index >= answer.get("totalResults", 0):
+            for _ in range(RETRIES):
+                found, stable = self._window(start, stop)
+                if stable:
                     break
+                log.warning("NVD changed during %s..%s: reading it again", start, stop)
+            yield from found.values()
             start = stop
+
+    def _window(self, start: datetime, stop: datetime) -> tuple[dict, bool]:
+        """One window's records by CVE id, and whether NVD's total held still meanwhile."""
+        found, index, total = {}, 0, None
+        what = f"modified {start:%Y-%m-%d}..{stop:%Y-%m-%d}"
+        while True:
+            params = {"lastModStartDate": start.isoformat(timespec="milliseconds"),
+                      "lastModEndDate": stop.isoformat(timespec="milliseconds"),
+                      "resultsPerPage": PAGE, "startIndex": index}  # fmt: skip
+            answer = self._get(params, what)
+            if answer is None:  # a 404 is not "nothing modified"
+                raise NvdError(f"{what}: NVD answered 404")
+            rows = answer.get("vulnerabilities") or []
+            if total is None:
+                total = answer.get("totalResults", 0)
+            elif answer.get("totalResults", 0) != total:
+                return found, False
+            found |= {v["cve"]["id"]: v["cve"] for v in rows if (v.get("cve") or {}).get("id")}
+            index += len(rows)
+            if not rows or index >= total:
+                return found, True
