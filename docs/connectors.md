@@ -2,7 +2,18 @@
 
 Official OpenCTI connector images, unmodified, defined in `deploy/docker-compose.yml` and
 pinned to `OPENCTI_VERSION` (D12). Each is off until its profile is listed in
-`COMPOSE_PROFILES` in `deploy/.env`. They use the admin token from `secrets/worker.env`.
+`COMPOSE_PROFILES` in `deploy/.env`. Each runs as **its own OpenCTI user**, never the admin
+token (#69): before enabling one, create its user and token file (once per machine):
+
+```bash
+deploy/connector-user.sh --official <profile>   # e.g. mitre; writes secrets/connector_<profile>.env
+```
+
+The user joins OpenCTI's built-in **Connectors** group (role **Connector**: register as a
+connector, import, enrich, labels and markings; no BYPASS, users or settings), confidence 100
+like the official data it imports. Its token is `OPENCTI_TOKEN=...` in
+`secrets/connector_<profile>.env` (`600`, never printed). Without that file the connector fails
+at start (and the stack monitor reports it). Only the worker keeps the admin token.
 
 | Profile | What it adds | Key file (by hand, `600`) |
 |---|---|---|
@@ -84,5 +95,6 @@ Turn one off: remove its profile, then
 ## Known issue
 
 `CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT=true` (one OpenCTI account per connector) crashes on
-first start in pycti 7.261109.0 (`KeyError: 'name'` in `opencti_connector_helper.py`), so the
-connectors use the admin token as the official compose does. Revisit on an upgrade.
+first start in pycti 7.261109.0 (`KeyError: 'name'` in `opencti_connector_helper.py`), so
+`deploy/connector-user.sh --official` creates the same kind of account by hand (#69): a user in
+OpenCTI's own Connectors group. On an upgrade where the option works, it could replace that.

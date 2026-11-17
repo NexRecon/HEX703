@@ -23,6 +23,10 @@ list() { jq -Rn --arg k "$2" '[inputs | select(length > 0) | {($k): .}]' <"$s/$1
 case $q in
   *"about {"*) echo '{"data":{"about":{"version":"7"}}}' ;;
   *"roles(search"*)
+    if [ "$(jq -r .variables.s <<<"$body")" = Connector ]; then
+      if [ -n "${FAKE_NO_BUILTIN:-}" ]; then echo '{"data":{"roles":{"edges":[]}}}'; else
+      echo '{"data":{"roles":{"edges":[{"node":{"id":"role-c","name":"Connector","capabilities":[{"name":"CONNECTORAPI"}]}}]}}}'; fi; exit 0
+    fi
     mine='[]'; has role && mine=$(jq -nc --argjson c "$(list caps name)" '[{node: {id: "role-1", name: "hex703 connector", capabilities: $c}}]')
     jq -nc --argjson m "$mine" '{data: {roles: {edges: ([{node: {id: "decoy", name: "hex703 connector old", capabilities: []}}] + $m)}}}' ;;
   *roleAdd*) touch "$s/role"; echo '{"data":{"roleAdd":{"id":"role-1"}}}' ;;
@@ -31,6 +35,11 @@ case $q in
     declare -A n=([c-mod]=MODULES [c-taxii]=TAXIIAPI [c-know]=KNOWLEDGE [c-upd]=KNOWLEDGE_KNUPDATE [c-token]=APIACCESS_USETOKEN [c-del]=KNOWLEDGE_KNUPDATE_KNDELETE [c-labels]=SETTINGS_SETLABELS [c-bypass]=BYPASS)
     echo "${n[$(jq -r .variables.c <<<"$body")]}" >>"$s/caps"; echo '{"data":{"roleEdit":{"relationAdd":{"id":"x"}}}}' ;;
   *"groups(search"*)
+    if [ "$(jq -r .variables.s <<<"$body")" = Connectors ]; then
+      if [ -n "${FAKE_NO_GROUP:-}" ]; then echo '{"data":{"groups":{"edges":[]}}}'; exit 0; fi
+      if [ -n "${FAKE_GROUP_NO_ROLE:-}" ]; then echo '{"data":{"groups":{"edges":[{"node":{"id":"group-c","name":"Connectors","roles":{"edges":[]},"allowed_marking":[]}}]}}}'; exit 0; fi
+      echo '{"data":{"groups":{"edges":[{"node":{"id":"group-c","name":"Connectors","roles":{"edges":[{"node":{"id":"role-c"}}]},"allowed_marking":[]}}]}}}'; exit 0
+    fi
     mine='[]'; has group && mine=$(jq -nc --argjson r "$(list roles id)" --argjson m "$(list marks id)" '[{node: {id: "group-1", name: "hex703 connectors", roles: {edges: ($r | map({node: .}))}, allowed_marking: $m}}]')
     jq -nc --argjson m "$mine" '{data: {groups: {edges: ([{node: {id: "decoy", name: "hex703 connectors x", roles: {edges: []}, allowed_marking: []}}] + $m)}}}' ;;
   *groupAdd*) touch "$s/group"; echo '{"data":{"groupAdd":{"id":"group-1"}}}' ;;
@@ -105,4 +114,26 @@ caps=$(jq -r 'select(.query | test("roleEdit")) | .variables.c' "$FAKE_LOG" | so
 [ "$caps" = "c-know c-mod c-token c-upd " ] || fail "monitor role got capabilities '$caps', want MODULES, APIACCESS_USETOKEN, KNOWLEDGE, KNOWLEDGE_KNUPDATE"
 jq -e 'select(.query | test("roleAdd")) | .variables.i.name == "hex703 monitor"' "$FAKE_LOG" >/dev/null || fail "monitor role not its own"
 jq -e 'select(.query | test("groupAdd")) | .variables.i.name == "hex703 monitor"' "$FAKE_LOG" >/dev/null || fail "monitor group not its own"
+# --official (#69): OpenCTI's own Connectors group, its role untouched, token as an env file
+rm -rf "$t/state"/*; : >"$FAKE_LOG"
+out=$(run --official mitre 2>&1)
+env_file="$t/secrets/connector_mitre.env"
+[ "$(cat "$env_file")" = "OPENCTI_TOKEN=FAKE-SECRET-TOKEN" ] || fail "official token file is not OPENCTI_TOKEN=<token>"
+[ "$(stat -c %a "$env_file")" = 600 ] || fail "official token file is not 600"
+grep -q FAKE-SECRET-TOKEN <<<"$out" && fail "the official token was printed"
+jq -e 'select(.query | test("userAdd")) | .variables.i.groups == ["group-c"]' "$FAKE_LOG" >/dev/null || fail "official user not in the Connectors group"
+changed=$(jq -r '.query | scan("roleAdd|roleEdit|groupAdd|has-role")' "$FAKE_LOG" | sort -u | tr '\n' ' ')
+[ -z "$changed" ] || fail "--official changed OpenCTI's role or group: $changed"
+: >"$FAKE_LOG"; out=$(run --official mitre 2>&1)
+grep -q '^kept    secrets/connector_mitre.env' <<<"$out" || fail "official re-run did not keep the token: $out"
+rm -rf "$t/state"/*
+FAKE_NO_BUILTIN=1 run --official epss >/dev/null 2>&1 && fail "--official ran without OpenCTI's built-in Connector role"
+FAKE_NO_GROUP=1 run --official epss >/dev/null 2>&1 && fail "--official ran without OpenCTI's built-in Connectors group"
+: >"$FAKE_LOG"; FAKE_GROUP_NO_ROLE=1 run --official epss >/dev/null 2>&1 && fail "--official ran with a Connectors group lacking its role"
+grep -q has-role "$FAKE_LOG" && fail "--official added a role to OpenCTI's own group"
+# confidence 100 for official users, and a malformed token file is replaced, not kept
+rm -rf "$t/state"/*; : >"$FAKE_LOG"; run --official kev >/dev/null
+jq -e 'select(.query | test("userAdd")) | .variables.i.user_confidence_level.max_confidence == 100' "$FAKE_LOG" >/dev/null || fail "official user not at confidence 100"
+echo "OPENCTI_TOKEN=" >"$t/secrets/connector_kev.env"; out=$(run --official kev 2>&1)
+grep -q '^created secrets/connector_kev.env' <<<"$out" || fail "a malformed official token file was kept: $out"
 echo "connector-user.sh: all tests passed"
