@@ -33,7 +33,7 @@ medium); stack problems are `C-S…` (OpenCTI, Elasticsearch or a core container
 or `H-S…` (the rest), numbered apart.
 
 - **Telegram** gets the code, the severity and the kind of term only:
-  `🔔 HEX703 C-17: critical alert on a domain term. Details in OpenCTI.` No term, no report
+  `🔔 HEX703 C-17: critical alert on a watchlist term (domain). Details in OpenCTI.` No term, no report
   name, no link, no OpenCTI address.
 - **OpenCTI** gets the alert in full as a **Note** authored by `HEX703`, abstract
   `[C-17] domain 'example.com' matched Report "..."`, with the object, score, severity and a
@@ -44,6 +44,14 @@ or `H-S…` (the rest), numbered apart.
   right) > Notifications > Triggers > Create a live trigger: entity type **Note**, label
   **hex-alert**, event **creation**, notifier "User interface" (and "Default mailer" if
   OpenCTI's email is set up). New alerts then appear under the bell icon, with a link.
+
+**Ransomware victims (#70).** The official ransomware.live connector writes a Report per
+victim post ("*group* has published a new victim: *name*", type `Ransomware-report`) linking
+the victim organization, its domain, country, sector and the group. Such a report naming a
+watchlist term is **always critical** (`C-…`), whatever the term's own severity: the term is
+listed on a leak site. Telegram says `critical alert (ransomware victim post) on a watchlist
+term (organization)`; the note opens with "Ransomware victim post". The victim's separate
+Organization object from Ransomware.Live raises nothing, so each victim post alerts once.
 
 The logs keep everything too. `log:` destinations get the same short text. Slack and email
 destinations are accepted and logged until #106 sends them. Texts come from `locales/` in

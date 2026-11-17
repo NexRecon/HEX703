@@ -182,7 +182,9 @@ def test_telegram_gets_only_the_code_while_opencti_gets_the_details(tmp_path):
     deliver(alert, TG)
     deliver(alert, TG, stored=True)
     (short, line), (short2, _) = b.queue["telegram", "-100"]
-    assert short == "🔔 HEX703 C-1: critical alert on a domain term. Details in OpenCTI."
+    assert (
+        short == "🔔 HEX703 C-1: critical alert on a watchlist term (domain). Details in OpenCTI."
+    )
     assert short2.startswith("🔔 HEX703 C-2:") and line == "• C-1: critical, domain term"
     for text in (short, line):  # nothing about the company leaves through Telegram
         assert "example.com" not in text and "Leak" not in text and "cti.local" not in text
@@ -335,3 +337,18 @@ def test_the_test_command_follows_alert_lang():
     chat = Chat()
     assert send.test({"o": [("telegram", "-100")]}, {"telegram": chat}, ("ar",)) == 0
     assert len(chat.got) == 1 and "HEX703 test alert" not in chat.got[0][1]
+
+
+def test_a_victim_alert_says_so_in_telegram_and_first_in_the_note(tmp_path):
+    b, _ = box(Chat())
+    api = OpenCTI()
+    deliver = app.delivery("u", b, "en", api, record.Codes(str(tmp_path / "c")))
+    alert = Alert("k", "organization 'Acme Corp'", ("soc",), "Report",
+                  "lockbit has published a new victim: Acme Corp", "id", 100, severity="critical",
+                  kind="organization", stix_id=REPORT, victim=True)  # fmt: skip
+    deliver(alert, TG)
+    ((short, _),) = b.queue["telegram", "-100"]
+    assert short == ("🔔 HEX703 C-1: critical alert (ransomware victim post) on a watchlist "
+                     "term (organization). Details in OpenCTI.")  # fmt: skip
+    assert "Acme" not in short and "lockbit" not in short
+    assert notes(api)[0]["content"].startswith("Ransomware victim post:")

@@ -16,6 +16,10 @@ from hex_common.watchlist import WATCH_LABEL
 
 ALERT_LABEL = "hex-alert"  # on the alert notes (record.py)
 AUTHOR_ID = pycti.Identity.generate_id("HEX703", "organization")  # their author (record.py)
+# Ransomware victim posts (#70): the official ransomware.live connector writes a Report of this
+# type per victim, plus the victim's Organization; the report alerts, with its context.
+VICTIM_REPORT = "ransomware-report"
+RANSOMWARE_LIVE = pycti.Identity.generate_id("Ransomware.Live", "organization")
 
 _TEXT_FIELDS = ("name", "description", "value", "x_opencti_description", "display_name",
                 "account_login", "user_id", "path")  # fmt: skip
@@ -34,6 +38,7 @@ class Alert:
     kind: str = "keyword"  # the term's kind, the only thing Telegram is told about it
     stix_id: str = ""  # the object's STIX id: the OpenCTI note about the alert points at it
     markings: tuple[str, ...] = ()  # the object's markings: the note carries the same
+    victim: bool = False  # a ransomware victim post (#70): always critical
 
 
 def _ext(obj: dict) -> dict:
@@ -69,6 +74,9 @@ def alerts(obj: dict, terms) -> list[Alert]:
     alert notes this service writes (they name the term: each would raise the next, forever)."""
     if {WATCH_LABEL, ALERT_LABEL} & set(_labels(obj)) or obj.get("created_by_ref") == AUTHOR_ID:
         return []  # the author too: a note stored without its label must not loop either
+    if obj.get("type") == "identity" and obj.get("created_by_ref") == RANSOMWARE_LIVE:
+        return []  # a victim's Organization: its victim report alerts instead, once
+    victim = VICTIM_REPORT in [x.lower() for x in obj.get("report_types") or ()]
     body = text(obj)
     if not body:
         return []
@@ -86,11 +94,12 @@ def alerts(obj: dict, terms) -> list[Alert]:
                 object_name=(obj.get("name") or obj.get("value") or obj["id"])[:200],
                 object_id=ext.get("id") or obj["id"],
                 score=s,
-                severity=t.severity,
+                severity="critical" if victim else t.severity,  # named on a leak site
                 kind=t.kind,
                 stix_id=obj["id"],
                 # the object's and the term's: the note names both
                 markings=tuple(sorted({*(obj.get("object_marking_refs") or ()), *t.markings})),
+                victim=victim,
             )
         )
     return found

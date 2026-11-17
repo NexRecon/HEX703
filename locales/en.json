@@ -47,7 +47,7 @@
   "health.docker.down": "cannot list containers: {error}",
   "health.opencti.down": "OpenCTI API not answering: {error}",
   "health.elastic.down": "Elasticsearch not answering: {error}",
-  "alert.short": "🔔 HEX703 {code}: {severity} alert on a {kind} term. Details in OpenCTI.",
+  "alert.short": "🔔 HEX703 {code}: {severity} alert on a watchlist term ({kind}). Details in OpenCTI.",
   "alert.sev.critical": "critical",
   "alert.sev.high": "high",
   "alert.sev.medium": "medium",
@@ -57,5 +57,7 @@
   "alert.stack": "⚠️ HEX703 {code}: stack problem ({severity}). Details in OpenCTI.",
   "alert.stack.abstract": "stack: {problem}",
   "alert.stack.ok": "✅ HEX703 {code}: stack problem cleared.",
-  "alert.stack.ok.abstract": "stack recovered: {problem}"
+  "alert.stack.ok.abstract": "stack recovered: {problem}",
+  "alert.short.victim": "🔔 HEX703 {code}: {severity} alert (ransomware victim post) on a watchlist term ({kind}). Details in OpenCTI.",
+  "alert.note.victim": "Ransomware victim post: a ransomware group lists this watchlist term as a victim on its leak site (via ransomware.live). Treated as critical."
 }

@@ -36,7 +36,7 @@ label: open it, edit **Labels**, add `hex-watch`.
 |---|---|
 | `alert:<channel>` | send alerts for this term to that channel, e.g. `alert:soc` (several allowed); who a channel reaches is set in `deploy/alert-channels.env` (`services/alerting/README.md`) |
 | `min-score:<0-100>` | alert only on matches scoring at least this, e.g. `min-score:70`; with several, the lowest wins |
-| `severity:<critical\|high\|medium>` | the alert's severity and code letter (`C-17`, `H-18`, `M-19`, #17); default `medium`; with several, the highest wins |
+| `severity:<critical\|high\|medium>` | the alert's severity and code letter (`C-17`, `H-18`, `M-19`, #17); default `medium`; with several, the highest wins; a ransomware victim post naming the term is always critical (#70) |
 
 Labels are case-insensitive. A `min-score` label that is not a whole number from 0 to
 100 is ignored and logged. Other labels (TLP, analyst tags) are ignored by the watchlist.
