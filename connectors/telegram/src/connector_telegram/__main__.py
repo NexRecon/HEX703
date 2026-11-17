@@ -1,0 +1,59 @@
+"""Poll the listed Telegram chats and send watchlist hits to OpenCTI. Setup: README.md.
+
+uv run python -m connector_telegram
+"""
+
+import asyncio
+import logging
+from pathlib import Path
+
+import pycti
+from telethon import TelegramClient
+from telethon.sessions import StringSession
+
+from connector_telegram import chats, collect
+from hex_common import settings, watchlist
+
+log = logging.getLogger("connector_telegram")
+
+
+async def run() -> None:
+    api = pycti.OpenCTIApiClient(
+        settings.get("OPENCTI_URL", "http://127.0.0.1:8080"),
+        settings.secret("OPENCTI_TOKEN"),
+        log_level="error",
+    )
+    tg = TelegramClient(
+        StringSession(settings.secret("TELEGRAM_SESSION")),
+        settings.get_int("TELEGRAM_API_ID"),
+        settings.secret("TELEGRAM_API_HASH"),
+    )
+    state_path = Path(settings.get("TELEGRAM_STATE_FILE", "telegram-state.json"))
+    every = settings.get_int("TELEGRAM_POLL_SECONDS", 300)
+    first_run = settings.get_int("TELEGRAM_FIRST_RUN_MESSAGES", 200)
+
+    await tg.connect()  # never tg.start(): that would prompt for a phone number
+    if not await tg.is_user_authorized():
+        raise settings.SettingsError("TELEGRAM_SESSION is not logged in; run the login step")
+    client = collect.TextOnly(tg)
+
+    def send(bundle_json: str) -> None:
+        api.stix2.import_bundle_from_json(bundle_json, update=True)
+
+    while True:
+        terms, listed = watchlist.read(api), chats.read(api)
+        state = collect.load_state(state_path)
+        hits = await collect.poll(client, listed, terms, state, send, first_run)
+        collect.save_state(state_path, state)
+        log.info("%d chats, %d watchlist terms, %d hits sent", len(listed), len(terms), hits)
+        await asyncio.sleep(every)
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("telethon").setLevel(logging.WARNING)
+    asyncio.run(run())
+
+
+if __name__ == "__main__":
+    main()
