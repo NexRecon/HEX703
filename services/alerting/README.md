@@ -46,12 +46,16 @@ or `H-S…` (the rest), numbered apart.
   OpenCTI's email is set up). New alerts then appear under the bell icon, with a link.
 
 **Ransomware victims (#70).** The official ransomware.live connector writes a Report per
-victim post ("*group* has published a new victim: *name*", type `Ransomware-report`) linking
-the victim organization, its domain, country, sector and the group. Such a report naming a
-watchlist term is **always critical** (`C-…`), whatever the term's own severity: the term is
-listed on a leak site. Telegram says `critical alert (ransomware victim post) on a watchlist
-term (organization)`; the note opens with "Ransomware victim post". The victim's separate
-Organization object from Ransomware.Live raises nothing, so each victim post alerts once.
+victim post ("*group* has published a new victim: *name*", type `Ransomware-report`, author
+`Ransomware.Live`) linking the victim organization, its domain, country, sector and the group.
+Such a report naming a watchlist term is **always critical** (`C-…`), whatever the term's own
+severity: the term is listed on a leak site. So is the victim's domain observable from
+Ransomware.Live. Only that author counts: an analyst's report of the same type is a normal
+alert. Telegram says `critical alert (ransomware victim post) on a watchlist term
+(organization)`; the note opens with "Ransomware victim post". The victim's separate
+Organization object does not alert again for its name (the report's title carries it), only for
+a term found elsewhere in it (description, website). A term's `min-score` still applies first;
+victim reports carry the connector's confidence, 100.
 
 The logs keep everything too. `log:` destinations get the same short text. Slack and email
 destinations are accepted and logged until #106 sends them. Texts come from `locales/` in

@@ -106,23 +106,43 @@ def test_the_alert_carries_the_terms_markings_too():
     assert set(a.markings) == {red, amber}  # the note names the term: a TLP:RED term stays red
 
 
+def test_ransomware_live_author_id_is_the_one_on_dev():
+    assert rules.RANSOMWARE_LIVE == "identity--098b49c5-5c08-53e9-87ad-d237f39c94ed"  # seen on dev
+
+
 def test_a_ransomware_victim_post_is_critical_whatever_the_terms_severity():
     acme = Term("organization", "Acme Corp", alerts=frozenset({"soc"}), severity="medium")
+    rl = rules.RANSOMWARE_LIVE
     post = obj("report", name="lockbit has published a new victim: Acme Corp",
-               report_types=["Ransomware-report"])  # fmt: skip
+               report_types=["Ransomware-report"], created_by_ref=rl)  # fmt: skip
     (a,) = rules.alerts(post, [acme])
     assert a.victim and a.severity == "critical"
     (b,) = rules.alerts(obj("report", name="Acme Corp quarterly news"), [acme])
     assert not b.victim and b.severity == "medium"
+    other = obj("report", name="Our analysis: Acme Corp", report_types=["Ransomware-report"])
+    (c,) = rules.alerts(other, [acme])  # the same type by another author: not a victim post
+    assert not c.victim and c.severity == "medium"
 
 
-def test_the_victims_own_organization_from_ransomware_live_raises_nothing():
+def test_the_victims_organization_alerts_only_on_what_its_report_may_lack():
     acme = Term("organization", "Acme Corp", alerts=frozenset({"soc"}))
     org = obj("identity", name="Acme Corp", identity_class="organization",
               created_by_ref=rules.RANSOMWARE_LIVE)  # fmt: skip
-    assert rules.alerts(org, [acme]) == []  # its victim report alerts, once
+    assert rules.alerts(org, [acme]) == []  # its name is in the victim report's title: once
+    site = Term("domain", "acme.example", alerts=frozenset({"soc"}))
+    org2 = obj("identity", name="Acme Corp", description="site: www.acme.example",
+               identity_class="organization", created_by_ref=rules.RANSOMWARE_LIVE)  # fmt: skip
+    (a,) = rules.alerts(org2, [site])  # matched elsewhere than the name: still alerts
+    assert a.victim and a.severity == "critical"
     other = obj("identity", name="Acme Corp", identity_class="organization")
     assert rules.alerts(other, [acme])  # the same organization from another source still does
+
+
+def test_the_victims_domain_from_ransomware_live_is_critical_too():
+    site = Term("domain", "acme.example", alerts=frozenset({"soc"}), severity="medium")
+    dom = obj("domain-name", value="acme.example", created_by_ref=rules.RANSOMWARE_LIVE)
+    (a,) = rules.alerts(dom, [site])
+    assert a.victim and a.severity == "critical"
 
 
 def test_look_back_sees_the_report_type():
@@ -130,7 +150,8 @@ def test_look_back_sees_the_report_type():
 
     hit = {"id": "x", "standard_id": "report--1", "entity_type": "Report",
            "representative": {"main": "lockbit has published a new victim: Acme Corp"},
-           "report_types": ["Ransomware-report"], "objectLabel": []}  # fmt: skip
+           "report_types": ["Ransomware-report"], "objectLabel": [],
+           "createdBy": {"standard_id": rules.RANSOMWARE_LIVE}}  # fmt: skip
     acme = Term("organization", "Acme Corp", alerts=frozenset({"soc"}))
     (a,) = rules.alerts(lookback.as_object(hit), [acme])
     assert a.victim and a.severity == "critical"

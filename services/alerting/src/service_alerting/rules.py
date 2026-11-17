@@ -74,9 +74,14 @@ def alerts(obj: dict, terms) -> list[Alert]:
     alert notes this service writes (they name the term: each would raise the next, forever)."""
     if {WATCH_LABEL, ALERT_LABEL} & set(_labels(obj)) or obj.get("created_by_ref") == AUTHOR_ID:
         return []  # the author too: a note stored without its label must not loop either
-    if obj.get("type") == "identity" and obj.get("created_by_ref") == RANSOMWARE_LIVE:
-        return []  # a victim's Organization: its victim report alerts instead, once
-    victim = VICTIM_REPORT in [x.lower() for x in obj.get("report_types") or ()]
+    by_rl = obj.get("created_by_ref") == RANSOMWARE_LIVE
+    victim_org = by_rl and obj.get("type") == "identity"
+    # a victim: ransomware.live's victim report, organization or domain, never another author's
+    victim = by_rl and (
+        VICTIM_REPORT in [x.lower() for x in obj.get("report_types") or ()]
+        or victim_org
+        or obj.get("type") in ("domain-name", "hostname", "url")
+    )
     body = text(obj)
     if not body:
         return []
@@ -85,6 +90,8 @@ def alerts(obj: dict, terms) -> list[Alert]:
     for t in textmatch.hits(body, [t for t in terms if t.alerts]):
         if t.min_score is not None and (s is None or s < t.min_score):
             continue
+        if victim_org and textmatch.hits(obj.get("name") or "", [t]):
+            continue  # the victim report's title names it too and alerts, once
         found.append(
             Alert(
                 key=f"{t.kind}:{t.value.lower()}|{obj['id']}",
