@@ -1,15 +1,17 @@
 """Watch the stack itself and alert when something breaks (#21). Setup: README.md.
 
 Every MONITOR_INTERVAL_SECONDS it looks at:
-- containers of the compose project, through a read-only Docker API proxy: one that is not
-  running, is unhealthy, or has disappeared since it was last seen;
+- containers of the compose project, through a Docker API proxy that answers the container
+  list only: one that is not running (a stopped container stays listed as exited) or unhealthy;
 - OpenCTI's API: not answering, a (non built-in) connector no longer active, or a connector
   queue holding more than MONITOR_QUEUE_MAX messages;
 - Elasticsearch: cluster status red, or its data disk more than MONITOR_DISK_MAX_PERCENT full.
 
 A problem is alerted once it has been seen MONITOR_FAILS_BEFORE_ALERT checks in a row (a
-restart is not an alert), and once only; when it clears, that is logged too. Alerts go to the
-channels named in MONITOR_CHANNELS (deploy/alert-channels.env), logged until #17 sends them.
+restart is not an alert), and once only; when it clears, that is logged too. While a part
+(Docker, OpenCTI, Elasticsearch) cannot be reached, that is the problem, and what was wrong
+inside it is kept, not reported as recovered. Alerts go to the channels named in
+MONITOR_CHANNELS (deploy/alert-channels.env), logged until #17 sends them.
 
 OPENCTI_TOKEN_FILE=... uv run python -m service_alerting.health
 """
@@ -31,9 +33,9 @@ _CONNECTORS = """query Monitor {
 }"""
 
 
-def containers(listing: list[dict], seen: set[str]) -> dict[str, str]:
-    """Docker's container list -> problems. `seen` keeps every container name met so far."""
-    problems, now = {}, set()
+def containers(listing: list[dict]) -> dict[str, str]:
+    """Docker's container list -> problems."""
+    problems = {}
     for c in listing:
         labels = c.get("Labels") or {}
         if (
@@ -42,14 +44,10 @@ def containers(listing: list[dict], seen: set[str]) -> dict[str, str]:
         ):
             continue  # `compose run` jobs (reports) and one-shot checks end by design
         name = c["Names"][0].lstrip("/")
-        now.add(name)
         if c["State"] != "running":
             problems[f"container:{name}"] = f"container {name} is {c['State']} ({c['Status']})"
         elif "(unhealthy)" in c["Status"]:
             problems[f"container:{name}"] = f"container {name} is unhealthy"
-    for name in seen - now:
-        problems[f"container:{name}"] = f"container {name} is gone"
-    seen |= now
     return problems
 
 
@@ -81,40 +79,48 @@ class Tracker:
     """Turns each check's problems into alerts: after `fails` checks in a row, and once."""
 
     def __init__(self, fails: int):
-        self.fails, self.count, self.alerted = fails, {}, set()
+        self.fails, self.count, self.alerted, self.last = fails, {}, set(), {}
 
-    def update(self, problems: dict[str, str]) -> tuple[list[str], list[str]]:
-        """-> (messages to alert now, keys that recovered)."""
-        self.count = {k: self.count.get(k, 0) + 1 for k in problems}
+    def update(self, problems: dict[str, str], unknown=()) -> tuple[list[str], list[str]]:
+        """-> (messages to alert now, keys that recovered). Keys starting with a prefix in
+        `unknown` could not be checked this round: they stay as they were."""
+        held = {k: v for k, v in self.last.items() if unknown and k.startswith(tuple(unknown))}
+        problems = self.last = held | problems
+        self.count = {k: self.count.get(k, 0) + (k not in held) for k in problems}
         new = [k for k, n in self.count.items() if n >= self.fails and k not in self.alerted]
         recovered = sorted(self.alerted - problems.keys())
         self.alerted = (self.alerted | set(new)) - set(recovered)
         return [problems[k] for k in sorted(new)], recovered
 
 
-def check(api, session, docker_url: str, es_url: str, project: str, seen: set, cfg) -> dict:
-    """One round of every check -> problems. A part that cannot be reached is a problem."""
-    problems = {}
+def check(api, session, docker_url: str, es_url: str, project: str, cfg) -> tuple[dict, set]:
+    """One round of every check -> (problems, prefixes of the keys that could not be checked).
+    A part that cannot be reached is itself a problem."""
+    problems, unknown = {}, set()
+
+    def get(url, **params):
+        r = session.get(url, params=params or None, timeout=10)
+        r.raise_for_status()  # an error body must not pass for a healthy reply
+        return r.json()
+
     try:
         flt = json.dumps({"label": [f"com.docker.compose.project={project}"]})
-        r = session.get(
-            f"{docker_url}/containers/json", params={"all": 1, "filters": flt}, timeout=10
-        )
-        r.raise_for_status()
-        problems |= containers(r.json(), seen)
+        problems |= containers(get(f"{docker_url}/containers/json", all=1, filters=flt))
     except Exception as e:
         problems["docker"] = f"cannot list containers: {type(e).__name__}: {e}"
+        unknown.add("container:")
     try:
         problems |= connectors(api.query(_CONNECTORS)["data"]["connectors"], cfg["queue_max"])
     except Exception as e:
         problems["opencti"] = f"OpenCTI API not answering: {type(e).__name__}: {e}"
+        unknown |= {"connector:", "queue:"}
     try:
-        health = session.get(f"{es_url}/_cluster/health", timeout=10).json()
-        fs = session.get(f"{es_url}/_nodes/stats/fs", timeout=10).json()
-        problems |= elastic(health, fs, cfg["disk_max"])
+        health = get(f"{es_url}/_cluster/health")
+        problems |= elastic(health, get(f"{es_url}/_nodes/stats/fs"), cfg["disk_max"])
     except Exception as e:
         problems["elastic"] = f"Elasticsearch not answering: {type(e).__name__}: {e}"
-    return problems
+        unknown.add("elastic:")
+    return problems, unknown
 
 
 def main() -> None:
@@ -131,15 +137,15 @@ def main() -> None:
            "disk_max": settings.get_int("MONITOR_DISK_MAX_PERCENT")}  # fmt: skip
     interval = settings.get_int("MONITOR_INTERVAL_SECONDS")
     tracker = Tracker(settings.get_int("MONITOR_FAILS_BEFORE_ALERT"))
-    api = pycti.OpenCTIApiClient(
-        settings.get("OPENCTI_URL"), settings.secret("OPENCTI_TOKEN"), log_level="error"
-    )
+    api = pycti.OpenCTIApiClient(  # no check at start: an OpenCTI that is down must be reported
+        settings.get("OPENCTI_URL"), settings.secret("OPENCTI_TOKEN"), log_level="error",
+        perform_health_check=False,
+    )  # fmt: skip
     docker_url, es_url = settings.get("MONITOR_DOCKER_URL"), settings.get("MONITOR_ES_URL")
-    project, session, seen = settings.get("MONITOR_PROJECT"), requests.Session(), set()
+    project, session = settings.get("MONITOR_PROJECT"), requests.Session()
     log.info("watching project %s every %d s -> %s", project, interval, dests or "no destination")
     while True:
-        problems = check(api, session, docker_url, es_url, project, seen, cfg)
-        alerts, recovered = tracker.update(problems)
+        alerts, recovered = tracker.update(*check(api, session, docker_url, es_url, project, cfg))
         for msg in alerts:
             log.warning("HEALTH ALERT %s -> %s", msg, dests or "no destination")
         for key in recovered:

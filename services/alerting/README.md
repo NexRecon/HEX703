@@ -35,9 +35,9 @@ The same image also runs `python -m service_alerting.health` as the compose serv
 it alerts when the stack itself breaks, so a stopped service is noticed within minutes. Every
 `MONITOR_INTERVAL_SECONDS` it checks:
 
-- **Containers** of the `hex703` compose project: not running, unhealthy, or gone since last
-  seen. `compose run` jobs (reports) and containers labelled `hex703.monitor: "off"`
-  (`secrets-check`, which ends by design) are skipped.
+- **Containers** of the `hex703` compose project: not running (a stopped container stays
+  listed as exited) or unhealthy. `compose run` jobs (reports) and containers labelled
+  `hex703.monitor: "off"` (`secrets-check`, which ends by design) are skipped.
 - **OpenCTI:** its API answers; every connector that is not built in is active (OpenCTI marks
   one inactive when its heartbeat stops); no connector queue holds more than `MONITOR_QUEUE_MAX`.
 - **Elasticsearch:** cluster status is not red; its data disk is at most
@@ -48,13 +48,20 @@ blip is not an alert), once; when it clears, `HEALTH OK ... recovered` is logged
 the channels named in `MONITOR_CHANNELS` (from `deploy/alert-channels.env`), logged until #17
 sends them: `sudo docker compose -f deploy/docker-compose.yml logs monitor | grep HEALTH`.
 Problems are kept in memory, so a restart of the monitor alerts again on what is still broken.
+While Docker, OpenCTI or Elasticsearch cannot be reached, that is the alert, and what was
+already wrong inside it is not reported as recovered. The monitor starts even when OpenCTI is
+down, and reports it.
 
-**Docker access** goes through `docker-proxy` (tecnativa/docker-socket-proxy), which answers
-`GET /containers/...` only: no start, stop, exec, images or any write (checked: a stop request
-gets 403). Reading containers includes *inspect*, which shows each container's environment,
-and the official connectors carry the admin token there. So the proxy sits on its own internal
-network (`dockerapi`, no route out) that only the monitor joins, and the monitor holds no other
-power: its OpenCTI user has `MODULES` (connector and queue state) and nothing else.
+**Docker access** goes through `docker-proxy` (tecnativa/docker-socket-proxy) with our own
+rules (`deploy/docker-proxy.cfg`): it answers `GET /containers/json`, the container list, and
+nothing else. The image's own `CONTAINERS=1` would also allow inspect, logs, export and archive,
+i.e. every container's environment, files and secrets; checked on dev that those, and any
+write, get 403. The proxy sits on its own internal network (`dockerapi`, no route out) that only
+the monitor joins. The monitor's OpenCTI user has `MODULES` (connector and queue state) and
+nothing else.
+
+A connector removed from `COMPOSE_PROFILES` stays registered in OpenCTI and is then reported as
+not active; delete it in OpenCTI (Data > Ingestion > Connectors) when it is gone for good.
 
 Wazuh (host intrusion detection) does not come back for this: container, queue and disk health
 is covered here; Wazuh would be a separate decision about host security.

@@ -347,17 +347,15 @@ services:
       opencti:
         condition: service_healthy
 
-  docker-proxy: # read-only Docker API for the monitor (#21): container list and state only
+  docker-proxy: # Docker API for the monitor (#21): the container list and nothing else
     image: tecnativa/docker-socket-proxy:v0.5.0
     profiles: [monitor]
     logging: *logging
     restart: always
-    environment:
-      - CONTAINERS=1 # GET /containers/* (this also allows inspect, which shows env: see README)
-      - EVENTS=0
-      - POST=0 # no start, stop, exec or any other change
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      # our rules replace the image's: GET /containers/json only, everything else 403
+      - ./docker-proxy.cfg:/usr/local/etc/haproxy/haproxy.cfg.template:ro
     networks: [dockerapi] # only the monitor can reach it
 
   monitor: # our service (services/alerting, health.py): stack health -> alerts (#21)
