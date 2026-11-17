@@ -92,6 +92,7 @@ if [ -s "$token_file" ] && ! grep -q '^CHANGE_ME' "$token_file"; then
   echo "kept    secrets/$(basename "$token_file")"
 else
   umask 077
+  rm -f "$token_file" # a placeholder or empty leftover keeps its mode on overwrite; start 600
   gql 'mutation($u: ID!, $i: UserTokenAddInput!) { userAdminTokenAdd(userId: $u, input: $i) { plaintext_token } }' "$(v --arg u "$user_id" --arg n "hex703 $name" '{u: $u, i: {name: $n, duration: "UNLIMITED"}}')" |
     jq -er .data.userAdminTokenAdd.plaintext_token >"$token_file"
   echo "created secrets/$(basename "$token_file")"
