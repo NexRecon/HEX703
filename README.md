@@ -15,6 +15,7 @@ plus our own add-ons — source connectors, asset scoring, alerting and reports.
 | [docs/watchlist.md](docs/watchlist.md) | add what HEX703 watches, and alert rules |
 | [docs/connectors.md](docs/connectors.md) | turn on the official connectors (MITRE, KEV, EPSS, CVE, OTX, VirusTotal) |
 | [docs/runbooks/cve-view.md](docs/runbooks/cve-view.md) | which CVEs to patch or defend first: KEV, EPSS, CVSS tiers and a country lens |
+| [docs/runbooks/rss-feeds.md](docs/runbooks/rss-feeds.md) | add an RSS source in OpenCTI (no code) and the sources checked so far |
 | [ROADMAP.md](ROADMAP.md) | milestones; live status on the HEX703 project board |
 
 Private: do not share code, data or logs outside the company.
