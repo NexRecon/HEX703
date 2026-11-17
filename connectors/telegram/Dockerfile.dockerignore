@@ -7,3 +7,7 @@
 **/tests
 **/__pycache__
 **/.venv
+# A session or token file saved by hand inside connectors/ must never reach an image layer.
+**/*.session
+**/*token*
+**/*secret*
