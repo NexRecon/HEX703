@@ -62,6 +62,14 @@ def test_manifest_resolves_our_real_queries():
     assert wl["query"] is watchlist._QUERY and wl["variables"]["filters"] is watchlist._FILTERS
 
 
+def test_manifest_resolves_connector_queries():
+    from connector_telegram import chats
+
+    ops = check.operations(json.loads(check.MANIFEST.read_text()))
+    (tg,) = [o for o in ops if o["name"] == "telegram chat list"]
+    assert tg["query"] is chats._QUERY and tg["variables"]["filters"] is chats._FILTERS
+
+
 def test_manifest_lists_every_retention_call():
     script = (here.parent / "deploy/retention.sh").read_text()
     used = set(re.findall(r"gql '([^']+)'", script))
@@ -74,7 +82,8 @@ def test_fragments_are_allowed():
     assert check.check(SCHEMA, op(q), lambda q, v: []) == []
 
 
-def test_only_hex_module_references_resolve():
+def test_only_our_module_references_resolve():
     assert check.resolve("hex_common.watchlist:WATCH_LABEL") == "hex-watch"
+    assert check.resolve("connector_telegram.chats:CHAT_LABEL") == "hex-telegram"
     assert check.resolve("hex_x: a:b") == "hex_x: a:b"
     assert check.resolve("hex-keep") == "hex-keep"

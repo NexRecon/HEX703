@@ -34,7 +34,7 @@ MANIFEST = Path(__file__).with_name("manifest.json")
 
 def resolve(value):
     """A "module:attribute" string names a value in our code, so the check uses the real thing."""
-    if isinstance(value, str) and (m := re.fullmatch(r"(hex_[\w.]+):(\w+)", value)):
+    if isinstance(value, str) and (m := re.fullmatch(r"((?:hex|connector)_[\w.]+):(\w+)", value)):
         return getattr(importlib.import_module(m[1]), m[2])
     return value
 
