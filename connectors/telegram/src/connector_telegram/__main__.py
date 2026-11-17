@@ -11,7 +11,7 @@ import pycti
 from telethon import TelegramClient
 from telethon.sessions import StringSession
 
-from connector_telegram import chats, collect
+from connector_telegram import chats, collect, countries
 from hex_common import settings, watchlist
 
 log = logging.getLogger("connector_telegram")
@@ -43,8 +43,8 @@ async def run() -> None:
     while True:
         state = collect.load_state(state_path)
         try:
-            terms, listed = watchlist.read(api), chats.read(api)
-            hits = await collect.poll(client, listed, terms, state, send, first_run)
+            terms, listed, known = watchlist.read(api), chats.read(api), countries.read(api)
+            hits = await collect.poll(client, listed, terms, state, send, first_run, known)
         except Exception as e:  # OpenCTI down for a moment: state is not saved, retry next pass
             log.error("pass skipped: %s: %s", type(e).__name__, e)
         else:

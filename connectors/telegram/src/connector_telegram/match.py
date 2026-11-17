@@ -6,7 +6,8 @@ spaces inside a term match any run of whitespace. A domain also matches its subd
 
 Text and terms are normalized first: Arabic diacritics, tatweel and zero-width characters
 are dropped (they hide words from an exact match), and Arabic letters with common variant
-spellings are folded (hamza forms of alef, alef maqsura, taa marbuta, Persian kaf and ya).
+spellings are folded (hamza forms of alef, alef maqsura, taa marbuta, Persian kaf and ya);
+Arabic-Indic and Persian digits become 0-9.
 
 An Arabic term also matches with the particles Arabic writes joined to a word: and (wa, fa),
 in / like / for (bi, ka, li), the article (al, li + al = lil), and common endings (pronouns,
@@ -27,6 +28,8 @@ AL = ALEF + LAM  # the article
 _DROP = re.compile("[\u064b-\u065f\u0670\u0640\u200b-\u200f\u2060\ufeff]")  # marks, tatweel
 _FOLD = str.maketrans(  # hamza alefs, alef wasla, alef maqsura, taa marbuta, Persian kaf, ya
     "\u0623\u0625\u0622\u0671\u0649\u0629\u06a9\u06cc", ALEF * 4 + YA + HA + KAF + YA
+) | str.maketrans(  # Arabic-Indic and Persian digits -> 0-9 (CVE ids, numbers in terms)
+    "".join(chr(c) for c in [*range(0x660, 0x66A), *range(0x6F0, 0x6FA)]), "0123456789" * 2
 )
 _ARABIC = re.compile("[\u0621-\u064a]")
 
@@ -73,6 +76,11 @@ def _pattern(kind: str, value: str) -> re.Pattern:
     return re.compile(r"(?<!\w)" + body + r"(?!\w)", re.IGNORECASE)
 
 
+def found(normalized: str, kind: str, value: str) -> bool:
+    """Whether `value` (a term of `kind`) occurs in text already passed through normalize()."""
+    return bool(value.strip()) and _pattern(kind, value).search(normalized) is not None
+
+
 def hits(text: str, terms) -> list[Term]:
     text = normalize(text)
-    return [t for t in terms if t.value.strip() and _pattern(t.kind, t.value).search(text)]
+    return [t for t in terms if found(text, t.kind, t.value)]

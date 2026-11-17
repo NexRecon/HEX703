@@ -63,11 +63,13 @@ def test_manifest_resolves_our_real_queries():
 
 
 def test_manifest_resolves_connector_queries():
-    from connector_telegram import chats
+    from connector_telegram import chats, countries
 
     ops = check.operations(json.loads(check.MANIFEST.read_text()))
     (tg,) = [o for o in ops if o["name"] == "telegram chat list"]
     assert tg["query"] is chats._QUERY and tg["variables"]["filters"] is chats._FILTERS
+    (names,) = [o for o in ops if o["name"] == "telegram country names"]
+    assert names["query"] is countries._QUERY
 
 
 def test_manifest_lists_every_retention_call():

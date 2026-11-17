@@ -22,7 +22,17 @@ def test_read_skips_channels_that_name_no_chat():
     class Api:
         def query(self, q, v):
             nodes = [
-                {"standard_id": "channel--1", "name": "@good_group", "aliases": None},
+                {
+                    "standard_id": "channel--1",
+                    "name": "@good_group",
+                    "aliases": None,
+                    "stixCoreRelationships": {
+                        "edges": [
+                            {"node": {"to": {"standard_id": "location--syria"}}},
+                            {"node": {"to": {}}},  # a target the token cannot see
+                        ]
+                    },
+                },
                 {"standard_id": "channel--2", "name": "no handle here", "aliases": []},
             ]
             return {
@@ -34,4 +44,6 @@ def test_read_skips_channels_that_name_no_chat():
                 }
             }
 
-    assert chats.read(Api()) == [chats.Chat("channel--1", "@good_group", "good_group")]
+    assert chats.read(Api()) == [
+        chats.Chat("channel--1", "@good_group", "good_group", ("location--syria",))
+    ]

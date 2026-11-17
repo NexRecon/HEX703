@@ -3,6 +3,8 @@
 The Channel's name or one of its aliases names the chat: `@username`, `t.me/username`
 (`https://` optional) or a numeric id `-100...` for a private group the account has joined.
 The collector never joins a chat itself; joining is a human decision.
+A Channel that `targets` a Country (set by an analyst) ties the chat to that country: every
+hit from it contains the Country (#88).
 """
 
 import logging
@@ -13,7 +15,14 @@ CHAT_LABEL = "hex-telegram"
 
 _QUERY = """query TelegramChats($filters: FilterGroup, $after: ID) {
   channels(first: 500, after: $after, filters: $filters) {
-    edges { node { standard_id name aliases } }
+    edges {
+      node {
+        standard_id name aliases
+        stixCoreRelationships(relationship_type: "targets", toTypes: ["Country"], first: 50) {
+          edges { node { to { ... on Country { standard_id } } } }
+        }
+      }
+    }
     pageInfo { endCursor hasNextPage }
   }
 }"""
@@ -35,6 +44,7 @@ class Chat:
     channel_id: str  # standard_id of the OpenCTI Channel, linked from every hit
     name: str
     ref: str | int  # what Telethon resolves: a username or a private group's id
+    countries: tuple[str, ...] = ()  # standard_ids of the Countries the Channel targets
 
     def link(self, message_id: int) -> str:
         if isinstance(self.ref, str):
@@ -63,7 +73,9 @@ def read(client) -> list[Chat]:
             if r is None:
                 log.warning("channel %r names no Telegram chat (see README), skipped", node["name"])
             else:
-                chats.append(Chat(node["standard_id"], node["name"], r))
+                rels = (node.get("stixCoreRelationships") or {}).get("edges") or []
+                places = tuple(e["node"]["to"]["standard_id"] for e in rels if e["node"]["to"])
+                chats.append(Chat(node["standard_id"], node["name"], r, places))
         if not page["pageInfo"]["hasNextPage"]:
             return chats
         after = page["pageInfo"]["endCursor"]
