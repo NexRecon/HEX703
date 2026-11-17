@@ -14,8 +14,14 @@ that has alert rules (#16). What alerts and who gets it are both settings, not c
 An object alerts when its text (name, description, value, aliases) names the term, matched like
 the Telegram collector matches messages: whole words, Arabic-aware, a domain with its
 subdomains. Each term and object pair alerts **once**, also across restarts; the watchlist
-objects themselves never alert. New objects only (create events); a term added later does not
-alert on what is already stored.
+objects themselves never alert.
+
+**A term added later also checks stored data** (#98): when the service first sees a term with
+an `alert:` label, it searches the objects created in the last `ALERT_BACKFILL_DAYS` for it,
+confirms each hit with the same matching, and sends at most `ALERT_BACKFILL_MAX` alerts for
+that term, marked `[stored data]`; the rest is counted in the log. Each term is looked back
+once (remembered in the state, also across restarts). On the service's very first start this
+covers the alerting terms that already exist.
 
 Delivery to Telegram, Slack and email is #17. Until then each alert is written to the service
 log with the term, the object, its score, a link to it in OpenCTI and the channel's
@@ -52,6 +58,8 @@ resumes from the last event it handled, kept with the alerts already sent in its
 | `OPENCTI_TOKEN_FILE` | — | its own token (step 1) |
 | `ALERT_CHANNEL_<NAME>` | none | channel destinations (`deploy/alert-channels.env`); kinds `telegram`, `slack`, `email`, `log` |
 | `ALERT_WATCHLIST_REFRESH_SECONDS` | `60` | how often the rules are re-read (`deploy/.env`) |
+| `ALERT_BACKFILL_DAYS` | `30` | how far back a newly added term looks (`deploy/.env`) |
+| `ALERT_BACKFILL_MAX` | `20` | most alerts sent for one newly added term (`deploy/.env`) |
 | `ALERT_OPENCTI_BASE_URL` | `OPENCTI_URL` | the UI address used in alert links (compose sets `OPENCTI_BASE_URL`) |
 | `ALERT_STATE_FILE` | `alerting-state.json` | last event and alerts sent (`/state/...` in the container) |
 
@@ -61,4 +69,6 @@ With `ALERT_CHANNEL_OWNER=log:dev` and a domain term labelled `hex-watch` + `ale
 new report naming a subdomain of it raised one alert to `owner` with a link to the report; an
 unrelated report raised none; a keyword term added while the service ran alerted on the next
 report without a restart; replaying the same events again raised nothing (raised once); the
-term objects themselves raised nothing.
+term objects themselves raised nothing. Look-back (#98): a report stored before its term
+existed raised one `[stored data]` alert when the term was added, and none again after a
+restart.
