@@ -91,3 +91,16 @@ def test_the_alert_notes_this_service_writes_raise_nothing():
     assert rules.alerts(lookback.as_object(hit), [DOMAIN]) == []  # as a look-back search hit
     hit["objectLabel"] = []
     assert rules.alerts(lookback.as_object(hit), [DOMAIN])  # the same text without it: a match
+
+
+def test_notes_by_this_service_raise_nothing_even_without_their_label():
+    o = obj("note", content="example.com was seen", created_by_ref=rules.AUTHOR_ID)
+    assert rules.alerts(o, [DOMAIN]) == []
+
+
+def test_the_alert_carries_the_terms_markings_too():
+    red = "marking-definition--5e57c739-391a-4eb3-b6be-7d15ca92d5ed"
+    amber = "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82"
+    term = DOMAIN.__class__(**{**DOMAIN.__dict__, "markings": (red,)})
+    (a,) = rules.alerts(obj("report", name="example.com leak", object_marking_refs=[amber]), [term])
+    assert set(a.markings) == {red, amber}  # the note names the term: a TLP:RED term stays red

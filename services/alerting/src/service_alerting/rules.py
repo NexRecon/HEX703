@@ -9,10 +9,13 @@ who gets it (channels.py), `min-score:<0-100>` the lowest score that alerts. A t
 
 from dataclasses import dataclass
 
+import pycti
+
 from hex_common import textmatch
 from hex_common.watchlist import WATCH_LABEL
 
 ALERT_LABEL = "hex-alert"  # on the alert notes (record.py)
+AUTHOR_ID = pycti.Identity.generate_id("HEX703", "organization")  # their author (record.py)
 
 _TEXT_FIELDS = ("name", "description", "value", "x_opencti_description", "display_name",
                 "account_login", "user_id", "path")  # fmt: skip
@@ -64,8 +67,8 @@ def score(obj: dict) -> int | None:
 def alerts(obj: dict, terms) -> list[Alert]:
     """Alerts this object raises. Watchlist objects themselves raise none, and neither do the
     alert notes this service writes (they name the term: each would raise the next, forever)."""
-    if {WATCH_LABEL, ALERT_LABEL} & set(_labels(obj)):
-        return []
+    if {WATCH_LABEL, ALERT_LABEL} & set(_labels(obj)) or obj.get("created_by_ref") == AUTHOR_ID:
+        return []  # the author too: a note stored without its label must not loop either
     body = text(obj)
     if not body:
         return []
@@ -86,7 +89,8 @@ def alerts(obj: dict, terms) -> list[Alert]:
                 severity=t.severity,
                 kind=t.kind,
                 stix_id=obj["id"],
-                markings=tuple(obj.get("object_marking_refs") or ()),
+                # the object's and the term's: the note names both
+                markings=tuple(sorted({*(obj.get("object_marking_refs") or ()), *t.markings})),
             )
         )
     return found

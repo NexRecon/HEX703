@@ -18,17 +18,22 @@ import pycti
 import stix2
 
 from service_alerting.rules import ALERT_LABEL as LABEL  # rules skips these: no alert loop
+from service_alerting.rules import AUTHOR_ID
 
 LETTERS = {"critical": "C", "high": "H", "medium": "M"}
 AUTHOR = stix2.Identity(
-    id=pycti.Identity.generate_id("HEX703", "organization"),
+    id=AUTHOR_ID,
     name="HEX703",
     identity_class="organization",
 )
 
 
 class Codes:
-    """Running alert numbers, kept in a file so a restart never reuses a code."""
+    """Running alert numbers, kept in a file so a restart never reuses a code.
+
+    shortcut: one process per file (the count is held in memory); a second process on the same
+    volume, e.g. a manual `compose run` of the service, would reuse codes. Lock the file if
+    that is ever needed."""
 
     def __init__(self, path: str, prefix: str = ""):
         self.path, self.prefix, self.lock = Path(path), prefix, threading.Lock()

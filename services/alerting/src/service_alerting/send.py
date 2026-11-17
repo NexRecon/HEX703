@@ -80,7 +80,7 @@ class Outbox:
     put(). At most MAX_QUEUED messages wait per destination; older ones are dropped (logged)."""
 
     def __init__(self, senders: dict, per_minute: int, lang: str, clock=time.monotonic,
-                 path: str = ""):  # fmt: skip
+                 path: str = "", known: dict | None = None):  # fmt: skip
         self.senders, self.per_minute, self.lang, self.clock = senders, per_minute, lang, clock
         self.queue = defaultdict(list)  # (kind, address) -> [(text, line)]
         self.sent = defaultdict(deque)  # (kind, address) -> send times in the last minute
@@ -88,8 +88,15 @@ class Outbox:
         self.lock = threading.Lock()
         self.path = Path(path) if path else None
         if self.path and self.path.is_file():
+            # only to destinations still configured (`known`, the channels) that can be sent to
+            allowed = {d for dests in (known or {}).values() for d in dests}
             for d in json.loads(self.path.read_text()):
-                self.queue[tuple(d["dest"])] = [tuple(x) for x in d["items"]]
+                dest = tuple(d["dest"])
+                if dest in allowed and dest[0] in self.senders:
+                    self.queue[dest] = [tuple(x) for x in d["items"]]
+                else:
+                    log.warning("%d saved alerts for %s:%s dropped: no longer a destination",
+                                len(d["items"]), *dest)  # fmt: skip
 
     def _save(self) -> None:  # with the lock held
         if self.path:
@@ -122,53 +129,51 @@ class Outbox:
         for dest in dests:
             self._flush_one(dest)
 
-    def _take(self, dest) -> tuple[list, list]:
-        """With the lock: what may go to `dest` now -> (messages, the queue items they carry)."""
+    def _take(self, dest) -> tuple[list, int]:
+        """With the lock: what may go to `dest` now -> (messages, how many queue items they
+        carry, from the front). The items stay queued (and saved) until they are sent."""
         waiting, now = self.queue[dest], self.clock()
         if not waiting or now < self.hold.get(dest, 0):
-            return [], []
+            return [], 0
         recent = self.sent[dest]
         while recent and now - recent[0] >= 60:
             recent.popleft()
         room = self.per_minute - len(recent)
         if room <= 0:
-            return [], []
-        taken = waiting[:]
-        waiting.clear()
-        if len(taken) <= room:
-            return [text for text, _ in taken], taken
-        lines = [line for _, line in taken]  # a burst: everything waiting in one message
+            return [], 0
+        if len(waiting) <= room:
+            return [text for text, _ in waiting], len(waiting)
+        lines = [line for _, line in waiting]  # a burst: everything waiting in one message
         digest = [t("alert.digest", self.lang, n=len(lines)), *lines[:DIGEST_LINES]]
         if len(lines) > DIGEST_LINES:
             digest.append(t("alert.digest.more", self.lang, n=len(lines) - DIGEST_LINES))
-        return ["\n".join(digest)], taken
+        return ["\n".join(digest)], len(waiting)
 
     def _flush_one(self, dest) -> None:
+        """Only the flush thread calls this, so a destination's front items are its own."""
         with self.lock:
-            out, taken = self._take(dest)
+            out, n = self._take(dest)
         kind, address = dest
-        digest = len(out) == 1 and len(taken) > 1
+        digest = len(out) == 1 and n > 1
+        done = n  # queue items finished (sent, or dropped for good)
         for i, text in enumerate(out):
             try:
                 self.senders[kind](address, text)
             except Exception as e:  # any failure: keep what is left, never resend what went out
-                permanent = getattr(e, "permanent", False)
-                retry = getattr(e, "retry_after", 0)
-                with self.lock:
-                    if permanent:
-                        log.error("send to %s:%s failed for good, %d dropped: %s", kind, address,
-                                  len(taken) if digest else 1, e)  # fmt: skip
-                        keep = [] if digest else taken[i + 1 :]
-                    else:
-                        log.error("send to %s:%s failed, kept for later: %s", kind, address, e)
-                        keep = taken if digest else taken[i:]
-                        self.hold[dest] = self.clock() + max(retry, 30)
-                    self.queue[dest][:0] = keep  # back in front of anything put meanwhile
-                    self._save()
-                return
+                if getattr(e, "permanent", False):
+                    log.error("send to %s:%s failed for good, %d dropped: %s", kind, address,
+                              n if digest else 1, e)  # fmt: skip
+                    done = n if digest else i + 1
+                else:
+                    log.error("send to %s:%s failed, kept for later: %s", kind, address, e)
+                    done = 0 if digest else i
+                    with self.lock:
+                        self.hold[dest] = self.clock() + max(getattr(e, "retry_after", 0), 30)
+                break
             with self.lock:
                 self.sent[dest].append(self.clock())
         with self.lock:
+            del self.queue[dest][:done]
             self._save()
 
     def start(self, every: float = 1.0) -> "Outbox":
@@ -188,7 +193,7 @@ def outbox(known: dict, path: str = "") -> Outbox:
     """The service's running outbox, from settings; `path` keeps its queues across restarts."""
     lang = settings.get("ALERT_LANG", "en")
     per_minute = settings.get_int("ALERT_MAX_PER_MINUTE", 20)
-    return Outbox(senders(known), per_minute, lang, path=path).start()
+    return Outbox(senders(known), per_minute, lang, path=path, known=known).start()
 
 
 def test(known: dict, send_by_kind: dict) -> int:

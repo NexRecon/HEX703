@@ -229,10 +229,10 @@ def test_unsent_alerts_survive_a_restart(tmp_path):
     b.put(TG, "alert 1", "line 1")
     b.flush()  # fails: kept
     chat = Chat()
-    again = send.Outbox({"telegram": chat}, 20, "en", clock=Clock(), path=path)
+    again = send.Outbox({"telegram": chat}, 20, "en", clock=Clock(), path=path, known=TG)
     again.flush()
     assert chat.got == [("-100", "alert 1")]
-    third = send.Outbox({"telegram": Chat()}, 20, "en", clock=Clock(), path=path)
+    third = send.Outbox({"telegram": Chat()}, 20, "en", clock=Clock(), path=path, known=TG)
     assert not any(third.queue.values())  # sent ones are not kept
 
 
@@ -286,3 +286,26 @@ def test_telegram_marks_permanent_errors():
         send.telegram("t", s)("-1", "x")
     except send.SendError as e:
         assert not e.permanent and e.retry_after == 5
+
+
+def test_saved_alerts_for_a_removed_destination_are_not_sent(tmp_path):
+    path = str(tmp_path / "outbox.json")
+    down = Chat(fail=send.SendError("down"))
+    b = send.Outbox({"telegram": down}, 20, "en", clock=Clock(), path=path, known=TG)
+    b.put(TG, "alert 1", "line 1")
+    b.flush()
+    chat = Chat()  # the chat was taken out of alert-channels.env meanwhile
+    later = send.Outbox({"telegram": chat}, 20, "en", clock=Clock(), path=path, known={})
+    later.flush()
+    assert chat.got == [] and not any(later.queue.values())
+
+
+def test_messages_stay_saved_while_they_are_being_sent(tmp_path):
+    path = tmp_path / "outbox.json"
+    seen = []
+    b = send.Outbox({"telegram": lambda c, t: seen.append(path.read_text())}, 20, "en",
+                    clock=Clock(), path=str(path), known=TG)  # fmt: skip
+    b.put(TG, "alert 1", "line 1")
+    b.flush()
+    assert "alert 1" in seen[0]  # a crash mid-send would not lose it
+    assert "alert 1" not in path.read_text()  # sent: gone
