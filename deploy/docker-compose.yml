@@ -17,12 +17,13 @@ x-secrets-checked: &secrets-checked
     condition: service_completed_successfully
 
 # Official OpenCTI connectors (#13): off until their profile is listed in COMPOSE_PROFILES
-# in .env (docs/connectors.md). They use the admin token, as in the official compose: the
-# auto service account option crashes on first start in pycti 7.261109.0.
+# in .env (docs/connectors.md). Each runs as its own OpenCTI user in OpenCTI's built-in
+# "Connectors" group (#69), not with the admin token: its OPENCTI_TOKEN is in
+# secrets/connector_<name>.env, made by `deploy/connector-user.sh --official <name>`. (The
+# auto service account option would do this, but crashes on first start in pycti 7.261109.0.)
 x-connector: &connector
   logging: *logging
   restart: always
-  env_file: secrets/worker.env # OPENCTI_TOKEN
   depends_on:
     opencti:
       condition: service_healthy
@@ -168,6 +169,8 @@ services:
 
   connector-mitre:
     <<: *connector
+    env_file: # OPENCTI_TOKEN: its own user (#69); without the file it fails at start
+      - {path: secrets/connector_mitre.env, required: false}
     image: opencti/connector-mitre:${OPENCTI_VERSION:?}
     profiles: [mitre]
     environment:
@@ -177,6 +180,8 @@ services:
 
   connector-kev:
     <<: *connector
+    env_file: # OPENCTI_TOKEN: its own user (#69); without the file it fails at start
+      - {path: secrets/connector_kev.env, required: false}
     image: opencti/connector-cisa-known-exploited-vulnerabilities:${OPENCTI_VERSION:?}
     profiles: [kev]
     environment:
@@ -186,6 +191,8 @@ services:
 
   connector-epss: # enriches each new Vulnerability with its EPSS score
     <<: *connector
+    env_file: # OPENCTI_TOKEN: its own user (#69); without the file it fails at start
+      - {path: secrets/connector_epss.env, required: false}
     image: opencti/connector-first-epss:${OPENCTI_VERSION:?}
     profiles: [epss]
     environment:
@@ -198,7 +205,9 @@ services:
     <<: *connector
     image: opencti/connector-cve:${OPENCTI_VERSION:?}
     profiles: [cve]
-    env_file: [secrets/worker.env, secrets/cve.env] # cve.env: CVE_API_KEY
+    env_file: # cve.env: CVE_API_KEY
+      - {path: secrets/connector_cve.env, required: false} # its own user (#69)
+      - secrets/cve.env
     environment:
       - OPENCTI_URL=http://opencti:8080
       - CONNECTOR_ID=9c6a3369-4cb4-4de0-9263-90d329d0a786
@@ -212,7 +221,9 @@ services:
     <<: *connector
     image: opencti/connector-alienvault:${OPENCTI_VERSION:?}
     profiles: [otx]
-    env_file: [secrets/worker.env, secrets/otx.env] # otx.env: ALIENVAULT_API_KEY
+    env_file: # otx.env: ALIENVAULT_API_KEY
+      - {path: secrets/connector_otx.env, required: false} # its own user (#69)
+      - secrets/otx.env
     environment:
       - OPENCTI_URL=http://opencti:8080
       - CONNECTOR_ID=1e0ba291-2d24-434e-a84d-befcaa011a6c
@@ -224,7 +235,9 @@ services:
     <<: *connector
     image: opencti/connector-virustotal:${OPENCTI_VERSION:?}
     profiles: [virustotal]
-    env_file: [secrets/worker.env, secrets/virustotal.env] # virustotal.env: VIRUSTOTAL_TOKEN
+    env_file: # virustotal.env: VIRUSTOTAL_TOKEN
+      - {path: secrets/connector_virustotal.env, required: false} # its own user (#69)
+      - secrets/virustotal.env
     environment:
       - OPENCTI_URL=http://opencti:8080
       - CONNECTOR_ID=2f0bff7c-1976-4df6-8f06-1c2500fa9b9e
@@ -233,6 +246,8 @@ services:
 
   connector-ransomware: # victim posts from ransomware.live (tracker, no crawler of ours: D10)
     <<: *connector
+    env_file: # OPENCTI_TOKEN: its own user (#69); without the file it fails at start
+      - {path: secrets/connector_ransomware.env, required: false}
     image: opencti/connector-ransomwarelive:${OPENCTI_VERSION:?}
     profiles: [ransomware]
     environment:
@@ -247,6 +262,8 @@ services:
 
   connector-datasets: # OpenCTI reference data: countries, regions, sectors (weekly)
     <<: *connector
+    env_file: # OPENCTI_TOKEN: its own user (#69); without the file it fails at start
+      - {path: secrets/connector_datasets.env, required: false}
     image: opencti/connector-opencti:${OPENCTI_VERSION:?}
     profiles: [datasets]
     environment:
