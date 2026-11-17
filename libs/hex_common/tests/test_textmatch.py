@@ -1,4 +1,4 @@
-from connector_telegram.match import hits
+from hex_common.textmatch import cve_ids, hits
 from hex_common.watchlist import Term
 
 DOMAIN = Term("domain", "example.com")
@@ -116,3 +116,15 @@ def test_zero_width_characters_cannot_hide_a_latin_term():
 
 def test_empty_term_never_matches():
     assert hits("anything", [Term("keyword", " ")]) == []
+
+
+def test_cve_ids_once_in_order_any_case_and_through_hidden_characters():
+    text = "see cve-2026-41940, CVE-2025-1234\u200b5 and CVE-2026-41940 again"
+    assert cve_ids(text) == ["CVE-2026-41940", "CVE-2025-12345"]
+    assert cve_ids("CVE-" + "".join(chr(0x660 + int(d)) for d in "2026") + "-41940") == [
+        "CVE-2026-41940"
+    ]
+
+
+def test_not_cve_ids():
+    assert cve_ids("XCVE-2026-1234 CVE-2026-12 CVE-26-12345 CVE-2026-1234567890") == []

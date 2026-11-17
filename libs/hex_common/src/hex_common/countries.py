@@ -1,6 +1,6 @@
 """Countries a message names, from each OpenCTI Country's name and aliases (#88).
 
-Matched like an Arabic-aware watchlist keyword (match.py). Latin aliases of 3 characters or
+Matched like an Arabic-aware watchlist keyword (textmatch.py). Latin aliases of 3 characters or
 fewer are skipped: they are ISO codes (SY, SYR), and as words they match ordinary text ("us").
 OpenCTI's names are official ("Syrian Arab Republic"), so analysts add the names people
 write as aliases of the countries that matter (Syria, and the Arabic name).
@@ -8,7 +8,7 @@ write as aliases of the countries that matter (Syria, and the Arabic name).
 
 from dataclasses import dataclass
 
-from connector_telegram import match
+from hex_common import textmatch as match
 
 _QUERY = """query TelegramCountries($after: ID) {
   countries(first: 500, after: $after) {

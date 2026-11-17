@@ -299,6 +299,27 @@ services:
       opencti:
         condition: service_healthy
 
+  connector-report-links: # our add-on (connectors/report-links): link what report text names (#94)
+    build:
+      context: ..
+      dockerfile: connectors/report-links/Dockerfile
+    image: hex703/connector-report-links:${OPENCTI_VERSION:?} # built here, tagged with the pycti it pins
+    profiles: [report-links]
+    logging: *logging
+    restart: always
+    secrets: [connector_report-links_token] # its own user at confidence 100 (connector-user.sh)
+    environment:
+      - OPENCTI_URL=http://opencti:8080
+      - OPENCTI_TOKEN_FILE=/run/secrets/connector_report-links_token
+      - REPORT_LINKS_INTERVAL_MINUTES=${REPORT_LINKS_INTERVAL_MINUTES:?}
+      - REPORT_LINKS_FIRST_RUN_DAYS=${REPORT_LINKS_FIRST_RUN_DAYS:?}
+      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI if it moves to https (pycti default off, warns)
+    volumes:
+      - reportlinksstate:/state # how far it got, so a restart looks at no report twice
+    depends_on:
+      opencti:
+        condition: service_healthy
+
 secrets:
   connector_telegram_token:
     file: ./secrets/connector_telegram_token
@@ -310,6 +331,8 @@ secrets:
     file: ./secrets/connector_nvd-kev_token
   nvd_api_key:
     file: ./secrets/nvd_api_key
+  connector_report-links_token:
+    file: ./secrets/connector_report-links_token
 
 volumes:
   esdata:
@@ -317,3 +340,4 @@ volumes:
   redisdata:
   amqpdata:
   telegramstate:
+  reportlinksstate:

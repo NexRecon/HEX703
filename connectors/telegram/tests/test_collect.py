@@ -115,7 +115,7 @@ def test_renaming_the_channel_keeps_the_report_id():
 
 
 def test_hit_carries_the_cves_and_countries_it_names():
-    from connector_telegram.countries import Country
+    from hex_common.countries import Country
 
     syria = Country("location--00000000-0000-4000-8000-000000000002", ("Syria",))
     sent = []

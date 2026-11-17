@@ -16,8 +16,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from connector_telegram import countries, match, stix
+from connector_telegram import stix
 from connector_telegram.chats import Chat
+from hex_common import countries
+from hex_common import textmatch as match
 
 log = logging.getLogger(__name__)
 

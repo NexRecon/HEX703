@@ -16,7 +16,7 @@ pinned to `OPENCTI_VERSION` (D12). Each is off until its profile is listed in
 | `ransomware` | Ransomware victim posts from ransomware.live (free API: its recent-victims list on first start, then new posts; no history pull; victim domains kept, leak-site domains and post links off, D10). Victims are not scored against the watchlist yet (#70) | none |
 
 RSS and Atom sources need no connector: OpenCTI ingests them itself, configured in the UI
-(`docs/runbooks/rss-feeds.md`).
+(`docs/runbooks/rss-feeds.md`); turn on `report-links` (below) so their reports get linked.
 
 ## Our own connectors
 
@@ -29,6 +29,8 @@ own OpenCTI user, never the admin token: `deploy/connector-user.sh` creates it (
 | `telegram` | Messages naming a watchlist term in the Telegram chats listed in OpenCTI, text only (`connectors/telegram/README.md`) | `secrets/telegram_api_hash`, `secrets/telegram_session` (login step in the README), `secrets/connector_telegram_token` (`deploy/connector-user.sh telegram telegram asset-match`); `TELEGRAM_API_ID`, `TELEGRAM_POLL_SECONDS`, `TELEGRAM_FIRST_RUN_MESSAGES` in `.env` |
 
 | `nvd-kev` | NVD details (CVSS v3/v2, CWE, advisory links) for CISA KEV CVEs that have none, daily (`connectors/nvd-kev/README.md`) | `secrets/connector_nvd-kev_token` (`deploy/connector-user.sh --confidence 100 nvd-kev`), `secrets/nvd_api_key` (the `cve.env` key, raw); `NVD_KEV_INTERVAL_HOURS` in `.env` |
+
+| `report-links` | Links the CVEs, countries and marked indicators named in reports that have no links (e.g. RSS items), every 15 minutes (`connectors/report-links/README.md`) | `secrets/connector_report-links_token` (`deploy/connector-user.sh --confidence 100 report-links`); `REPORT_LINKS_INTERVAL_MINUTES`, `REPORT_LINKS_FIRST_RUN_DAYS` in `.env` |
 
 After pulling a change to our connectors' code: `sudo docker compose -f deploy/docker-compose.yml up -d --build`.
 

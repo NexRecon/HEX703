@@ -1,5 +1,5 @@
-from connector_telegram import countries
-from connector_telegram.countries import Country
+from hex_common import countries
+from hex_common.countries import Country
 
 SYRIA = Country(
     "location--syria", ("Syrian Arab Republic", "Syria", "\u0633\u0648\u0631\u064a\u0627")
