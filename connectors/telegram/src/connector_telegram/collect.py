@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from connector_telegram import match, stix
+from connector_telegram import countries, match, stix
 from connector_telegram.chats import Chat
 
 log = logging.getLogger(__name__)
@@ -53,8 +53,9 @@ async def new_messages(client, chat: Chat, last_id: int, first_run: int) -> tupl
     return found, newest
 
 
-async def poll(client, chats, terms, state: dict, send, first_run: int) -> int:
+async def poll(client, chats, terms, state: dict, send, first_run: int, known=()) -> int:
     """One pass over every chat; updates `state` in place. Returns the number of hits.
+    `known`: the countries to look for in hits (countries.read).
     A chat that fails is logged and keeps its state; the others go on."""
     total = 0
     for chat in chats:
@@ -64,18 +65,22 @@ async def poll(client, chats, terms, state: dict, send, first_run: int) -> int:
         except Exception as e:  # not a member, renamed, banned: tell, keep going
             log.error("chat %s (%s): %s: %s", chat.name, key, type(e).__name__, e)
             continue
-        reports = [
-            stix.report(
-                chat, m.id, m.date.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), m.text, found
-            )
-            for m in messages
-            if (found := match.hits(m.text, terms))
-        ]
-        if reports:
-            send(stix.bundle(reports))
+        objects, hits = [], 0
+        for m in messages:
+            if not (found := match.hits(m.text, terms)):
+                continue
+            published = m.date.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+            named = countries.mentioned(m.text, known)
+            objects += [
+                *stix.vulnerabilities(m.text),
+                stix.report(chat, m.id, published, m.text, found, named),
+            ]
+            hits += 1
+        if objects:
+            send(stix.bundle(objects))
         state[key] = newest
-        total += len(reports)
-        log.info("chat %s: %d new messages, %d hits", chat.name, len(messages), len(reports))
+        total += hits
+        log.info("chat %s: %d new messages, %d hits", chat.name, len(messages), hits)
     return total
 
 

@@ -73,6 +73,11 @@ def _pattern(kind: str, value: str) -> re.Pattern:
     return re.compile(r"(?<!\w)" + body + r"(?!\w)", re.IGNORECASE)
 
 
+def found(normalized: str, kind: str, value: str) -> bool:
+    """Whether `value` (a term of `kind`) occurs in text already passed through normalize()."""
+    return bool(value.strip()) and _pattern(kind, value).search(normalized) is not None
+
+
 def hits(text: str, terms) -> list[Term]:
     text = normalize(text)
-    return [t for t in terms if t.value.strip() and _pattern(t.kind, t.value).search(text)]
+    return [t for t in terms if found(text, t.kind, t.value)]

@@ -9,6 +9,23 @@ Channel object. Messages that match nothing are not stored anywhere.
 wrapped so that every download call raises, and each message is reduced to id, date and
 text before anything else sees it (`tests/test_collect.py` proves both).
 
+## What a hit links to
+
+Each hit Report contains the chat's Channel and what the message is about. A mention is not
+a claim that anyone targets these, so no relationship is created:
+
+- **CVEs** named in the text (`CVE-2026-41940`, any case): the CVE's Vulnerability in OpenCTI.
+- **The chat's country:** in OpenCTI, give the chat's Channel a relationship *targets* a
+  Country (Channel > Knowledge). Every hit from that chat then contains the Country.
+- **Countries named in the text**, matched like an Arabic watchlist keyword against each
+  Country's name and aliases in OpenCTI. Its names there are official ("Syrian Arab
+  Republic"), so add the names people write as aliases of the countries that matter, in
+  English and Arabic (Locations > Countries > the country > Update > Aliases). Aliases of 3
+  characters or fewer (the ISO codes) are ignored. Changes apply on the next pass.
+
+These links let the CVE view (`docs/runbooks/cve-view.md`, #29) count Telegram mentions per
+country.
+
 ## What counts as a match
 
 - Whole words, any case: `Acme` matches "acme leaked" but not "acmesoft". Spaces inside a

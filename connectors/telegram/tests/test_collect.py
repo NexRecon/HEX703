@@ -112,3 +112,17 @@ def test_renaming_the_channel_keeps_the_report_id():
     renamed = Chat(CHAT.channel_id, "a new name", CHAT.ref)
     ids = {stix.report(c, 7, "2026-11-17T09:00:00Z", "x", TERMS).id for c in (CHAT, renamed)}
     assert len(ids) == 1
+
+
+def test_hit_carries_the_cves_and_countries_it_names():
+    from connector_telegram.countries import Country
+
+    syria = Country("location--00000000-0000-4000-8000-000000000002", ("Syria",))
+    sent = []
+    tg = collect.TextOnly(FakeTelegram([Msg(1, "example.com: CVE-2026-41940 used in Syria")]))
+    asyncio.run(collect.poll(tg, [CHAT], TERMS, {}, sent.append, 50, [syria]))
+    objects = json.loads(sent[0])["objects"]
+    (vuln,) = [o for o in objects if o["type"] == "vulnerability"]
+    (report,) = [o for o in objects if o["type"] == "report"]
+    assert vuln["name"] == "CVE-2026-41940"
+    assert report["object_refs"] == [CHAT.channel_id, syria.id, vuln["id"]]
