@@ -17,7 +17,8 @@ Every page carries the HEX703 signature: the wordmark and report title on top, a
 marking (`REPORT_MARKING`), generation time and "page n of N" at the foot. Fonts are Noto
 (OFL): Noto Sans, with Noto Naskh Arabic for Arabic text, shaped with HarfBuzz, so Arabic
 names render joined and in order. All texts come from `locales/` (`report.*` keys); `--lang ar`
-switches them, and right-to-left pages come with #19. There is no logo file in the repo yet;
+gives right-to-left pages (text right-aligned, labels right of their values, table columns
+mirrored). There is no logo file in the repo yet;
 the header uses the HEX703 wordmark.
 
 ## Setup

@@ -18,3 +18,37 @@ def test_empty_table_says_nothing_found(tmp_path):
     r.para = calls.append
     r.table(["A"], [], [40])
     assert calls == ["Nothing found."]
+
+
+def test_arabic_report_is_laid_out_right_to_left(tmp_path):
+    r = Report("\u062a\u0642\u0631\u064a\u0631", lang="ar")
+    assert r.rtl and r.align == "R"
+    assert r.pdf.text_shaping["direction"].value == "RTL"
+    seen = {}
+
+    class Table:
+        def __init__(self, **kw):
+            seen.update(kw, rows=[])
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def row(self, cells):
+            seen["rows"].append(cells)
+
+    r.pdf.table = Table
+    r.table(["CVE", "CVSS"], [["CVE-2026-1", 9.8]], [60, 40])
+    assert seen["rows"] == [["CVSS", "CVE"], ["9.8", "CVE-2026-1"]]  # first column on the right
+    assert seen["col_widths"] == [40, 60] and seen["text_align"] == "R"
+
+
+def test_arabic_row_puts_the_label_at_the_right_margin():
+    r = Report("x", lang="ar")
+    at = []
+    cell = r.pdf.cell
+    r.pdf.cell = lambda *a, **k: (at.append(r.pdf.get_x()), cell(*a, **k))[1]
+    r.row("label", "value", label_w=50)
+    assert at[0] == r.pdf.w - r.pdf.r_margin - 50

@@ -61,7 +61,7 @@ def vulnerabilities(api, lang: str, top: int) -> Report:
     pages = {k: api.query(_VULNS, {"filters": f, "first": top})["data"]["vulnerabilities"]
              for k, f in TIERS.items()}  # fmt: skip
     for k, page in pages.items():
-        r.row(t(k, lang), page["pageInfo"]["globalCount"], label_w=80)
+        r.row(t(k, lang), page["pageInfo"]["globalCount"], label_w=120)
     heads = [t("report.col.cve", lang), t("report.col.cvss", lang),
              t("report.col.epss", lang), t("report.col.added", lang)]  # fmt: skip
     for k, page in pages.items():
