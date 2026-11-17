@@ -112,15 +112,20 @@ def delivery(base_url: str, box, langs, api, codes):
                       "kind": text_for(f"report.kind.{alert.kind}", lang)}  # fmt: skip
             return text_for(key, lang, **values)
 
-        content = send.each(
-            langs, lambda lg: say("alert.note.stored" if stored else "alert.note.new", lg)
-        )
+        body = "alert.note.stored" if stored else "alert.note.new"
+        if alert.victim:  # a ransomware victim post (#70): said first, in every language
+            content = send.each(
+                langs, lambda lg: say("alert.note.victim", lg) + "\n\n" + say(body, lg)
+            )
+        else:
+            content = send.each(langs, lambda lg: say(body, lg))
         try:
             record.post(api, record.note(code, alert.severity, say("alert.note.abstract", langs[0]),
                                          content, [alert.stix_id], alert.markings))  # fmt: skip
         except Exception as e:  # the code still goes out; its details are in this log line
             log.error("alert %s: note not stored in OpenCTI: %s: %s", code, type(e).__name__, e)
-        box.put(destinations, send.each(langs, lambda lg: say("alert.short", lg)),
+        short = "alert.short.victim" if alert.victim else "alert.short"
+        box.put(destinations, send.each(langs, lambda lg: say(short, lg)),
                 say("alert.line", langs[0]))  # fmt: skip
 
     return deliver

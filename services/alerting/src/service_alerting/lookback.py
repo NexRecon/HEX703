@@ -22,6 +22,7 @@ _QUERY = """query StoredMatches($search: String, $filters: FilterGroup, $first: 
       id standard_id entity_type representative { main secondary } objectLabel { value }
       objectMarking { standard_id } createdBy { standard_id }
       ... on StixDomainObject { confidence }
+      ... on Report { report_types }
       ... on StixCyberObservable { x_opencti_score }
     } }
   }
@@ -55,6 +56,7 @@ def as_object(node: dict) -> dict:
         "object_marking_refs": [m["standard_id"] for m in node.get("objectMarking") or []],
         "created_by_ref": (node.get("createdBy") or {}).get("standard_id"),
         "confidence": node.get("confidence"),
+        "report_types": node.get("report_types") or [],
         "extensions": {
             "opencti": {
                 "id": node["id"],

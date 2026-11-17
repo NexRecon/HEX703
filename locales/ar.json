@@ -57,5 +57,7 @@
   "alert.stack": "⚠️ HEX703 {code}: مشكلة في المنصة ({severity}). التفاصيل في OpenCTI.",
   "alert.stack.abstract": "المنصة: {problem}",
   "alert.stack.ok": "✅ HEX703 {code}: زالت مشكلة المنصة.",
-  "alert.stack.ok.abstract": "المنصة عادت للعمل: {problem}"
+  "alert.stack.ok.abstract": "المنصة عادت للعمل: {problem}",
+  "alert.short.victim": "🔔 HEX703 {code}: تنبيه {severity} (منشور ضحية فدية) على مصطلح من نوع {kind}. التفاصيل في OpenCTI.",
+  "alert.note.victim": "منشور ضحية فدية: مجموعة فدية تدرج مصطلح المراقبة هذا ضحيةً في موقع التسريب الخاص بها (عبر ransomware.live). يُعامل كتنبيه حرج."
 }
