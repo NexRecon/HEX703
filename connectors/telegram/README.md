@@ -9,6 +9,25 @@ Channel object. Messages that match nothing are not stored anywhere.
 wrapped so that every download call raises, and each message is reduced to id, date and
 text before anything else sees it (`tests/test_collect.py` proves both).
 
+## What counts as a match
+
+- Whole words, any case: `Acme` matches "acme leaked" but not "acmesoft". Spaces inside a
+  term match any spacing.
+- Domains also match their subdomains (`mail.example.com`), never a longer domain
+  (`example.com.evil.net`); emails match exactly.
+- Hidden characters cannot break a word: diacritics, tatweel and zero-width characters are
+  ignored on both sides.
+- Arabic spelling variants count as the same letter: the hamza forms of alef and alef wasla
+  are plain alef, alef maqsura is ya, taa marbuta is haa (so Hama written either way matches).
+- Arabic terms also match with the particles written joined to a word: and (wa, fa),
+  in / like / for (bi, ka, li), the article (al; li + al = lil), and common endings
+  (pronouns, dual, plurals). A term ending in alef, like a country, also matches its
+  adjective forms: the term for Syria matches "and Syria", "in Syria", "the Syrian", "Syrians".
+- A term that starts with the article needs it in the message: the term for "the Assad"
+  matches "and the Assad" or "for the Assad" but not the bare word "lion".
+- No stemming beyond that: add other word forms you care about as their own watchlist
+  terms. `tests/test_match.py` lists what matches and what must not.
+
 ## Security notes
 
 - **Account:** use a dedicated company Telegram account on a company phone number, never a
