@@ -45,9 +45,12 @@ KEV CVEs added since, usually a handful a day.
 |---|---|---|
 | `OPENCTI_URL` | `http://127.0.0.1:8080` | OpenCTI API |
 | `OPENCTI_TOKEN_FILE` | — | its own token (step 1) |
-| `NVD_API_KEY_FILE` | unset | NVD key file; without one NVD allows 5 requests per 30 s (about 10x slower) |
+| `NVD_API_KEY_FILE` | unset | NVD key file. By hand it may be left unset (NVD then allows 5 requests per 30 s, about 10x slower); the compose service always mounts `secrets/nvd_api_key`, so that file must exist |
 | `NVD_KEV_INTERVAL_HOURS` | `24` | hours between passes (`deploy/.env`) |
 
 NVD allows 50 requests per 30 s with a key; the client stays a little under that and retries
-a busy NVD (403/429/5xx) three times, 30 s apart. A CVE NVD does not have, or one that keeps
-failing, is counted in the pass summary and asked again next pass.
+a busy NVD (403/429/5xx, or an unreadable answer) three times, 30 s apart. A CVE NVD does not
+have, or one that keeps failing, is counted in the pass summary and asked again next pass.
+Five failures in a row end the pass early (NVD down, or a wrong or revoked key: NVD answers
+403) instead of retrying every CVE for hours. A KEV CVE that NVD has not scored yet (awaiting
+analysis, or CVSS v4 only) is asked again each pass until it has a v3 or v2 score.

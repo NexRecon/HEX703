@@ -43,3 +43,16 @@ def test_one_pass_counts_and_batches(monkeypatch):
         [o["name"] for o in json.loads(b)["objects"] if o["type"] == "vulnerability"] for b in sent
     ]
     assert batches == [["CVE-2020-0001", "CVE-2020-0002"], ["CVE-2020-0003"]]
+
+
+def test_pass_stops_after_failures_in_a_row():
+    class Down:
+        calls = 0
+
+        def cve(self, cve_id):
+            Down.calls += 1
+            raise nvd.NvdError(f"{cve_id}: NVD did not answer (403)")
+
+    names = [f"CVE-2020-{n:04d}" for n in range(1, 20)]
+    counts = app.enrich(Api(names), Down(), [].append)
+    assert Down.calls == app.GIVE_UP and counts["failed"] == app.GIVE_UP

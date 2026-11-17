@@ -127,7 +127,7 @@
       "name": "create connector user",
       "used_by": "deploy/connector-user.sh",
       "query": "mutation($i: UserAddInput!) { userAdd(input: $i) { id } }",
-      "variables": {"i": {"name": "connector-telegram", "user_email": "connector-telegram@hex703.local", "user_service_account": true, "prevent_default_groups": true, "groups": ["00000000-0000-0000-0000-000000000000"]}}
+      "variables": {"i": {"name": "connector-telegram", "user_email": "connector-telegram@hex703.local", "user_service_account": true, "prevent_default_groups": true, "groups": ["00000000-0000-0000-0000-000000000000"], "user_confidence_level": {"max_confidence": 100, "overrides": []}}}
     },
     {
       "name": "add the connector user to its group",

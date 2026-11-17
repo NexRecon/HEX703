@@ -15,12 +15,13 @@ from hex_common import settings
 
 log = logging.getLogger("connector_nvd_kev")
 BATCH = 50  # vulnerabilities per bundle
+GIVE_UP = 5  # failures in a row that end the pass: NVD down or the key refused (403)
 
 
 def enrich(api_query, client: nvd.NvdClient, send) -> dict:
     """One pass. `api_query`: anything with .query (pycti client); `send(bundle_json)` imports."""
     counts = {"looked up": 0, "enriched": 0, "not in NVD": 0, "failed": 0}
-    found = []
+    found, in_a_row = [], 0
     for cve_id in kev.missing(api_query):
         counts["looked up"] += 1
         try:
@@ -28,7 +29,14 @@ def enrich(api_query, client: nvd.NvdClient, send) -> dict:
         except nvd.NvdError as e:
             log.error("%s", e)
             counts["failed"] += 1
+            in_a_row += 1
+            if in_a_row == GIVE_UP:
+                log.error(
+                    "%d NVD failures in a row: pass stopped (NVD down, or key refused)", in_a_row
+                )
+                break
             continue
+        in_a_row = 0
         if record is None:
             counts["not in NVD"] += 1
             continue

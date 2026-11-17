@@ -42,12 +42,15 @@ class NvdClient:
             except requests.RequestException as e:
                 status = type(e).__name__
             else:
-                if r.status_code == 200:
-                    found = r.json().get("vulnerabilities") or []
-                    return found[0]["cve"] if found else None
                 status = r.status_code
                 if status == 404:
                     return None
+                if status == 200:
+                    try:
+                        found = r.json().get("vulnerabilities") or []
+                        return found[0]["cve"] if found else None
+                    except (ValueError, AttributeError, KeyError, IndexError):
+                        status = "unreadable answer"  # retried like a busy NVD
             log.warning("NVD %s: %s (try %d of %d)", cve_id, status, attempt, RETRIES)
             if attempt < RETRIES:
                 self.sleep(RETRY_WAIT)

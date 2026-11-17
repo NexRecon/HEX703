@@ -62,3 +62,12 @@ def test_gives_up_after_the_retries():
     c, _ = client(Session(Resp(403), Resp(429), Resp(500)))
     with pytest.raises(nvd.NvdError, match="500"):
         c.cve("CVE-2020-0001")
+
+
+def test_unreadable_answer_is_retried():
+    class Bad(Resp):
+        def json(self):
+            raise ValueError("not json")
+
+    c, waits = client(Session(Bad(200), Resp(200, {"vulnerabilities": [{"cve": {"id": "x"}}]})))
+    assert c.cve("CVE-2020-0001") == {"id": "x"} and waits.count(nvd.RETRY_WAIT) == 1
