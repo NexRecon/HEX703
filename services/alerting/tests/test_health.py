@@ -1,0 +1,162 @@
+from service_alerting.health import Tracker, check, connectors, containers, elastic
+
+
+def box(name, state="running", status="Up 1 hour", **labels):
+    return {"Names": [f"/{name}"], "State": state, "Status": status, "Labels": labels}
+
+
+def test_containers_stopped_and_unhealthy():
+    listing = [
+        box("hex703-redis-1", "exited", "Exited (137) 1 min ago"),
+        box("hex703-opencti-1", status="Up 2 hours (unhealthy)"),
+        box("hex703-worker-1"),
+    ]
+    assert containers(listing) == {
+        "container:hex703-redis-1": "container hex703-redis-1 is exited (Exited (137) 1 min ago)",
+        "container:hex703-opencti-1": "container hex703-opencti-1 is unhealthy",
+    }
+
+
+def test_containers_skip_compose_run_jobs_and_one_shot_checks():
+    listing = [
+        box("hex703-reporting-run-1", "exited", **{"com.docker.compose.oneoff": "True"}),
+        box("hex703-secrets-check-1", "exited", **{"hex703.monitor": "off"}),
+    ]
+    assert containers(listing) == {}
+
+
+def test_connectors_inactive_and_queue_backlog():
+    nodes = [
+        {"name": "CVE", "active": False, "built_in": False, "connector_queue_details": None},
+        {"name": "[FEED - RSS] x", "active": False, "built_in": True},  # no heartbeat: skipped
+        {"name": "KEV", "active": True, "built_in": False,
+         "connector_queue_details": {"messages_number": 501}},
+    ]  # fmt: skip
+    assert connectors(nodes, 500) == {
+        "connector:CVE": "connector CVE is not active",
+        "queue:KEV": "queue of KEV holds 501 messages",
+    }
+
+
+def test_elastic_red_and_disk_full():
+    fs = {"nodes": {"n": {"fs": {"total": {"total_in_bytes": 100, "available_in_bytes": 10}}}}}
+    assert elastic({"status": "yellow"}, fs, 90) == {}
+    assert elastic({"status": "red"}, fs, 85) == {
+        "elastic:status": "Elasticsearch cluster status is red",
+        "elastic:disk": "Elasticsearch data disk is 90% full",
+    }
+
+
+def test_tracker_alerts_after_n_checks_once_and_reports_recovery():
+    t = Tracker(2)
+    down = {"container:x": "container x is exited"}
+    assert t.update(down) == ([], [])  # a restart is not an alert
+    assert t.update(down) == (["container x is exited"], [])
+    assert t.update(down) == ([], [])  # once
+    assert t.update({}) == ([], ["container:x"])
+    assert t.update({}) == ([], [])
+    assert t.update(down) == ([], [])  # counting starts again
+    t2 = Tracker(2)
+    t2.update(down)
+    assert t2.update({}) == ([], [])  # cleared before alerting: nothing to recover
+
+
+def test_tracker_keeps_what_could_not_be_checked():
+    t = Tracker(2)
+    down = {"container:x": "container x is exited"}
+    t.update(down)
+    t.update(down)  # alerted
+    unreachable = {"docker": "cannot list containers"}
+    assert t.update(unreachable, {"container:"}) == ([], [])  # not "recovered"
+    assert t.update(unreachable, {"container:"}) == (["cannot list containers"], [])
+    assert t.update({}) == ([], ["container:x", "docker"])  # checked again: both cleared
+    t3 = Tracker(3)
+    t3.update(down)
+    t3.update(unreachable, {"container:"})  # an unchecked round does not count either way
+    assert t3.update(down) == ([], [])
+    assert t3.update(down) == (["container x is exited"], [])
+
+
+class Resp:
+    def __init__(self, data, status=200):
+        self.data, self.status = data, status
+
+    def raise_for_status(self):
+        if self.status >= 400:
+            raise RuntimeError(f"HTTP {self.status}")
+
+    def json(self):
+        return self.data
+
+
+class Session:
+    def __init__(self, fail=(), status=200):
+        self.fail, self.calls, self.status = fail, [], status
+
+    def get(self, url, params=None, timeout=None):
+        self.calls.append((url, params))
+        if any(f in url for f in self.fail):
+            raise ConnectionError("refused")
+        if "containers" in url:
+            return Resp([])
+        return Resp({"error": "x"} if self.status >= 400 else {"status": "green"}, self.status)
+
+
+class Api:
+    def __init__(self, fail=False):
+        self.fail = fail
+
+    def query(self, q):
+        if self.fail:
+            raise RuntimeError("502")
+        return {"data": {"connectors": []}}
+
+
+CFG = {"queue_max": 500, "disk_max": 85}
+
+
+def test_check_filters_on_the_project_and_reports_unreachable_parts():
+    s = Session()
+    assert check(Api(), s, "http://d:2375", "http://es:9200", "hex703", CFG) == ({}, set())
+    project = '{"label": ["com.docker.compose.project=hex703"]}'
+    assert s.calls[0] == ("http://d:2375/containers/json", {"all": 1, "filters": project})
+    problems, unknown = check(Api(fail=True), Session(fail=["d:2375", "es:9200"]),
+                              "http://d:2375", "http://es:9200", "hex703", CFG)  # fmt: skip
+    assert set(problems) == {"docker", "opencti", "elastic"}
+    assert unknown == {"container:", "connector:", "queue:", "elastic:"}
+
+
+def test_check_an_elasticsearch_error_reply_is_not_healthy():
+    problems, _ = check(Api(), Session(status=503), "http://d", "http://es", "hex703", CFG)
+    assert set(problems) == {"elastic"}
+
+
+def test_main_starts_even_when_opencti_is_down(monkeypatch):
+    from service_alerting import health
+
+    made = {}
+
+    class Client:
+        def __init__(self, *a, **kw):
+            made.update(kw)
+
+    class Stop(Exception):
+        pass
+
+    def stop(_):
+        raise Stop
+
+    monkeypatch.setattr(health.pycti, "OpenCTIApiClient", Client)
+    monkeypatch.setattr(health, "check", lambda *a: ({}, set()))
+    monkeypatch.setattr(health.time, "sleep", stop)
+    monkeypatch.setattr(health.settings, "secret", lambda name: "token")
+    for k, v in {"MONITOR_CHANNELS": "owner", "MONITOR_QUEUE_MAX": "1", "OPENCTI_URL": "http://o",
+                 "MONITOR_DISK_MAX_PERCENT": "85", "MONITOR_INTERVAL_SECONDS": "60",
+                 "MONITOR_FAILS_BEFORE_ALERT": "3", "MONITOR_DOCKER_URL": "http://d",
+                 "MONITOR_ES_URL": "http://es", "MONITOR_PROJECT": "hex703"}.items():  # fmt: skip
+        monkeypatch.setenv(k, v)
+    try:
+        health.main()
+    except Stop:
+        pass
+    assert made["perform_health_check"] is False

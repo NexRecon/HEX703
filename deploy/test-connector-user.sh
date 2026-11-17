@@ -26,9 +26,9 @@ case $q in
     mine='[]'; has role && mine=$(jq -nc --argjson c "$(list caps name)" '[{node: {id: "role-1", name: "hex703 connector", capabilities: $c}}]')
     jq -nc --argjson m "$mine" '{data: {roles: {edges: ([{node: {id: "decoy", name: "hex703 connector old", capabilities: []}}] + $m)}}}' ;;
   *roleAdd*) touch "$s/role"; echo '{"data":{"roleAdd":{"id":"role-1"}}}' ;;
-  *"capabilities(first"*) echo '{"data":{"capabilities":{"edges":[{"node":{"id":"c-bypass","name":"BYPASS"}},{"node":{"id":"c-know","name":"KNOWLEDGE"}},{"node":{"id":"c-upd","name":"KNOWLEDGE_KNUPDATE"}},{"node":{"id":"c-del","name":"KNOWLEDGE_KNUPDATE_KNDELETE"}},{"node":{"id":"c-labels","name":"SETTINGS_SETLABELS"}},{"node":{"id":"c-token","name":"APIACCESS_USETOKEN"}},{"node":{"id":"c-taxii","name":"TAXIIAPI"}}]}}}' ;;
+  *"capabilities(first"*) echo '{"data":{"capabilities":{"edges":[{"node":{"id":"c-bypass","name":"BYPASS"}},{"node":{"id":"c-know","name":"KNOWLEDGE"}},{"node":{"id":"c-upd","name":"KNOWLEDGE_KNUPDATE"}},{"node":{"id":"c-del","name":"KNOWLEDGE_KNUPDATE_KNDELETE"}},{"node":{"id":"c-labels","name":"SETTINGS_SETLABELS"}},{"node":{"id":"c-token","name":"APIACCESS_USETOKEN"}},{"node":{"id":"c-taxii","name":"TAXIIAPI"}},{"node":{"id":"c-mod","name":"MODULES"}}]}}}' ;;
   *roleEdit*)
-    declare -A n=([c-taxii]=TAXIIAPI [c-know]=KNOWLEDGE [c-upd]=KNOWLEDGE_KNUPDATE [c-token]=APIACCESS_USETOKEN [c-del]=KNOWLEDGE_KNUPDATE_KNDELETE [c-labels]=SETTINGS_SETLABELS [c-bypass]=BYPASS)
+    declare -A n=([c-mod]=MODULES [c-taxii]=TAXIIAPI [c-know]=KNOWLEDGE [c-upd]=KNOWLEDGE_KNUPDATE [c-token]=APIACCESS_USETOKEN [c-del]=KNOWLEDGE_KNUPDATE_KNDELETE [c-labels]=SETTINGS_SETLABELS [c-bypass]=BYPASS)
     echo "${n[$(jq -r .variables.c <<<"$body")]}" >>"$s/caps"; echo '{"data":{"roleEdit":{"relationAdd":{"id":"x"}}}}' ;;
   *"groups(search"*)
     mine='[]'; has group && mine=$(jq -nc --argjson r "$(list roles id)" --argjson m "$(list marks id)" '[{node: {id: "group-1", name: "hex703 connectors", roles: {edges: ($r | map({node: .}))}, allowed_marking: $m}}]')
@@ -98,4 +98,11 @@ run --confidence 100 nvd-kev >/dev/null
 jq -e 'select(.query | test("userAdd")) | .variables.i | .user_email == "connector-nvd-kev@hex703.local" and .user_confidence_level.max_confidence == 100' "$FAKE_LOG" >/dev/null ||
   fail "new user not created with confidence 100"
 grep -q fieldPatch "$FAKE_LOG" && fail "new user patched although created with the confidence"
+# monitor (#21): its own role and group, connector and queue state only (no knowledge)
+rm -rf "$t/state"/* "$t/secrets/connector_monitor_token"; : >"$FAKE_LOG"
+run monitor >/dev/null
+caps=$(jq -r 'select(.query | test("roleEdit")) | .variables.c' "$FAKE_LOG" | sort | tr '\n' ' ')
+[ "$caps" = "c-mod c-token " ] || fail "monitor role got capabilities '$caps', want MODULES, APIACCESS_USETOKEN"
+jq -e 'select(.query | test("roleAdd")) | .variables.i.name == "hex703 monitor"' "$FAKE_LOG" >/dev/null || fail "monitor role not its own"
+jq -e 'select(.query | test("groupAdd")) | .variables.i.name == "hex703 monitor"' "$FAKE_LOG" >/dev/null || fail "monitor group not its own"
 echo "connector-user.sh: all tests passed"

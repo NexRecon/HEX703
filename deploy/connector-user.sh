@@ -39,6 +39,13 @@ token_file="$deploy/secrets/connector_${name}_token"
 # TAXIIAPI ("Access data sharing"): read the live streams and TAXII collections the user is a
 # named member of (services/alerting reads one, #16); it opens no data KNOWLEDGE does not.
 caps=(KNOWLEDGE KNOWLEDGE_KNUPDATE APIACCESS_USETOKEN TAXIIAPI)
+role_desc="HEX703 connectors (deploy/connector-user.sh): read and create/update knowledge only"
+if [ "$name" = monitor ]; then # the stack monitor (#21) reads connector and queue state only:
+  # MODULES ("Access to connectors") and no knowledge at all, so its own role and group
+  role_name="hex703 monitor" group_name="hex703 monitor"
+  caps=(MODULES APIACCESS_USETOKEN)
+  role_desc="HEX703 stack monitor (deploy/connector-user.sh monitor): connector and queue state only"
+fi
 
 api_init
 v() { jq -n "$@"; } # build a variables object
@@ -47,7 +54,7 @@ v() { jq -n "$@"; } # build a variables object
 role=$(gql 'query($s: String) { roles(search: $s, first: 50) { edges { node { id name capabilities { name } } } } }' "$(v --arg s "$role_name" '{s: $s}')" |
   jq -c --arg n "$role_name" '[.data.roles.edges[].node | select(.name == $n)][0] // empty')
 if [ -z "$role" ]; then
-  id=$(gql 'mutation($i: RoleAddInput!) { roleAdd(input: $i) { id } }' "$(v --arg n "$role_name" '{i: {name: $n, description: "HEX703 connectors (deploy/connector-user.sh): read and create/update knowledge only"}}')" | jq -er .data.roleAdd.id)
+  id=$(gql 'mutation($i: RoleAddInput!) { roleAdd(input: $i) { id } }' "$(v --arg n "$role_name" '{i: {name: $n, description: $d}}' --arg d "$role_desc")" | jq -er .data.roleAdd.id)
   role=$(jq -nc --arg id "$id" '{id: $id, capabilities: []}')
   echo "created role '$role_name'"
 fi
