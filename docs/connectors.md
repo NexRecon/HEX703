@@ -18,11 +18,12 @@ pinned to `OPENCTI_VERSION` (D12). Each is off until its profile is listed in
 ## Our own connectors
 
 Built from this repo (`connectors/<name>/Dockerfile`) by `docker compose up`, also off until
-their profile is listed in `COMPOSE_PROFILES`. They read secrets as files (D11).
+their profile is listed in `COMPOSE_PROFILES`. They read secrets as files (D11) and use their
+own OpenCTI user, never the admin token: `deploy/connector-user.sh` creates it (#85).
 
 | Profile | What it adds | Files and settings |
 |---|---|---|
-| `telegram` | Messages naming a watchlist term in the Telegram chats listed in OpenCTI, text only (`connectors/telegram/README.md`) | `secrets/telegram_api_hash`, `secrets/telegram_session` (login step in the README), `secrets/opencti_token` (`init-secrets.sh`); `TELEGRAM_API_ID`, `TELEGRAM_POLL_SECONDS`, `TELEGRAM_FIRST_RUN_MESSAGES` in `.env` |
+| `telegram` | Messages naming a watchlist term in the Telegram chats listed in OpenCTI, text only (`connectors/telegram/README.md`) | `secrets/telegram_api_hash`, `secrets/telegram_session` (login step in the README), `secrets/connector_telegram_token` (`deploy/connector-user.sh telegram telegram asset-match`); `TELEGRAM_API_ID`, `TELEGRAM_POLL_SECONDS`, `TELEGRAM_FIRST_RUN_MESSAGES` in `.env` |
 
 After pulling a change to our connectors' code: `sudo docker compose -f deploy/docker-compose.yml up -d --build`.
 
