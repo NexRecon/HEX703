@@ -277,6 +277,7 @@ services:
     build:
       context: ..
       dockerfile: connectors/telegram/Dockerfile
+      args: { HEX_UID: "${HEX_UID:?}" } # the deploy user's uid: it reads the 600 secret files (#87)
     image: hex703/connector-telegram:${OPENCTI_VERSION:?} # built here, tagged with the pycti it pins
     profiles: [telegram]
     logging: *logging
@@ -302,6 +303,7 @@ services:
     build:
       context: ..
       dockerfile: connectors/nvd-kev/Dockerfile
+      args: { HEX_UID: "${HEX_UID:?}" } # the deploy user's uid: it reads the 600 secret files (#87)
     image: hex703/connector-nvd-kev:${OPENCTI_VERSION:?} # built here, tagged with the pycti it pins
     profiles: [nvd-kev]
     logging: *logging
@@ -324,6 +326,7 @@ services:
     build:
       context: ..
       dockerfile: connectors/report-links/Dockerfile
+      args: { HEX_UID: "${HEX_UID:?}" } # the deploy user's uid: it reads the 600 secret files (#87)
     image: hex703/connector-report-links:${OPENCTI_VERSION:?} # built here, tagged with the pycti it pins
     profiles: [report-links]
     logging: *logging
@@ -345,6 +348,7 @@ services:
     build:
       context: ..
       dockerfile: services/alerting/Dockerfile
+      args: { HEX_UID: "${HEX_UID:?}" } # the deploy user's uid: it reads the 600 secret files (#87)
     image: hex703/service-alerting:${OPENCTI_VERSION:?} # built here, tagged with the pycti it pins
     profiles: [alerting]
     logging: *logging
@@ -386,6 +390,7 @@ services:
     build:
       context: ..
       dockerfile: services/alerting/Dockerfile
+      args: { HEX_UID: "${HEX_UID:?}" } # the deploy user's uid: it reads the 600 secret files (#87)
     command: ["python", "-m", "service_alerting.health"]
     profiles: [monitor]
     logging: *logging
@@ -420,6 +425,7 @@ services:
     build:
       context: ..
       dockerfile: services/reporting/Dockerfile
+      args: { HEX_UID: "${HEX_UID:?}" } # the deploy user's uid: it reads the 600 secret files (#87)
     image: hex703/service-reporting:${OPENCTI_VERSION:?} # built here, tagged with the pycti it pins
     profiles: [reporting]
     logging: *logging

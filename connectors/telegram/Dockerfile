@@ -9,9 +9,11 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_NO_CACH
 WORKDIR /app
 COPY . .
 RUN uv sync --locked --no-dev --no-editable --package connector-telegram
-# uid 1000 = the deploy user who owns deploy/secrets (files 600), so the mounted secrets are
+# HEX_UID (deploy/.env, `id -u` of the deploy user, #87) = the deploy user who owns deploy/secrets (files 600), so the mounted secrets are
 # readable without widening their mode. /state holds the newest message id per chat.
-RUN useradd --uid 1000 --create-home hex && mkdir /state && chown hex /state
+ARG HEX_UID=1000
+# never root: HEX_UID=0 fails the build
+RUN test "$HEX_UID" -gt 0 && useradd --uid "$HEX_UID" --create-home hex && mkdir /state && chown hex /state
 USER hex
 ENV PATH=/app/.venv/bin:$PATH TELEGRAM_STATE_FILE=/state/telegram-state.json
 CMD ["python", "-m", "connector_telegram"]
