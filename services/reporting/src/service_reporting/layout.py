@@ -5,7 +5,9 @@ module decides what to say. Rules kept from there: a label and its value share o
 heading is never left alone at the foot of a page, long values (hashes, URLs) wrap by
 character instead of being cut. Fonts are Noto (OFL): Noto Sans for Latin, Noto Naskh Arabic
 as the automatic fallback for Arabic, shaped with HarfBuzz, so Arabic text renders joined and
-in order (#19 adds right-to-left pages).
+in order. Arabic reports (#19) are right-to-left pages: text right-aligned, a label right of its
+value, table columns mirrored, and right-to-left as the base direction (Latin runs such as CVE
+ids keep their own order).
 """
 
 import os
@@ -22,11 +24,14 @@ FONTS = {
     "arabic": ("NotoNaskhArabic-Regular.ttf", "NotoNaskhArabic-Bold.ttf"),
 }
 BRAND = (20, 60, 110)  # header rule and headings
+RTL = {"ar"}  # languages laid out right to left
 
 
 class Report:
     def __init__(self, title: str, lang: str = "en", marking: str | None = None):
         self.lang, self.title = lang, title
+        self.rtl = lang in RTL
+        self.align = "R" if self.rtl else "L"
         marking = marking or os.environ.get("REPORT_MARKING", "TLP:AMBER")
         made = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
         footer = t("report.footer", lang, date=made, marking=marking)
@@ -36,10 +41,13 @@ class Report:
             def header(pdf):
                 pdf.set_font("sans", "B", 13)
                 pdf.set_text_color(*BRAND)
-                pdf.cell(30, 8, t("app.name", lang))
+                y = pdf.get_y()  # wordmark at the start of the line, title at its end
+                pdf.cell(0, 8, t("app.name", lang), align=report.align)
                 pdf.set_font("sans", "", 9)
                 pdf.set_text_color(90, 90, 90)
-                pdf.cell(0, 8, report.title, align="R", new_x="LMARGIN", new_y="NEXT")
+                pdf.set_xy(pdf.l_margin, y)
+                pdf.cell(0, 8, report.title, align="L" if report.rtl else "R",
+                         new_x="LMARGIN", new_y="NEXT")  # fmt: skip
                 pdf.set_draw_color(*BRAND)
                 pdf.set_line_width(0.6)
                 pdf.line(pdf.l_margin, pdf.get_y(), pdf.w - pdf.r_margin, pdf.get_y())
@@ -61,7 +69,7 @@ class Report:
             self.pdf.add_font(family, "", font_dir / regular)
             self.pdf.add_font(family, "B", font_dir / bold)
         self.pdf.set_fallback_fonts(["arabic"])
-        self.pdf.set_text_shaping(True)
+        self.pdf.set_text_shaping(True, direction="rtl" if self.rtl else "ltr")
         self.pdf.set_title(title)
         self.pdf.set_author(t("app.name", lang))
         self.pdf.add_page()
@@ -76,33 +84,45 @@ class Report:
         self.pdf.ln(2)
         self.pdf.set_font("sans", "B", size)
         self.pdf.set_text_color(*BRAND)
-        self.pdf.multi_cell(0, 7, text, new_x="LMARGIN", new_y="NEXT")
+        self.pdf.multi_cell(0, 7, text, align=self.align, new_x="LMARGIN", new_y="NEXT")
         self.pdf.set_text_color(0, 0, 0)
         self.pdf.ln(1)
 
     def para(self, text: str, size: float = 10) -> None:
         self.pdf.set_font("sans", "", size)
         wrap = "CHAR" if any(len(w) > 60 for w in text.split()) else "WORD"
-        self.pdf.multi_cell(0, 5.5, text, wrapmode=wrap, new_x="LMARGIN", new_y="NEXT")
+        self.pdf.multi_cell(
+            0, 5.5, text, align=self.align, wrapmode=wrap, new_x="LMARGIN", new_y="NEXT"
+        )
         self.pdf.ln(1)
 
     def row(self, label: str, value, label_w: float = 50) -> None:
         """A label and its value on one line; an empty value shows as a dash, never blank."""
         self.need(7)
-        self.pdf.set_font("sans", "B", 9.5)
-        self.pdf.cell(label_w, 6, label)
-        self.pdf.set_font("sans", "", 9.5)
+        pdf, y = self.pdf, self.pdf.get_y()
+        pdf.set_font("sans", "B", 9.5)
+        if self.rtl:  # label at the right margin, value fills the line to its left
+            pdf.set_xy(pdf.w - pdf.r_margin - label_w, y)
+        pdf.cell(label_w, 6, label, align=self.align)
+        pdf.set_font("sans", "", 9.5)
         text = str(value) if value not in (None, "") else "-"
-        self.pdf.multi_cell(0, 6, text, wrapmode="CHAR", new_x="LMARGIN", new_y="NEXT")
+        if self.rtl:
+            pdf.set_xy(pdf.l_margin, y)
+        pdf.multi_cell(pdf.epw - label_w, 6, text, align=self.align, wrapmode="CHAR",
+                       new_x="LMARGIN", new_y="NEXT")  # fmt: skip
 
     def table(self, headings: list[str], rows: list[list], widths: list[float]) -> None:
         """A simple table; rows repeat no header on later pages (keep tables short)."""
         if not rows:
             self.para(t("report.none", self.lang))
             return
+        if self.rtl:  # first column on the right
+            headings, widths = headings[::-1], widths[::-1]
+            rows = [r[::-1] for r in rows]
         self.need(14)
         self.pdf.set_font("sans", "", 8.5)
-        with self.pdf.table(col_widths=widths, line_height=5, first_row_as_headings=True) as tbl:
+        with self.pdf.table(col_widths=widths, line_height=5, first_row_as_headings=True,
+                            text_align=self.align, align=self.align) as tbl:  # fmt: skip
             tbl.row(headings)
             for r in rows:
                 tbl.row(["-" if v in (None, "") else str(v) for v in r])
