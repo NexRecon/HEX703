@@ -34,6 +34,8 @@ own OpenCTI user, never the admin token: `deploy/connector-user.sh` creates it (
 
 | `alerting` | Our service (`services/alerting`): alerts when a new object names a watchlist term with `alert:<channel>`; channels in `deploy/alert-channels.env` | `secrets/connector_alerting_token` (`deploy/connector-user.sh alerting`), a live stream named `hex703 alerting` (README); `ALERT_WATCHLIST_REFRESH_SECONDS` in `.env` |
 
+| `reporting` | Our service (`services/reporting`): PDF reports (vulnerability priorities, an asset), run on demand with `docker compose run --rm reporting ...` | `secrets/connector_reporting_token` (`deploy/connector-user.sh reporting`); `REPORT_LANG`, `REPORT_TOP`, `REPORT_DAYS`, `REPORT_MARKING` in `.env` |
+
 After pulling a change to our connectors' code: `sudo docker compose -f deploy/docker-compose.yml up -d --build`.
 
 Keys: NVD at nvd.nist.gov/developers/request-an-api-key, OTX in the OTX account settings,

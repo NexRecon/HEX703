@@ -44,6 +44,18 @@
       "variables": { "search": "example.com", "filters": "service_alerting.lookback:_FILTERS", "first": 5 }
     },
     {
+      "name": "vulnerability report tiers",
+      "used_by": "services/reporting/src/service_reporting/reports.py",
+      "python": "service_reporting.reports:_VULNS",
+      "variables": { "filters": "service_reporting.reports:_SAMPLE_TIER", "first": 5 }
+    },
+    {
+      "name": "asset report: reports naming a term",
+      "used_by": "services/reporting/src/service_reporting/reports.py",
+      "python": "service_reporting.reports:_REPORTS",
+      "variables": { "search": "example.com", "filters": "service_reporting.reports:_SAMPLE_SINCE" }
+    },
+    {
       "name": "API answers",
       "used_by": "deploy/lib.sh (api_init)",
       "query": "{ about { version } }"

@@ -83,6 +83,12 @@ def test_manifest_resolves_connector_queries():
 
     (lb,) = [o for o in ops if o["name"] == "stored objects naming a new alert term"]
     assert lb["query"] is lookback._QUERY and lb["variables"]["filters"] is lookback._FILTERS
+    from service_reporting import reports as report_pdfs
+
+    (vr,) = [o for o in ops if o["name"] == "vulnerability report tiers"]
+    assert vr["query"] is report_pdfs._VULNS
+    (ar,) = [o for o in ops if o["name"] == "asset report: reports naming a term"]
+    assert ar["query"] is report_pdfs._REPORTS
     from connector_report_links import reports
 
     (rl,) = [o for o in ops if o["name"] == "reports without links"]

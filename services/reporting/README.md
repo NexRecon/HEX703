@@ -1,0 +1,49 @@
+# service-reporting
+
+PDF reports from OpenCTI data, made on the server (#18), so a big report never runs in a
+browser tab. Run on demand; each run writes one PDF to `reports/` at the repo root (gitignored).
+
+```bash
+sudo docker compose -f deploy/docker-compose.yml run --rm reporting vulnerabilities
+sudo docker compose -f deploy/docker-compose.yml run --rm reporting asset example.com
+```
+
+| Report | What it shows |
+|---|---|
+| `vulnerabilities` | The CVE priority tiers of the CVE view (`docs/runbooks/cve-view.md`): known exploited (CISA KEV), likely exploited (EPSS >= 0.1), critical (CVSS >= 9); the count of each and its newest `REPORT_TOP` CVEs with CVSS, EPSS and date |
+| `asset <term>` | One watchlist term (or any word): whether it is on the watchlist and its alert channels, the reports of the last `REPORT_DAYS` days that name it (confirmed with the same matching as alerts: whole words, Arabic-aware, a domain with its subdomains), and the CVEs (by CVSS, with KEV) and countries those reports link |
+
+Every page carries the HEX703 signature: the wordmark and report title on top, and the
+marking (`REPORT_MARKING`), generation time and "page n of N" at the foot. Fonts are Noto
+(OFL): Noto Sans, with Noto Naskh Arabic for Arabic text, shaped with HarfBuzz, so Arabic
+names render joined and in order. All texts come from `locales/` (`report.*` keys); `--lang ar`
+switches them, and right-to-left pages come with #19. There is no logo file in the repo yet;
+the header uses the HEX703 wordmark.
+
+## Setup
+
+```bash
+deploy/connector-user.sh reporting   # its own OpenCTI user; writes deploy/secrets/connector_reporting_token
+```
+
+Then the `run` commands above (the `reporting` profile does not need to be in
+`COMPOSE_PROFILES`: it only runs when asked).
+
+## Settings (`deploy/.env`)
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `REPORT_LANG` | `en` | report language (`en`, `ar`); `--lang` overrides it per run |
+| `REPORT_TOP` | `25` | CVEs listed per tier in the vulnerability report |
+| `REPORT_DAYS` | `30` | how far back an asset report looks |
+| `REPORT_MARKING` | `TLP:AMBER` | the marking printed in every footer |
+
+By hand, outside Docker: `OPENCTI_TOKEN_FILE=deploy/secrets/connector_reporting_token uv run
+python -m service_reporting vulnerabilities` (writes to `./reports`, or `REPORT_DIR`).
+
+## Checked on dev (2026-11-17)
+
+Both reports rendered from live data, also in the Docker image: the vulnerability report
+(2 pages; tiers 1,781 / 594 / 6,416 like the dashboard) and an asset report for "Siemens"
+(5 pages; 11 reports, their CVEs by CVSS with KEV flags, Germany). An asset report for an
+Arabic term rendered the Arabic joined and in order.
