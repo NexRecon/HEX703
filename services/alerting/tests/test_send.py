@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 
 from service_alerting import __main__ as app
-from service_alerting import send
+from service_alerting import record, send
 from service_alerting.rules import Alert
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -152,24 +152,71 @@ def test_test_command_sends_each_destination_in_both_languages():
     assert send.test(known, {"telegram": Chat(fail=send.SendError("no"))}) == 2
 
 
-def test_watchlist_alert_text_and_digest_line():
+REPORT = "report--5b1c8ab2-0000-4000-8000-000000000001"
+AMBER = "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82"  # TLP:AMBER
+
+
+class OpenCTI:
+    def __init__(self, fail=False):
+        self.bundles, self.fail = [], fail
+        self.stix2 = self
+
+    def import_bundle_from_json(self, bundle, update):
+        if self.fail:
+            raise RuntimeError("OpenCTI down")
+        self.bundles.append(json.loads(bundle))
+
+
+def notes(api):
+    return [o for b in api.bundles for o in b["objects"] if o["type"] == "note"]
+
+
+def test_telegram_gets_only_the_code_while_opencti_gets_the_details(tmp_path):
     b, _ = box(Chat())
-    deliver = app.delivery("https://cti.local", b, "en")
-    alert = Alert(
-        "k", "domain 'example.com'", ("soc",), "Report", "Leak at example.com", "id-1", None
-    )
+    api = OpenCTI()
+    codes = record.Codes(str(tmp_path / "codes.json"))
+    deliver = app.delivery("https://cti.local", b, "en", api, codes)
+    alert = Alert("k", "domain 'example.com'", ("soc",), "Report", "Leak at example.com", "id-1",
+                  None, severity="critical", kind="domain", stix_id=REPORT,
+                  markings=(AMBER,))  # fmt: skip
     deliver(alert, TG)
     deliver(alert, TG, stored=True)
-    (new, line), (stored, _) = b.queue["telegram", "-100"]
-    assert new == ("🔔 HEX703 alert: domain 'example.com'\nReport \"Leak at example.com\" "
-                   "(score -)\nhttps://cti.local/dashboard/id/id-1")  # fmt: skip
-    assert stored.startswith("🔔 HEX703 alert (already stored)")
-    assert line == "• domain 'example.com': Report \"Leak at example.com\""
+    (short, line), (short2, _) = b.queue["telegram", "-100"]
+    assert short == "🔔 HEX703 C-1: critical alert on a domain term. Details in OpenCTI."
+    assert short2.startswith("🔔 HEX703 C-2:") and line == "• C-1: critical, domain term"
+    for text in (short, line):  # nothing about the company leaves through Telegram
+        assert "example.com" not in text and "Leak" not in text and "cti.local" not in text
+    n1, n2 = notes(api)
+    assert n1["abstract"] == "[C-1] domain 'example.com' matched Report \"Leak at example.com\""
+    assert (
+        "https://cti.local/dashboard/id/id-1" in n1["content"] and "already stored" in n2["content"]
+    )
+    assert n1["object_refs"] == [REPORT] and n1["labels"] == ["hex-alert", "sev:critical"]
+    assert n1["object_marking_refs"] == [AMBER]
+    assert n1["created_by_ref"] == record.AUTHOR.id
+
+
+def test_a_note_that_cannot_be_stored_still_sends_the_code(tmp_path, caplog):
+    b, _ = box(Chat())
+    deliver = app.delivery("u", b, "en", OpenCTI(fail=True), record.Codes(str(tmp_path / "c")))
+    deliver(Alert("k", "keyword 'x'", ("soc",), "Report", "R", "id", 5), TG)
+    assert b.queue["telegram", "-100"][0][0].startswith("🔔 HEX703 M-1:")
+    assert "M-1: note not stored" in caplog.text
+
+
+def test_codes_run_on_across_restarts_and_carry_the_severity_letter(tmp_path):
+    path = str(tmp_path / "codes.json")
+    c = record.Codes(path)
+    assert [c.next("critical"), c.next("high"), c.next("medium")] == ["C-1", "H-2", "M-3"]
+    assert record.Codes(path).next("high") == "H-4"
+    assert record.Codes(str(tmp_path / "s.json"), prefix="S").next("critical") == "C-S1"
 
 
 def test_every_alert_string_has_both_texts():
     src = "".join(p.read_text() for p in (ROOT / "services/alerting/src").rglob("*.py"))
     used = set(re.findall(r'"((?:alert|health)\.[a-z_.]+)"', src))
+    used |= {f"alert.sev.{s}" for s in record.LETTERS}  # built from the severity
+    used |= {f"{w}.abstract" for w in ("alert.stack", "alert.stack.ok")}
     en = json.loads((ROOT / "locales/en.json").read_text())
     ar = json.loads((ROOT / "locales/ar.json").read_text(encoding="utf-8"))
     assert used and used <= en.keys() and used <= ar.keys(), sorted(used - en.keys())

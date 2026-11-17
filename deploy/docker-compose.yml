@@ -389,6 +389,8 @@ services:
       - TELEGRAM_BOT_TOKEN_FILE=/run/secrets/telegram_alerting_bot_token
       - ALERT_LANG=${ALERT_LANG:?}
       - ALERT_MAX_PER_MINUTE=${ALERT_MAX_PER_MINUTE:?}
+    volumes:
+      - monitorstate:/state # its alert code numbers (#17), so a restart never reuses one
     networks: [default, dockerapi]
     depends_on: [docker-proxy] # not on opencti: an OpenCTI that is down must be reported
 
@@ -446,6 +448,7 @@ volumes:
   telegramstate:
   reportlinksstate:
   alertingstate:
+  monitorstate:
 
 networks:
   default: {}

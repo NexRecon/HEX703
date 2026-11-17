@@ -903,6 +903,7 @@ dependencies = [
     { name = "hex-common" },
     { name = "pycti" },
     { name = "requests" },
+    { name = "stix2" },
 ]
 
 [package.metadata]
@@ -910,6 +911,7 @@ requires-dist = [
     { name = "hex-common", editable = "libs/hex_common" },
     { name = "pycti", specifier = "==7.261109.0" },
     { name = "requests", specifier = "==2.33.1" },
+    { name = "stix2", specifier = "==3.0.2" },
 ]
 
 [[package]]

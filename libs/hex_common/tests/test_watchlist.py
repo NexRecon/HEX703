@@ -68,6 +68,12 @@ def test_bad_min_score_is_ignored_and_logged(bad, caplog):
     assert bad in caplog.text
 
 
+def test_severity_defaults_to_medium_and_the_highest_wins(caplog):
+    assert watchlist.parse(node("Text", "k")).severity == "medium"
+    t = watchlist.parse(node("Text", "k", "severity:high", "Severity:Critical", "severity:urgent"))
+    assert t.severity == "critical" and "severity:urgent" in caplog.text
+
+
 def test_empty_alert_channel_is_ignored():
     assert watchlist.parse(node("Text", "k", "alert:")).alerts == frozenset()
 

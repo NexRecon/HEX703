@@ -45,11 +45,15 @@ class Term:
     value: str  # domain, address, name or keyword as shown in OpenCTI
     alerts: frozenset[str] = frozenset()  # channels from alert:<channel> labels
     min_score: int | None = None  # from a min-score:<0-100> label
+    severity: str = "medium"  # from a severity:<critical|high|medium> label (#17)
+
+
+SEVERITIES = ("medium", "high", "critical")  # lowest first
 
 
 def parse(node: dict) -> Term:
     """One stixCoreObjects node -> Term. Bad rule labels are logged and ignored."""
-    alerts, scores = set(), []
+    alerts, scores, severities = set(), [], []
     for label in node["objectLabel"]:
         key, _, arg = label["value"].strip().lower().partition(":")
         if key == "alert" and arg:
@@ -59,12 +63,19 @@ def parse(node: dict) -> Term:
                 scores.append(int(arg))
             else:
                 log.warning("ignoring label %r: min-score takes 0-100", label["value"])
-    # Several min-score labels: the lowest wins, so a term never alerts less than asked.
+        elif key == "severity":
+            if arg in SEVERITIES:
+                severities.append(SEVERITIES.index(arg))
+            else:
+                log.warning("ignoring label %r: severity takes %s", label["value"], SEVERITIES)
+    # Several min-score labels: the lowest wins, so a term never alerts less than asked; several
+    # severity labels: the highest wins, for the same reason.
     return Term(
         kind=KINDS[node["entity_type"]],
         value=node["representative"]["main"],
         alerts=frozenset(alerts),
         min_score=min(scores, default=None),
+        severity=SEVERITIES[max(severities, default=0)],
     )
 
 

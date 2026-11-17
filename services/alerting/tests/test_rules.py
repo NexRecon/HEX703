@@ -74,3 +74,20 @@ def test_watchlist_observable_with_labels_in_its_second_extension_raises_nothing
     term_obj["extensions"]["extension-definition--sco"]["labels"] = []
     (a,) = rules.alerts(term_obj, [DOMAIN])  # same observable, not on the watchlist
     assert a.object_id == "internal-9" and a.score == 50
+
+
+def test_the_alert_notes_this_service_writes_raise_nothing():
+    """No loop: an alert note names the term, but must never raise the next alert."""
+    import json
+
+    from service_alerting import lookback, record
+
+    n = record.note("C-1", "critical", "domain 'example.com' matched Report X",
+                    "Watchlist term domain 'example.com' matched ...", [])  # fmt: skip
+    assert rules.alerts(json.loads(n.serialize()), [DOMAIN]) == []  # as a stream event
+    hit = {"id": "x", "standard_id": n.id, "entity_type": "Note",
+           "representative": {"main": n.abstract, "secondary": n.content},
+           "objectLabel": [{"value": "hex-alert"}, {"value": "sev:critical"}]}  # fmt: skip
+    assert rules.alerts(lookback.as_object(hit), [DOMAIN]) == []  # as a look-back search hit
+    hit["objectLabel"] = []
+    assert rules.alerts(lookback.as_object(hit), [DOMAIN])  # the same text without it: a match

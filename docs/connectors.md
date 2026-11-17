@@ -32,8 +32,8 @@ own OpenCTI user, never the admin token: `deploy/connector-user.sh` creates it (
 
 | `report-links` | Links the CVEs, countries and marked indicators named in reports that have no links (e.g. RSS items), every 15 minutes (`connectors/report-links/README.md`) | `secrets/connector_report-links_token` (`deploy/connector-user.sh --confidence 100 report-links`); `REPORT_LINKS_INTERVAL_MINUTES`, `REPORT_LINKS_FIRST_RUN_DAYS` in `.env` |
 
-| `alerting` | Our service (`services/alerting`): alerts when a new object names a watchlist term with `alert:<channel>`; channels in `deploy/alert-channels.env` | `secrets/connector_alerting_token` (`deploy/connector-user.sh alerting`), a live stream named `hex703 alerting` (README); `ALERT_WATCHLIST_REFRESH_SECONDS` in `.env` |
-| `monitor` | Our stack monitor (`services/alerting`, `health.py`): alerts when a container stops or turns unhealthy, a connector goes inactive, a queue backs up or the disk fills (#21); runs with `docker-proxy`, a read-only Docker API | `secrets/connector_monitor_token` (`deploy/connector-user.sh monitor`); `MONITOR_*` in `.env` |
+| `alerting` | Our service (`services/alerting`): alerts when a new object names a watchlist term with `alert:<channel>`; channels in `deploy/alert-channels.env` | `secrets/connector_alerting_token` (`deploy/connector-user.sh alerting hex-alert sev:critical sev:high sev:medium`), a live stream named `hex703 alerting` (README); `ALERT_WATCHLIST_REFRESH_SECONDS` in `.env` |
+| `monitor` | Our stack monitor (`services/alerting`, `health.py`): alerts when a container stops or turns unhealthy, a connector goes inactive, a queue backs up or the disk fills (#21); runs with `docker-proxy`, a read-only Docker API | `secrets/connector_monitor_token` (`deploy/connector-user.sh monitor hex-alert sev:critical sev:high`); `MONITOR_*` in `.env` |
 
 | `reporting` | Our service (`services/reporting`): PDF reports (vulnerability priorities, an asset), run on demand with `docker compose run --rm reporting ...` | `secrets/connector_reporting_token` (`deploy/connector-user.sh reporting`); `REPORT_LANG`, `REPORT_TOP`, `REPORT_DAYS`, `REPORT_MARKING` in `.env` |
 

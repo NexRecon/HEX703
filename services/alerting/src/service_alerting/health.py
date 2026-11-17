@@ -25,7 +25,7 @@ import requests
 
 from hex_common import settings
 from hex_common.i18n import t
-from service_alerting import channels, send
+from service_alerting import channels, record, send
 
 log = logging.getLogger("service_alerting.health")
 
@@ -153,23 +153,47 @@ def main() -> None:
     )  # fmt: skip
     docker_url, es_url = settings.get("MONITOR_DOCKER_URL"), settings.get("MONITOR_ES_URL")
     project, session = settings.get("MONITOR_PROJECT"), requests.Session()
-    box, told = send.outbox(known), {}  # told: key -> the problem alerted, for its recovery
+    box = send.outbox(known)
+    box_lang = box.lang
+    codes = record.Codes(settings.get("ALERT_CODES_FILE", "monitor-codes.json"), prefix="S")
+    told = {}  # key -> (problem, code) of what was alerted, for its recovery
     log.info("watching project %s every %d s -> %s", project, interval, dests or "no destination")
     while True:
-        alerts, recovered = tracker.update(*check(api, session, docker_url, es_url, project, cfg))
-        told |= {k: v for k, v in tracker.last.items() if v in alerts}
-        for problem in alerts:
-            log.warning("HEALTH ALERT %s -> %s", say(problem), dests or "no destination")
-            text = t("alert.health", box.lang, problem=say(problem, box.lang))
-            box.put(dests, text, text)
-        for key in recovered:
-            log.info("HEALTH OK %s recovered", key)
-            problem = told.pop(key, None)
-            text = t(
-                "alert.health.ok", box.lang, problem=say(problem, box.lang) if problem else key
-            )
-            box.put(dests, text, text)
+        tracker.update(*check(api, session, docker_url, es_url, project, cfg))
+        for key in sorted(k for k in tracker.alerted if k not in told):
+            problem, sev = tracker.last[key], severity(key)
+            told[key] = problem, codes.next(sev)
+            tell(api, box, dests, key, problem, sev, told[key][1], box_lang, "alert.stack")
+        for key in sorted(k for k in told if k not in tracker.alerted):
+            problem, code = told.pop(key)
+            tell(api, box, dests, key, problem, severity(key), code, box_lang, "alert.stack.ok")
         time.sleep(interval)
+
+
+def severity(key: str) -> str:
+    """OpenCTI or its database down, or the disk full: critical. The rest: high."""
+    if key in ("opencti", "elastic", "elastic:status", "elastic:disk"):
+        return "critical"
+    core = ("opencti", "worker", "elasticsearch", "rabbitmq", "redis", "minio")
+    if key.startswith("container:") and any(f"-{c}-" in key for c in core):
+        return "critical"
+    return "high"
+
+
+def tell(api, box, dests, key, problem, sev, code, lang, which) -> None:
+    """One stack alert or recovery: logged, in full as an OpenCTI note, the code to Telegram."""
+    detail = say(problem, lang)
+    log.warning("HEALTH %s %s %s -> %s", "OK" if which.endswith("ok") else "ALERT", code,
+                say(problem), dests or "no destination")  # fmt: skip
+    values = {"code": code, "severity": t(f"alert.sev.{sev}", lang), "problem": detail}
+    try:
+        record.post(api, record.note(code, sev, t(f"{which}.abstract", lang, **values),
+                                     f"{detail}\n\n({key})", []))  # fmt: skip
+    except Exception as e:  # the code still goes out; the details are in this log
+        log.error("stack alert %s: note not stored in OpenCTI: %s: %s", code,
+                  type(e).__name__, e)  # fmt: skip
+    text = t(which, lang, **values)
+    box.put(dests, text, text)
 
 
 if __name__ == "__main__":

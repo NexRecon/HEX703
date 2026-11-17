@@ -40,11 +40,12 @@ token_file="$deploy/secrets/connector_${name}_token"
 # named member of (services/alerting reads one, #16); it opens no data KNOWLEDGE does not.
 caps=(KNOWLEDGE KNOWLEDGE_KNUPDATE APIACCESS_USETOKEN TAXIIAPI)
 role_desc="HEX703 connectors (deploy/connector-user.sh): read and create/update knowledge only"
-if [ "$name" = monitor ]; then # the stack monitor (#21) reads connector and queue state only:
-  # MODULES ("Access to connectors") and no knowledge at all, so its own role and group
+if [ "$name" = monitor ]; then # the stack monitor (#21) reads connector and queue state:
+  # MODULES ("Access to connectors"), and writes its alert notes (#17): KNOWLEDGE(_KNUPDATE).
+  # No delete, merge or admin, and no live streams; its own role and group.
   role_name="hex703 monitor" group_name="hex703 monitor"
-  caps=(MODULES APIACCESS_USETOKEN)
-  role_desc="HEX703 stack monitor (deploy/connector-user.sh monitor): connector and queue state only"
+  caps=(MODULES APIACCESS_USETOKEN KNOWLEDGE KNOWLEDGE_KNUPDATE)
+  role_desc="HEX703 stack monitor (deploy/connector-user.sh monitor): connector and queue state, its alert notes"
 fi
 
 api_init

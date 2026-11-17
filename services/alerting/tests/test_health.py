@@ -65,6 +65,14 @@ def test_tracker_alerts_after_n_checks_once_and_reports_recovery():
     assert t2.update({}) == ([], [])  # cleared before alerting: nothing to recover
 
 
+def test_stack_severity():
+    from service_alerting.health import severity
+
+    assert severity("opencti") == severity("elastic:disk") == "critical"
+    assert severity("container:hex703-elasticsearch-1") == "critical"
+    assert severity("container:hex703-connector-epss-1") == severity("queue:CVE") == "high"
+
+
 def test_tracker_keeps_what_could_not_be_checked():
     t = Tracker(2)
     down = {"container:x": "container x is exited"}
@@ -135,7 +143,8 @@ def test_check_an_elasticsearch_error_reply_is_not_healthy():
     assert set(problems) == {"elastic"}
 
 
-def test_main_starts_even_when_opencti_is_down(monkeypatch):
+def test_main_starts_even_when_opencti_is_down(monkeypatch, tmp_path):
+    monkeypatch.setenv("ALERT_CODES_FILE", str(tmp_path / "codes.json"))
     from service_alerting import health
 
     made = {}
