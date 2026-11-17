@@ -94,6 +94,12 @@ rm "$lost/volumes" # the same, made before backups listed their volumes
 if "$here/restore.sh" "$lost" --yes >/dev/null 2>&1; then fail "restore accepted an old backup missing data.tgz"; fi
 [ "$("${c[@]}" exec -T app cat /data/marker)" = keep-me ] || fail "refused restore changed the data"
 
+# a damaged (empty) volumes list is refused, not read as "every volume is newer"
+dmg="$t/damaged"; mkdir "$dmg"; cp -r "$b/secrets" "$b/env" "$dmg/"; : >"$dmg/volumes"
+docker run --rm -v "$b:/src:ro" -v "$dmg:/dst" busybox:1.37.0 sh -c 'cp /src/data.tgz /dst/ && chmod 644 /dst/data.tgz'
+if "$here/restore.sh" "$dmg" --yes >/dev/null 2>&1; then fail "restore accepted an empty volumes list"; fi
+[ "$("${c[@]}" exec -T app cat /data/marker)" = keep-me ] || fail "refused restore changed the data"
+
 # a volume added to the stack after the backup is emptied by restore, not refused
 sed -i 's|volumes: \["data:/data"\]|volumes: ["data:/data", "telegramstate:/later"]|; s|^  data:$|  data:\n  telegramstate:|' "$d/docker-compose.yml"
 "${c[@]}" up -d >/dev/null

@@ -35,7 +35,12 @@ for v in "${listed[@]}"; do
     { echo "$v.tgz in $src is unreadable or truncated; nothing was changed" >&2; exit 1; }
 done
 added=()
-for v in "${volumes[@]}"; do [[ " ${listed[*]} " == *" $v "* ]] || added+=("$v"); done
+for v in "${volumes[@]}"; do
+  [[ " ${listed[*]} " == *" $v "* ]] && continue
+  # A truly newer volume has no archive; one with an archive means the list itself is damaged.
+  [ ! -e "$src/$v.tgz" ] || { echo "$src/volumes does not list $v but $v.tgz is there: the list is damaged; nothing was changed" >&2; exit 1; }
+  added+=("$v")
+done
 for v in "${added[@]}"; do echo "note: $v is newer than this backup; it will be emptied" >&2; done
 
 # The data is encrypted with the backup's APP__ENCRYPTION_KEY: its secrets must be the ones in use.
