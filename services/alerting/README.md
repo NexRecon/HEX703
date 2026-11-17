@@ -25,9 +25,28 @@ covers the alerting terms that already exist. A term whose search fails is logge
 watchlist read; it never holds up live alerts. Stored objects are searched by name and
 description, not aliases.
 
-Delivery to Telegram, Slack and email is #17. Until then each alert is written to the service
-log with the term, the object, its score, a link to it in OpenCTI and the channel's
-destinations: `sudo docker compose -f deploy/docker-compose.yml logs alerting`.
+**Delivery (#17).** Every alert is written to the service log, and sent to its channel's
+destinations: `telegram:<chat id>` through the HEX703 alert bot, `log:` to the log only. Slack
+and email destinations are accepted and logged until #106 sends them. Messages come from
+`locales/` in `ALERT_LANG` (`en` or `ar`), with the term, the object, its score and a link to it
+in OpenCTI. At most `ALERT_MAX_PER_MINUTE` messages go to one chat in any minute; when more are
+waiting (a bulk import matching a common term), they go out as **one digest** listing the first
+15 and counting the rest. A send that fails stays queued and is retried (after Telegram's
+`retry_after`). The stack monitor below sends through the same bot and limits.
+
+### Telegram: the alert bot
+
+1. In Telegram, @BotFather > `/newbot`; copy the token it gives into the secret file, by hand
+   (it never goes in chat, issues or git):
+   `nano deploy/secrets/telegram_alerting_bot_token` (the file exists, mode 600; create it with
+   `install -m 600 /dev/null deploy/secrets/telegram_alerting_bot_token` on a new machine).
+2. Add the bot to the group (or open a private chat with it) and send it any message; then
+   read the chat id (a group id starts with `-`):
+   `printf 'url = "https://api.telegram.org/bot%s/getUpdates"\n' "$(cat deploy/secrets/telegram_alerting_bot_token)" | curl -sK - | jq '.result[].message.chat | {id, title}'`
+3. In `deploy/alert-channels.env`: `ALERT_CHANNEL_OWNER=telegram:<chat id>` (several
+   destinations comma-separated), then restart: `sudo docker compose -f deploy/docker-compose.yml up -d alerting monitor`.
+4. Test every configured destination, once in English and once in Arabic:
+   `sudo docker compose -f deploy/docker-compose.yml run --rm alerting python -m service_alerting.send --test`
 
 ## Stack monitor (#21)
 
@@ -45,8 +64,9 @@ it alerts when the stack itself breaks, so a stopped service is noticed within m
 
 A problem alerts after `MONITOR_FAILS_BEFORE_ALERT` checks in a row (a restart or a short
 blip is not an alert), once; when it clears, `HEALTH OK ... recovered` is logged. Alerts go to
-the channels named in `MONITOR_CHANNELS` (from `deploy/alert-channels.env`), logged until #17
-sends them: `sudo docker compose -f deploy/docker-compose.yml logs monitor | grep HEALTH`.
+the channels named in `MONITOR_CHANNELS` (from `deploy/alert-channels.env`), sent like the
+watchlist alerts (Delivery above), recoveries too, and logged:
+`sudo docker compose -f deploy/docker-compose.yml logs monitor | grep HEALTH`.
 Problems are kept in memory, so a restart of the monitor alerts again on what is still broken.
 While Docker, OpenCTI or Elasticsearch cannot be reached, that is the alert, and what was
 already wrong inside it is not reported as recovered. The monitor starts even when OpenCTI is
@@ -104,6 +124,9 @@ resumes from the last event it handled, kept with the alerts already sent in its
 | `ALERT_BACKFILL_DAYS` | `30` | how far back a newly added term looks (`deploy/.env`) |
 | `ALERT_BACKFILL_MAX` | `20` | most alerts sent for one newly added term (`deploy/.env`) |
 | `ALERT_OPENCTI_BASE_URL` | `OPENCTI_URL` | the UI address used in alert links (compose sets `OPENCTI_BASE_URL`) |
+| `ALERT_LANG` | `en` | language of alert messages, `en` or `ar` (`deploy/.env`) |
+| `ALERT_MAX_PER_MINUTE` | `20` | messages per chat a minute; more at once go as one digest |
+| `TELEGRAM_BOT_TOKEN_FILE` | — | the alert bot's token (read only if a `telegram:` destination is set) |
 | `MONITOR_CHANNELS` | `owner` | channels that get stack health alerts (`deploy/.env`) |
 | `MONITOR_INTERVAL_SECONDS` | `60` | seconds between health checks |
 | `MONITOR_FAILS_BEFORE_ALERT` | `3` | failed checks in a row before an alert |

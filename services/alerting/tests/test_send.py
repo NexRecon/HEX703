@@ -1,0 +1,175 @@
+import json
+import re
+from pathlib import Path
+
+from service_alerting import __main__ as app
+from service_alerting import send
+from service_alerting.rules import Alert
+
+ROOT = Path(__file__).resolve().parents[3]
+TG = {"soc": [("telegram", "-100")]}
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+class Chat:
+    def __init__(self, fail=None):
+        self.got, self.fail = [], fail
+
+    def __call__(self, chat, text):
+        if self.fail:
+            raise self.fail
+        self.got.append((chat, text))
+
+
+def box(chat, per_minute=3):
+    clock = Clock()
+    return send.Outbox({"telegram": chat}, per_minute, "en", clock=clock), clock
+
+
+def test_alerts_within_the_rate_go_out_one_by_one():
+    chat = Chat()
+    b, _ = box(chat)
+    b.put(TG, "alert 1", "line 1")
+    b.put(TG, "alert 2", "line 2")
+    b.flush()
+    assert chat.got == [("-100", "alert 1"), ("-100", "alert 2")]
+    b.flush()
+    assert len(chat.got) == 2  # sent once
+
+
+def test_a_burst_becomes_one_digest_and_the_minute_is_respected():
+    chat = Chat()
+    b, clock = box(chat, per_minute=3)
+    for i in range(20):
+        b.put(TG, f"alert {i}", f"line {i}")
+    b.flush()
+    assert len(chat.got) == 1
+    digest = chat.got[0][1]
+    assert digest.startswith("🔔 HEX703: 20 alerts at once")
+    assert "line 0" in digest and "line 14" in digest and "line 15" not in digest
+    assert "…and 5 more" in digest
+    for i in range(3):
+        b.put(TG, f"next {i}", f"n{i}")
+    b.flush()  # 2 slots left this minute, 3 waiting: a digest of 3
+    assert len(chat.got) == 2 and chat.got[1][1].startswith("🔔 HEX703: 3 alerts at once")
+    b.put(TG, "third", "t")
+    b.flush()  # the minute's last slot
+    b.put(TG, "later", "l")
+    b.flush()
+    assert len(chat.got) == 3  # this minute is full
+    clock.now += 60
+    b.flush()
+    assert chat.got[-1] == ("-100", "later")
+
+
+def test_a_failed_send_stays_queued_and_waits_for_retry_after():
+    chat = Chat(fail=send.SendError("Telegram refused: Too Many Requests", retry_after=40))
+    b, clock = box(chat)
+    b.put(TG, "alert 1", "line 1")
+    b.flush()
+    chat.fail = None
+    clock.now += 35
+    b.flush()
+    assert chat.got == []  # still holding (retry_after 40)
+    clock.now += 10
+    b.flush()
+    assert chat.got == [("-100", "alert 1")]
+
+
+def test_a_failure_midway_keeps_only_the_unsent():
+    sent = []
+
+    def flaky(chat, text):
+        if text == "alert 2":
+            raise send.SendError("down")
+        sent.append(text)
+
+    b, clock = box(flaky)
+    b.put(TG, "alert 1", "l1")
+    b.put(TG, "alert 2", "l2")
+    b.flush()
+    assert sent == ["alert 1"] and b.queue["telegram", "-100"] == [("alert 2", "l2")]
+
+
+def test_log_and_not_yet_supported_kinds_are_not_queued(caplog):
+    caplog.set_level("INFO")
+    b, _ = box(Chat())
+    b.put({"a": [("log", "owner")], "b": [("slack", "soc")]}, "text", "line")
+    assert not any(b.queue.values())
+    assert "log:owner" in caplog.text and "#106" in caplog.text
+
+
+class Resp:
+    def __init__(self, data):
+        self.data = data
+
+    def json(self):
+        return self.data
+
+
+class Session:
+    def __init__(self, answer=None, error=None):
+        self.answer, self.error, self.posts = answer, error, []
+
+    def post(self, url, json, timeout):
+        self.posts.append((url, json))
+        if self.error:
+            raise self.error
+        return Resp(self.answer)
+
+
+def test_telegram_sends_and_never_leaks_the_token_in_errors():
+    ok = Session({"ok": True})
+    send.telegram("123:SECRET", ok)("-100", "x" * 5000)
+    url, body = ok.posts[0]
+    assert url == "https://api.telegram.org/bot123:SECRET/sendMessage"
+    assert body["chat_id"] == "-100" and len(body["text"]) == send.LIMIT
+    err = ConnectionError("HTTPSConnectionPool url: /bot123:SECRET/sendMessage")
+    for s in (Session(error=err), Session({"ok": False, "description": "Too Many Requests",
+                                           "parameters": {"retry_after": 7}})):  # fmt: skip
+        try:
+            send.telegram("123:SECRET", s)("-100", "hi")
+        except send.SendError as e:
+            assert "SECRET" not in str(e)
+            last = e
+    assert last.retry_after == 7
+
+
+def test_test_command_sends_each_destination_in_both_languages():
+    chat = Chat()
+    known = {"owner": [("log", "me"), ("telegram", "-100")], "soc": [("email", "x@y")]}
+    assert send.test(known, {"telegram": chat}) == 0
+    texts = [text for _, text in chat.got]
+    assert texts[0].startswith("✅ HEX703 test alert")
+    assert "\u062a\u062c\u0631\u064a\u0628\u064a" in texts[1]  # the Arabic text
+    assert send.test(known, {"telegram": Chat(fail=send.SendError("no"))}) == 2
+
+
+def test_watchlist_alert_text_and_digest_line():
+    b, _ = box(Chat())
+    deliver = app.delivery("https://cti.local", b, "en")
+    alert = Alert(
+        "k", "domain 'example.com'", ("soc",), "Report", "Leak at example.com", "id-1", None
+    )
+    deliver(alert, TG)
+    deliver(alert, TG, stored=True)
+    (new, line), (stored, _) = b.queue["telegram", "-100"]
+    assert new == ("🔔 HEX703 alert: domain 'example.com'\nReport \"Leak at example.com\" "
+                   "(score -)\nhttps://cti.local/dashboard/id/id-1")  # fmt: skip
+    assert stored.startswith("🔔 HEX703 alert (already stored)")
+    assert line == "• domain 'example.com': Report \"Leak at example.com\""
+
+
+def test_every_alert_string_has_both_texts():
+    src = "".join(p.read_text() for p in (ROOT / "services/alerting/src").rglob("*.py"))
+    used = set(re.findall(r'"((?:alert|health)\.[a-z_.]+)"', src))
+    en = json.loads((ROOT / "locales/en.json").read_text())
+    ar = json.loads((ROOT / "locales/ar.json").read_text(encoding="utf-8"))
+    assert used and used <= en.keys() and used <= ar.keys(), sorted(used - en.keys())

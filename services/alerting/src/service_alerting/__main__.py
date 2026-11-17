@@ -13,7 +13,8 @@ import pycti
 import requests
 
 from hex_common import settings, watchlist
-from service_alerting import channels, lookback, rules, stream
+from hex_common.i18n import t as text_for
+from service_alerting import channels, lookback, rules, send, stream
 
 log = logging.getLogger("service_alerting")
 
@@ -89,14 +90,20 @@ def look_back(client, terms, known: dict, state: State, deliver, days: int, cap:
     return sent
 
 
-def log_delivery(base_url: str):
+def delivery(base_url: str, box, lang: str):
+    """deliver(alert, destinations, stored): logs it and queues it for its channels (#17)."""
+
     def deliver(alert: rules.Alert, destinations: dict, stored: bool = False) -> None:
+        link = f"{base_url}/dashboard/id/{alert.object_id}"
         log.info(
-            "ALERT%s %s matched %s %r (score %s) %s/dashboard/id/%s -> %s",
+            "ALERT%s %s matched %s %r (score %s) %s -> %s",
             " [stored data]" if stored else "", alert.term, alert.object_type,
-            alert.object_name, alert.score, base_url, alert.object_id,
-            destinations or "no destination",
+            alert.object_name, alert.score, link, destinations or "no destination",
         )  # fmt: skip
+        values = {"term": alert.term, "type": alert.object_type, "name": alert.object_name,
+                  "score": "-" if alert.score is None else alert.score, "link": link}  # fmt: skip
+        text = text_for("alert.stored" if stored else "alert.new", lang, **values)
+        box.put(destinations, text, text_for("alert.line", lang, **values))
 
     return deliver
 
@@ -112,7 +119,8 @@ def main() -> None:
     log.info("channels: %s", ", ".join(sorted(known)) or "none configured")
     state = State(Path(settings.get("ALERT_STATE_FILE", "alerting-state.json")))
     refresh = settings.get_int("ALERT_WATCHLIST_REFRESH_SECONDS", 60)
-    deliver = log_delivery(settings.get("ALERT_OPENCTI_BASE_URL", url))
+    box = send.outbox(known)
+    deliver = delivery(settings.get("ALERT_OPENCTI_BASE_URL", url), box, box.lang)
     days = settings.get_int("ALERT_BACKFILL_DAYS", 30)
     cap = settings.get_int("ALERT_BACKFILL_MAX", 20)
 

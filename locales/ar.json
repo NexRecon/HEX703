@@ -33,5 +33,22 @@
   "report.kind.organization": "منظمة",
   "report.kind.tool": "أداة",
   "report.kind.product": "منتج",
-  "report.kind.keyword": "كلمة مفتاحية"
+  "report.kind.keyword": "كلمة مفتاحية",
+  "alert.new": "🔔 تنبيه HEX703: {term}\n{type} \"{name}\" (الدرجة {score})\n{link}",
+  "alert.stored": "🔔 تنبيه HEX703 (بيانات مخزنة سابقاً): {term}\n{type} \"{name}\" (الدرجة {score})\n{link}",
+  "alert.line": "• {term}: {type} \"{name}\"",
+  "alert.digest": "🔔 HEX703: {n} تنبيهات دفعة واحدة (حد الإرسال)، مجمّعة:",
+  "alert.digest.more": "…و{n} أخرى؛ راجع OpenCTI أو سجل خدمة التنبيهات.",
+  "alert.health": "⚠️ منصة HEX703: {problem}",
+  "alert.health.ok": "✅ منصة HEX703 عادت للعمل: {problem}",
+  "alert.test": "✅ تنبيه تجريبي من HEX703: هذه المحادثة تستقبل تنبيهات القناة \"{channel}\".",
+  "health.container.state": "الحاوية {name} في حالة {state} ({status})",
+  "health.container.unhealthy": "الحاوية {name} غير سليمة",
+  "health.connector.inactive": "الموصل {name} غير نشط",
+  "health.queue": "طابور {name} فيه {n} رسالة",
+  "health.elastic.red": "حالة مجموعة Elasticsearch حمراء",
+  "health.elastic.disk": "قرص بيانات Elasticsearch ممتلئ بنسبة {used}%",
+  "health.docker.down": "تعذر سرد الحاويات: {error}",
+  "health.opencti.down": "واجهة OpenCTI لا تستجيب: {error}",
+  "health.elastic.down": "Elasticsearch لا يستجيب: {error}"
 }

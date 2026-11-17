@@ -5,6 +5,7 @@
 !libs/hex_common
 !connectors
 !services
+!locales
 **/tests
 **/__pycache__
 **/.venv

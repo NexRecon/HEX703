@@ -33,5 +33,22 @@
   "report.kind.organization": "organization",
   "report.kind.tool": "tool",
   "report.kind.product": "product",
-  "report.kind.keyword": "keyword"
+  "report.kind.keyword": "keyword",
+  "alert.new": "🔔 HEX703 alert: {term}\n{type} \"{name}\" (score {score})\n{link}",
+  "alert.stored": "🔔 HEX703 alert (already stored): {term}\n{type} \"{name}\" (score {score})\n{link}",
+  "alert.line": "• {term}: {type} \"{name}\"",
+  "alert.digest": "🔔 HEX703: {n} alerts at once (rate limit), together:",
+  "alert.digest.more": "…and {n} more; see OpenCTI or the alerting log.",
+  "alert.health": "⚠️ HEX703 stack: {problem}",
+  "alert.health.ok": "✅ HEX703 stack recovered: {problem}",
+  "alert.test": "✅ HEX703 test alert: this chat receives alerts for channel \"{channel}\".",
+  "health.container.state": "container {name} is {state} ({status})",
+  "health.container.unhealthy": "container {name} is unhealthy",
+  "health.connector.inactive": "connector {name} is not active",
+  "health.queue": "queue of {name} holds {n} messages",
+  "health.elastic.red": "Elasticsearch cluster status is red",
+  "health.elastic.disk": "Elasticsearch data disk is {used}% full",
+  "health.docker.down": "cannot list containers: {error}",
+  "health.opencti.down": "OpenCTI API not answering: {error}",
+  "health.elastic.down": "Elasticsearch not answering: {error}"
 }

@@ -11,7 +11,7 @@ A problem is alerted once it has been seen MONITOR_FAILS_BEFORE_ALERT checks in 
 restart is not an alert), and once only; when it clears, that is logged too. While a part
 (Docker, OpenCTI, Elasticsearch) cannot be reached, that is the problem, and what was wrong
 inside it is kept, not reported as recovered. Alerts go to the channels named in
-MONITOR_CHANNELS (deploy/alert-channels.env), logged until #17 sends them.
+MONITOR_CHANNELS (deploy/alert-channels.env), through send.Outbox (#17), and logged.
 
 OPENCTI_TOKEN_FILE=... uv run python -m service_alerting.health
 """
@@ -24,16 +24,24 @@ import pycti
 import requests
 
 from hex_common import settings
-from service_alerting import channels
+from hex_common.i18n import t
+from service_alerting import channels, send
 
 log = logging.getLogger("service_alerting.health")
+
+
+def say(problem: tuple, lang: str = "en") -> str:
+    """A problem is (locale key, values), so the log is English and alerts use ALERT_LANG."""
+    key, values = problem
+    return t(key, lang, **values)
+
 
 _CONNECTORS = """query Monitor {
   connectors { name active built_in connector_queue_details { messages_number } }
 }"""
 
 
-def containers(listing: list[dict]) -> dict[str, str]:
+def containers(listing: list[dict]) -> dict[str, tuple]:
     """Docker's container list -> problems."""
     problems = {}
     for c in listing:
@@ -45,33 +53,35 @@ def containers(listing: list[dict]) -> dict[str, str]:
             continue  # `compose run` jobs (reports) and one-shot checks end by design
         name = c["Names"][0].lstrip("/")
         if c["State"] != "running":
-            problems[f"container:{name}"] = f"container {name} is {c['State']} ({c['Status']})"
+            problems[f"container:{name}"] = ("health.container.state",
+                                             {"name": name, "state": c["State"],
+                                              "status": c["Status"]})  # fmt: skip
         elif "(unhealthy)" in c["Status"]:
-            problems[f"container:{name}"] = f"container {name} is unhealthy"
+            problems[f"container:{name}"] = ("health.container.unhealthy", {"name": name})
     return problems
 
 
-def connectors(nodes: list[dict], queue_max: int) -> dict[str, str]:
+def connectors(nodes: list[dict], queue_max: int) -> dict[str, tuple]:
     problems = {}
     for n in nodes:
         name = n["name"]
         if not n["built_in"] and not n["active"]:  # built-ins (feeds, tasks) have no heartbeat
-            problems[f"connector:{name}"] = f"connector {name} is not active"
+            problems[f"connector:{name}"] = ("health.connector.inactive", {"name": name})
         queued = (n.get("connector_queue_details") or {}).get("messages_number") or 0
         if queued > queue_max:
-            problems[f"queue:{name}"] = f"queue of {name} holds {queued} messages"
+            problems[f"queue:{name}"] = ("health.queue", {"name": name, "n": queued})
     return problems
 
 
-def elastic(health: dict, fs: dict, disk_max: int) -> dict[str, str]:
+def elastic(health: dict, fs: dict, disk_max: int) -> dict[str, tuple]:
     problems = {}
     if health.get("status") == "red":
-        problems["elastic:status"] = "Elasticsearch cluster status is red"
+        problems["elastic:status"] = ("health.elastic.red", {})
     for node in fs.get("nodes", {}).values():
         total = node["fs"]["total"]
         used = 100 * (1 - total["available_in_bytes"] / total["total_in_bytes"])
         if used > disk_max:
-            problems["elastic:disk"] = f"Elasticsearch data disk is {used:.0f}% full"
+            problems["elastic:disk"] = ("health.elastic.disk", {"used": f"{used:.0f}"})
     return problems
 
 
@@ -81,7 +91,7 @@ class Tracker:
     def __init__(self, fails: int):
         self.fails, self.count, self.alerted, self.last = fails, {}, set(), {}
 
-    def update(self, problems: dict[str, str], unknown=()) -> tuple[list[str], list[str]]:
+    def update(self, problems: dict[str, tuple], unknown=()) -> tuple[list[tuple], list[str]]:
         """-> (messages to alert now, keys that recovered). Keys starting with a prefix in
         `unknown` could not be checked this round: they stay as they were."""
         held = {k: v for k, v in self.last.items() if unknown and k.startswith(tuple(unknown))}
@@ -107,18 +117,18 @@ def check(api, session, docker_url: str, es_url: str, project: str, cfg) -> tupl
         flt = json.dumps({"label": [f"com.docker.compose.project={project}"]})
         problems |= containers(get(f"{docker_url}/containers/json", all=1, filters=flt))
     except Exception as e:
-        problems["docker"] = f"cannot list containers: {type(e).__name__}: {e}"
+        problems["docker"] = ("health.docker.down", {"error": f"{type(e).__name__}: {e}"})
         unknown.add("container:")
     try:
         problems |= connectors(api.query(_CONNECTORS)["data"]["connectors"], cfg["queue_max"])
     except Exception as e:
-        problems["opencti"] = f"OpenCTI API not answering: {type(e).__name__}: {e}"
+        problems["opencti"] = ("health.opencti.down", {"error": f"{type(e).__name__}: {e}"})
         unknown |= {"connector:", "queue:"}
     try:
         health = get(f"{es_url}/_cluster/health")
         problems |= elastic(health, get(f"{es_url}/_nodes/stats/fs"), cfg["disk_max"])
     except Exception as e:
-        problems["elastic"] = f"Elasticsearch not answering: {type(e).__name__}: {e}"
+        problems["elastic"] = ("health.elastic.down", {"error": f"{type(e).__name__}: {e}"})
         unknown.add("elastic:")
     return problems, unknown
 
@@ -143,13 +153,18 @@ def main() -> None:
     )  # fmt: skip
     docker_url, es_url = settings.get("MONITOR_DOCKER_URL"), settings.get("MONITOR_ES_URL")
     project, session = settings.get("MONITOR_PROJECT"), requests.Session()
+    box = send.outbox(known)
     log.info("watching project %s every %d s -> %s", project, interval, dests or "no destination")
     while True:
         alerts, recovered = tracker.update(*check(api, session, docker_url, es_url, project, cfg))
-        for msg in alerts:
-            log.warning("HEALTH ALERT %s -> %s", msg, dests or "no destination")
+        for problem in alerts:
+            log.warning("HEALTH ALERT %s -> %s", say(problem), dests or "no destination")
+            text = t("alert.health", box.lang, problem=say(problem, box.lang))
+            box.put(dests, text, text)
         for key in recovered:
             log.info("HEALTH OK %s recovered", key)
+            text = t("alert.health.ok", box.lang, problem=key)
+            box.put(dests, text, text)
         time.sleep(interval)
 
 

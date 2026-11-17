@@ -33,6 +33,7 @@ once and written to both.
 | `telegram_session` | `connectors/telegram` (`TELEGRAM_SESSION_FILE`) | login session of that account; whoever holds it is the account | written by the connector's login step, never by hand |
 | `nvd_api_key` | `connectors/nvd-kev` (`NVD_API_KEY_FILE`) | NVD API key, the raw value only: the same key as `CVE_API_KEY` in `cve.env` | copied from `cve.env` (`connectors/nvd-kev/README.md`) |
 | `telegram_alert_token` | `deploy/alert.sh` | Telegram bot token for failure alerts, the raw value only | by hand, from @BotFather (docs/runbook.md, Alerts) |
+| `telegram_alerting_bot_token` | `services/alerting` (alerting and monitor, `TELEGRAM_BOT_TOKEN_FILE`) | Telegram bot token of the alert bot (#17), the raw value only; may stay empty while no `telegram:` destination is set | by hand, from @BotFather (`services/alerting/README.md`, Telegram) |
 
 Our own connectors and services read one raw value per file through `<NAME>_FILE`
 (`hex_common.settings.secret`). External keys for our own code are added here by the issue that first needs them.
