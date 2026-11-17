@@ -29,10 +29,10 @@ def test_words_match_whole_words_only():
 
 
 def test_arabic_keyword_matches_as_a_word():
-    syria = Term("keyword", "سوريا")
-    text = "اختراق سوريا اليوم"
+    syria = Term("keyword", "\u0633\u0648\u0631\u064a\u0627")
+    text = f"\u0627\u062e\u062a\u0631\u0627\u0642 {syria.value} today"
     assert hits(text, [syria]) == [syria]
-    assert hits("سوريان", [syria]) == []
+    assert hits("\u0633\u0648\u0631\u064a\u0627\u0646", [syria]) == []
 
 
 def test_empty_term_never_matches():
