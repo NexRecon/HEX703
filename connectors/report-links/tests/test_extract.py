@@ -1,15 +1,21 @@
+import time
+
 from connector_report_links.extract import indicators, refang
 
 MD5, SHA1, SHA256 = "d41d8cd98f00b204e9800998ecf8427e", "a" * 40, "B" * 64
+IOC = "Indicators of compromise:"
 
 
-def test_hashes_by_length_lower_case_once():
-    f = indicators(f"md5 {MD5}, sha1 {SHA1}; sha256 {SHA256} and again {MD5}")
+def test_hashes_by_length_lower_case_once_when_the_text_talks_about_indicators():
+    f = indicators(f"{IOC} md5 {MD5}, sha1 {SHA1}; sha256 {SHA256} and again {MD5}")
     assert f.hashes == {"MD5": [MD5], "SHA-1": [SHA1], "SHA-256": [SHA256.lower()]}
 
 
-def test_hex_inside_longer_hex_is_not_a_hash():
-    assert indicators("x" + "a" * 50 + "y").hashes == {}
+def test_hex_runs_are_not_hashes_without_indicator_talk_or_inside_words():
+    assert indicators(f"Fixed upstream in commit {'c0ffee' * 6 + 'abcd'}.").hashes == {}
+    assert indicators(f"{IOC} serial " + "1" * 32).hashes == {}  # decimal, no a-f
+    assert indicators(f"{IOC} g{MD5}z").hashes == {}  # part of a longer word
+    assert indicators("x" + "a" * 50 + "y hash").hashes == {}
 
 
 def test_defanged_network_indicators_are_taken():
@@ -19,6 +25,13 @@ def test_defanged_network_indicators_are_taken():
     assert f.ipv4 == ["8.8.8.8"]
 
 
+def test_host_with_path_ip_with_port_and_file_names():
+    f = indicators("drops payload[.]exe from evil[.]example/a.php via 8.8.4[.]4:8443")
+    assert f.urls == ["http://evil.example/a.php"]
+    assert f.ipv4 == ["8.8.4.4"]
+    assert f.domains == []  # payload.exe is a file, not a domain
+
+
 def test_plain_links_and_private_addresses_are_left_alone():
     f = indicators("See https://www.cisa.gov/advisory and microsoft.com; lab host 10.0.0[.]5")
     assert (f.urls, f.domains, f.ipv4) == ([], [], [])
@@ -26,3 +39,9 @@ def test_plain_links_and_private_addresses_are_left_alone():
 
 def test_refang_forms():
     assert refang("hxxp[:]//a[dot]example(.)org/x.") == "http://a.example.org/x"
+
+
+def test_long_unbroken_text_stays_fast():
+    start = time.monotonic()
+    indicators("hash " + "a" * 100_000 + " " + "b[.]" * 20_000)
+    assert time.monotonic() - start < 2

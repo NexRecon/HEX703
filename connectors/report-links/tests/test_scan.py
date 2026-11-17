@@ -15,24 +15,41 @@ class Api:
 NODES = [
     {"id": "r1", "name": "KEV adds CVE-2026-0001", "description": None, "created_at": "2026-11-01T00:00:00Z"},  # noqa: E501
     {"id": "r2", "name": "Hiring news", "description": "nothing here", "created_at": "2026-11-02T00:00:00Z"},  # noqa: E501
+    {"id": "r3", "name": "CVE-2026-0003 exploited", "description": "", "created_at": "2026-11-03T00:00:00Z"},  # noqa: E501
 ]  # fmt: skip
 
 
-def test_asks_for_reports_without_objects_created_after_the_point():
+def test_asks_for_sourced_reports_without_objects_at_or_after_the_point():
     api = Api([])
     list(reports.newer_than(api, "2026-11-01T00:00:00Z"))
     got = {f["key"][0]: (f["operator"], f["values"]) for f in api.calls[0]["filters"]["filters"]}
-    assert got == {"objects": ("nil", []), "created_at": ("gt", ["2026-11-01T00:00:00Z"])}
+    assert got == {
+        "objects": ("nil", []),
+        "externalReferences": ("not_nil", []),
+        "objectLabel": ("not_eq", ["hex-no-links"]),
+        "created_at": ("gte", ["2026-11-01T00:00:00Z"]),
+    }
 
 
-def test_links_only_reports_that_name_something_and_moves_the_point_on():
-    linked = []
+def test_links_reports_that_name_something_and_saves_the_point_after_each():
+    linked, saved = [], []
     since, counts = app.scan(
-        Api(NODES), "2026-10-01T00:00:00Z", [], lambda r, n, i: linked.append((r, i))
+        Api(NODES), "2026-10-01T00:00:00Z", [], lambda r, n, i: linked.append(r), saved.append
     )  # noqa: E501
-    assert [r for r, _ in linked] == ["r1"]
-    assert since == "2026-11-02T00:00:00Z"  # past the report with nothing too: looked at once
-    assert counts == {"reports": 2, "linked": 1, "objects": 1}
+    assert linked == ["r1", "r3"]
+    assert saved == ["2026-11-01T00:00:00Z", "2026-11-02T00:00:00Z", "2026-11-03T00:00:00Z"]
+    assert since == "2026-11-03T00:00:00Z"
+    assert counts == {"reports": 3, "linked": 2, "objects": 2, "failed": 0}
+
+
+def test_a_report_that_fails_is_logged_and_the_others_go_on():
+    def link(rid, new, ids):
+        if rid == "r1":
+            raise ValueError("rejected by OpenCTI")
+
+    since, counts = app.scan(Api(NODES), "2026-10-01T00:00:00Z", [], link)
+    assert counts == {"reports": 3, "linked": 1, "objects": 1, "failed": 1}
+    assert since == "2026-11-03T00:00:00Z"
 
 
 def test_state_point_round_trip_and_first_run_window(tmp_path):

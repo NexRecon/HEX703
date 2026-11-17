@@ -13,7 +13,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pycti
-import stix2
 
 from connector_report_links import links, reports
 from hex_common import countries, settings
@@ -21,18 +20,25 @@ from hex_common import countries, settings
 log = logging.getLogger("connector_report_links")
 
 
-def scan(api, since: str, known, link) -> tuple[str, dict]:
-    """One pass over reports created after `since`. `link(report_id, objects, ids)` imports and
-    links. Returns the new `since` and counts."""
-    counts = {"reports": 0, "linked": 0, "objects": 0}
+def scan(api, since: str, known, link, save=lambda since: None) -> tuple[str, dict]:
+    """One pass over reports created at or after `since`. `link(report_id, objects, ids)`
+    imports and links; `save(since)` keeps the point after each report. A report whose linking
+    fails is logged and passed over, so one bad report cannot stop the others."""
+    counts = {"reports": 0, "linked": 0, "objects": 0, "failed": 0}
     for r in reports.newer_than(api, since):
         new, ids = links.objects(f"{r['name']}\n{r.get('description') or ''}", known)
         if ids:
-            link(r["id"], new, ids)
-            counts["linked"] += 1
-            counts["objects"] += len(ids)
+            try:
+                link(r["id"], new, ids)
+            except Exception as e:  # e.g. a value OpenCTI rejects: tell, move on
+                log.error("report %s (%s): %s: %s", r["id"], r["name"][:60], type(e).__name__, e)
+                counts["failed"] += 1
+            else:
+                counts["linked"] += 1
+                counts["objects"] += len(ids)
         counts["reports"] += 1
-        since = r["created_at"]  # oldest first: a crash resumes after the last one done
+        since = r["created_at"]
+        save(since)
     return since, counts
 
 
@@ -63,7 +69,7 @@ def main() -> None:
 
     def link(report_id: str, new: list, ids: list[str]) -> None:
         if new:
-            api.stix2.import_bundle_from_json(stix2.Bundle(objects=new).serialize(), update=True)
+            api.stix2.import_bundle_from_json(links.bundle(new), update=True)
         for ref in ids:
             api.report.add_stix_object_or_stix_relationship(
                 id=report_id, stixObjectOrStixRelationshipId=ref
@@ -72,11 +78,12 @@ def main() -> None:
     while True:
         since = load_since(state, first_days)
         try:
-            since, counts = scan(api, since, countries.read(api), link)
+            since, counts = scan(
+                api, since, countries.read(api), link, lambda s: save_since(state, s)
+            )
         except Exception as e:  # OpenCTI down for a moment: resume from the saved point
             log.error("pass failed: %s: %s", type(e).__name__, e)
         else:
-            save_since(state, since)
             log.info("pass done: %s", ", ".join(f"{v} {k}" for k, v in counts.items()))
         time.sleep(every)
 
