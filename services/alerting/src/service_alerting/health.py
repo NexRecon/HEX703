@@ -153,17 +153,21 @@ def main() -> None:
     )  # fmt: skip
     docker_url, es_url = settings.get("MONITOR_DOCKER_URL"), settings.get("MONITOR_ES_URL")
     project, session = settings.get("MONITOR_PROJECT"), requests.Session()
-    box = send.outbox(known)
+    box, told = send.outbox(known), {}  # told: key -> the problem alerted, for its recovery
     log.info("watching project %s every %d s -> %s", project, interval, dests or "no destination")
     while True:
         alerts, recovered = tracker.update(*check(api, session, docker_url, es_url, project, cfg))
+        told |= {k: v for k, v in tracker.last.items() if v in alerts}
         for problem in alerts:
             log.warning("HEALTH ALERT %s -> %s", say(problem), dests or "no destination")
             text = t("alert.health", box.lang, problem=say(problem, box.lang))
             box.put(dests, text, text)
         for key in recovered:
             log.info("HEALTH OK %s recovered", key)
-            text = t("alert.health.ok", box.lang, problem=key)
+            problem = told.pop(key, None)
+            text = t(
+                "alert.health.ok", box.lang, problem=say(problem, box.lang) if problem else key
+            )
             box.put(dests, text, text)
         time.sleep(interval)
 

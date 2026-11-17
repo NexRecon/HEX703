@@ -173,3 +173,69 @@ def test_every_alert_string_has_both_texts():
     en = json.loads((ROOT / "locales/en.json").read_text())
     ar = json.loads((ROOT / "locales/ar.json").read_text(encoding="utf-8"))
     assert used and used <= en.keys() and used <= ar.keys(), sorted(used - en.keys())
+
+
+def test_unsent_alerts_survive_a_restart(tmp_path):
+    path = str(tmp_path / "outbox.json")
+    down = Chat(fail=send.SendError("Telegram not reached (ConnectionError)"))
+    b = send.Outbox({"telegram": down}, 20, "en", clock=Clock(), path=path)
+    b.put(TG, "alert 1", "line 1")
+    b.flush()  # fails: kept
+    chat = Chat()
+    again = send.Outbox({"telegram": chat}, 20, "en", clock=Clock(), path=path)
+    again.flush()
+    assert chat.got == [("-100", "alert 1")]
+    third = send.Outbox({"telegram": Chat()}, 20, "en", clock=Clock(), path=path)
+    assert not any(third.queue.values())  # sent ones are not kept
+
+
+def test_sending_happens_outside_the_lock():
+    seen = []
+    b, _ = box(lambda chat, text: seen.append(b.lock.locked()))
+    b.put(TG, "alert", "line")
+    b.flush()
+    assert seen == [False]  # put() from the stream is never blocked by a slow Telegram
+
+
+def test_a_permanent_refusal_drops_instead_of_retrying_forever(caplog):
+    b, _ = box(Chat(fail=send.SendError("Telegram refused (400): chat not found", permanent=True)))
+    b.put(TG, "alert 1", "l1")
+    b.flush()
+    assert not any(b.queue.values()) and "failed for good" in caplog.text
+
+
+def test_an_unexpected_error_holds_and_never_resends():
+    sent = []
+
+    def odd(chat, text):
+        if text == "alert 2":
+            raise ValueError("not JSON")
+        sent.append(text)
+
+    b, clock = box(odd)
+    b.put(TG, "alert 1", "l1")
+    b.put(TG, "alert 2", "l2")
+    b.flush()
+    b.flush()  # held: no busy retry every second
+    assert sent == ["alert 1"] and b.queue["telegram", "-100"] == [("alert 2", "l2")]
+
+
+def test_queue_is_capped(monkeypatch):
+    monkeypatch.setattr(send, "MAX_QUEUED", 3)
+    b, _ = box(Chat())
+    for i in range(5):
+        b.put(TG, f"a{i}", f"l{i}")
+    assert [x for x, _ in b.queue["telegram", "-100"]] == ["a2", "a3", "a4"]
+
+
+def test_telegram_marks_permanent_errors():
+    s = Session({"ok": False, "error_code": 400, "description": "Bad Request: chat not found"})
+    try:
+        send.telegram("t", s)("-1", "x")
+    except send.SendError as e:
+        assert e.permanent
+    s = Session({"ok": False, "error_code": 429, "parameters": {"retry_after": 5}})
+    try:
+        send.telegram("t", s)("-1", "x")
+    except send.SendError as e:
+        assert not e.permanent and e.retry_after == 5

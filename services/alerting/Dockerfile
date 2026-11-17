@@ -13,5 +13,6 @@ RUN uv sync --locked --no-dev --no-editable --package service-alerting
 # readable without widening their mode (#87 covers other uids). /state: last event, alerts sent.
 RUN useradd --uid 1000 --create-home hex && mkdir /state && chown hex /state
 USER hex
-ENV PATH=/app/.venv/bin:$PATH ALERT_STATE_FILE=/state/alerting.json HEX_LOCALES_DIR=/app/locales
+ENV PATH=/app/.venv/bin:$PATH ALERT_STATE_FILE=/state/alerting.json \
+    ALERT_OUTBOX_FILE=/state/outbox.json HEX_LOCALES_DIR=/app/locales
 CMD ["python", "-m", "service_alerting"]

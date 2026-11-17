@@ -32,7 +32,10 @@ and email destinations are accepted and logged until #106 sends them. Messages c
 in OpenCTI. At most `ALERT_MAX_PER_MINUTE` messages go to one chat in any minute; when more are
 waiting (a bulk import matching a common term), they go out as **one digest** listing the first
 15 and counting the rest. A send that fails stays queued and is retried (after Telegram's
-`retry_after`). The stack monitor below sends through the same bot and limits.
+`retry_after`, at least 30 s); the alerting service keeps its queue in its state volume, so
+alerts not yet sent survive a restart. A refusal that retrying cannot fix (unknown chat, revoked
+token: Telegram 400/401/403/404) drops the message with an error in the log. At most 1,000
+messages wait per destination. The stack monitor below sends through the same bot and limits.
 
 ### Telegram: the alert bot
 

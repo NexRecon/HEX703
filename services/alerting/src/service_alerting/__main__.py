@@ -119,7 +119,7 @@ def main() -> None:
     log.info("channels: %s", ", ".join(sorted(known)) or "none configured")
     state = State(Path(settings.get("ALERT_STATE_FILE", "alerting-state.json")))
     refresh = settings.get_int("ALERT_WATCHLIST_REFRESH_SECONDS", 60)
-    box = send.outbox(known)
+    box = send.outbox(known, settings.get("ALERT_OUTBOX_FILE", ""))  # unsent alerts survive
     deliver = delivery(settings.get("ALERT_OPENCTI_BASE_URL", url), box, box.lang)
     days = settings.get_int("ALERT_BACKFILL_DAYS", 30)
     cap = settings.get_int("ALERT_BACKFILL_MAX", 20)
