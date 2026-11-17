@@ -26,5 +26,12 @@
   "report.asset.days": "آخر {days} يوماً",
   "report.asset.reports": "التقارير التي تذكره",
   "report.asset.countries": "الدول في تلك التقارير",
-  "report.asset.cves": "الثغرات في تلك التقارير"
+  "report.asset.cves": "الثغرات في تلك التقارير",
+  "report.kind.domain": "نطاق",
+  "report.kind.email": "بريد إلكتروني",
+  "report.kind.person": "شخص",
+  "report.kind.organization": "منظمة",
+  "report.kind.tool": "أداة",
+  "report.kind.product": "منتج",
+  "report.kind.keyword": "كلمة مفتاحية"
 }

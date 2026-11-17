@@ -26,5 +26,12 @@
   "report.asset.days": "last {days} days",
   "report.asset.reports": "Reports naming it",
   "report.asset.countries": "Countries in those reports",
-  "report.asset.cves": "CVEs in those reports"
+  "report.asset.cves": "CVEs in those reports",
+  "report.kind.domain": "domain",
+  "report.kind.email": "email",
+  "report.kind.person": "person",
+  "report.kind.organization": "organization",
+  "report.kind.tool": "tool",
+  "report.kind.product": "product",
+  "report.kind.keyword": "keyword"
 }

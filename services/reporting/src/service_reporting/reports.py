@@ -96,7 +96,7 @@ def asset(api, value: str, lang: str, days: int) -> Report:
     linked = [o["node"] for n in named for o in n["objects"]["edges"] if o["node"]]
     cves = {o["name"]: o for o in linked if o.get("entity_type") == "Vulnerability"}
     places = sorted({o["name"] for o in linked if o.get("entity_type") == "Country"})
-    r.row(t("report.asset.term", lang), f"{term.kind}: {term.value}")
+    r.row(t("report.asset.term", lang), f"{t('report.kind.' + term.kind, lang)}: {term.value}")
     r.row(t("report.asset.on_watchlist", lang), t("report.yes" if terms else "report.no", lang))
     r.row(t("report.asset.alerts", lang), ", ".join(sorted(term.alerts)))
     r.row(t("report.asset.period", lang), t("report.asset.days", lang, days=days))
