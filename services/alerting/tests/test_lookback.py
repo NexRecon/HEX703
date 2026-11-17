@@ -94,9 +94,7 @@ def test_watchlist_objects_found_in_storage_raise_nothing(tmp_path):
     assert run(api, [DOMAIN], app.State(tmp_path / "s.json")) == (0, [])
 
 
-def test_a_failing_search_keeps_what_earlier_terms_sent(tmp_path):
-    import pytest
-
+def test_a_failing_term_is_skipped_and_retried_later_without_stopping_the_others(tmp_path):
     other = Term("keyword", "zeta", alerts=frozenset({"soc"}))
 
     class Flaky(Api):
@@ -106,9 +104,7 @@ def test_a_failing_search_keeps_what_earlier_terms_sent(tmp_path):
             return super().query(q, v)
 
     path = tmp_path / "s.json"
-    with pytest.raises(ConnectionError):
-        run(Flaky([node(1, "example.com")]), [DOMAIN, other], app.State(path))
+    assert run(Flaky([node(1, "example.com")]), [other, DOMAIN], app.State(path))[0] == 1
     saved = app.State(path)
-    assert saved.checked == {"domain:example.com"} and saved.raised == {
-        "domain:example.com|report--1"
-    }
+    assert saved.checked == {"domain:example.com"}  # zeta stays unchecked: retried next read
+    assert saved.raised == {"domain:example.com|report--1"}

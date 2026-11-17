@@ -21,7 +21,9 @@ an `alert:` label, it searches the objects created in the last `ALERT_BACKFILL_D
 confirms each hit with the same matching, and sends at most `ALERT_BACKFILL_MAX` alerts for
 that term, marked `[stored data]`; the rest is counted in the log. Each term is looked back
 once (remembered in the state, also across restarts). On the service's very first start this
-covers the alerting terms that already exist.
+covers the alerting terms that already exist. A term whose search fails is logged and tried again on the next
+watchlist read; it never holds up live alerts. Stored objects are searched by name and
+description, not aliases.
 
 Delivery to Telegram, Slack and email is #17. Until then each alert is written to the service
 log with the term, the object, its score, a link to it in OpenCTI and the channel's
