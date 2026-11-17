@@ -15,6 +15,17 @@ pinned to `OPENCTI_VERSION` (D12). Each is off until its profile is listed in
 | `virustotal` | VirusTotal enrichment, on demand only (free key: 500 lookups/day) | `virustotal.env`: `VIRUSTOTAL_TOKEN=<key>` |
 | `ransomware` | Ransomware victim posts from ransomware.live (free API: its recent-victims list on first start, then new posts; no history pull; victim domains kept, leak-site domains and post links off, D10). Victims are not scored against the watchlist yet (#70) | none |
 
+## Our own connectors
+
+Built from this repo (`connectors/<name>/Dockerfile`) by `docker compose up`, also off until
+their profile is listed in `COMPOSE_PROFILES`. They read secrets as files (D11).
+
+| Profile | What it adds | Files and settings |
+|---|---|---|
+| `telegram` | Messages naming a watchlist term in the Telegram chats listed in OpenCTI, text only (`connectors/telegram/README.md`) | `secrets/telegram_api_hash`, `secrets/telegram_session` (login step in the README), `secrets/opencti_token` (`init-secrets.sh`); `TELEGRAM_API_ID`, `TELEGRAM_POLL_SECONDS`, `TELEGRAM_FIRST_RUN_MESSAGES` in `.env` |
+
+After pulling a change to our connectors' code: `sudo docker compose -f deploy/docker-compose.yml up -d --build`.
+
 Keys: NVD at nvd.nist.gov/developers/request-an-api-key, OTX in the OTX account settings,
 VirusTotal in the account's API key page. Put the real value in the file with an editor;
 never a `CHANGE_ME` line (it stops the whole stack, `docs/SECRETS.md`).

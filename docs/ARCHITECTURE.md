@@ -20,8 +20,8 @@
 - **OpenCTI** stores, links and shows all intelligence. We never change its code.
 - **Official connectors** come first: if OpenCTI ships a connector for a source
   (CVE, CISA KEV, AlienVault OTX, MITRE ATT&CK, …) we run its image and write no code.
-- **Our connectors** exist only for sources with no official connector (LeakRadar, our RSS
-  choices). They turn source records into STIX 2.1 and send them through `pycti`.
+- **Our connectors** exist only for sources with no official connector (LeakRadar, Telegram,
+  our RSS choices). They turn source records into STIX 2.1 and send them through `pycti`.
 - **Our services** read from OpenCTI (API or live stream) and act: alerts, reports.
 - **The watchlist** (company assets and any term to watch) and the alert rules are
   labelled objects in OpenCTI itself (D9); connectors and services read them via the API.

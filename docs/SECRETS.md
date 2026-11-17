@@ -26,8 +26,11 @@ once and written to both.
 | `worker.env` | `worker`, official connectors | `OPENCTI_TOKEN` (= admin token) | generated |
 | `minio.env` | `minio` | root user and password | generated |
 | `rabbitmq.env` | `rabbitmq` | default user and password | generated |
+| `opencti_token` | our own connectors (`OPENCTI_TOKEN_FILE`) | the admin token from `worker.env`, the raw value only | generated (copied from `worker.env`; a re-run adds it to older installs) |
 | `leakradar_token` | `connectors/leakradar` (`LEAKRADAR_TOKEN_FILE`) | LeakRadar API key, the raw value only | by hand, from the LeakRadar account |
 | `cve.env`, `otx.env`, `virustotal.env` | official connectors (`docs/connectors.md`) | `CVE_API_KEY`, `ALIENVAULT_API_KEY`, `VIRUSTOTAL_TOKEN` | by hand, when the connector is turned on; no placeholder |
+| `telegram_api_hash` | `connectors/telegram` (`TELEGRAM_API_HASH_FILE`) | API hash of the company Telegram account, the raw value only | by hand, from my.telegram.org (connectors/telegram/README.md) |
+| `telegram_session` | `connectors/telegram` (`TELEGRAM_SESSION_FILE`) | login session of that account; whoever holds it is the account | written by the connector's login step, never by hand |
 | `telegram_alert_token` | `deploy/alert.sh` | Telegram bot token for failure alerts, the raw value only | by hand, from @BotFather (docs/runbook.md, Alerts) |
 
 Our own connectors and services read one raw value per file through `<NAME>_FILE`

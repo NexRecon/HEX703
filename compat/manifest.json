@@ -8,6 +8,18 @@
       "variables": { "filters": "hex_common.watchlist:_FILTERS", "after": null }
     },
     {
+      "name": "telegram chat list",
+      "used_by": "connectors/telegram/src/connector_telegram/chats.py",
+      "python": "connector_telegram.chats:_QUERY",
+      "variables": { "filters": "connector_telegram.chats:_FILTERS", "after": null }
+    },
+    {
+      "name": "telegram country names",
+      "used_by": "connectors/telegram/src/connector_telegram/countries.py",
+      "python": "connector_telegram.countries:_QUERY",
+      "variables": { "after": null }
+    },
+    {
       "name": "API answers",
       "used_by": "deploy/retention.sh",
       "query": "{ about { version } }"
