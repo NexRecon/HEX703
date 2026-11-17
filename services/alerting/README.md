@@ -47,7 +47,8 @@ or `H-S…` (the rest), numbered apart.
 
 The logs keep everything too. `log:` destinations get the same short text. Slack and email
 destinations are accepted and logged until #106 sends them. Texts come from `locales/` in
-`ALERT_LANG` (`en` or `ar`). At most `ALERT_MAX_PER_MINUTE` messages go to one chat in any minute; when more are
+`ALERT_LANG`: `en`, `ar`, or `en,ar` for both languages in each message (one message, one
+under the other). At most `ALERT_MAX_PER_MINUTE` messages go to one chat in any minute; when more are
 waiting (a bulk import matching a common term), they go out as **one digest** listing the first
 15 and counting the rest. A send that fails stays queued and is retried (after Telegram's
 `retry_after`, at least 30 s); the alerting service keeps its queue in its state volume, so
@@ -66,7 +67,7 @@ messages wait per destination. The stack monitor below sends through the same bo
    `printf 'url = "https://api.telegram.org/bot%s/getUpdates"\n' "$(cat deploy/secrets/telegram_alerting_bot_token)" | curl -sK - | jq '.result[].message.chat | {id, title}'`
 3. In `deploy/alert-channels.env`: `ALERT_CHANNEL_OWNER=telegram:<chat id>` (several
    destinations comma-separated), then restart: `sudo docker compose -f deploy/docker-compose.yml up -d alerting monitor`.
-4. Test every configured destination, once in English and once in Arabic:
+4. Test every configured destination, once per `ALERT_LANG` language:
    `sudo docker compose -f deploy/docker-compose.yml run --rm alerting python -m service_alerting.send --test`
 
 ## Stack monitor (#21)
@@ -146,7 +147,7 @@ resumes from the last event it handled, kept with the alerts already sent in its
 | `ALERT_BACKFILL_DAYS` | `30` | how far back a newly added term looks (`deploy/.env`) |
 | `ALERT_BACKFILL_MAX` | `20` | most alerts sent for one newly added term (`deploy/.env`) |
 | `ALERT_OPENCTI_BASE_URL` | `OPENCTI_URL` | the UI address used in alert links (compose sets `OPENCTI_BASE_URL`) |
-| `ALERT_LANG` | `en` | language of alert messages, `en` or `ar` (`deploy/.env`) |
+| `ALERT_LANG` | `en` | language of alert messages: `en`, `ar`, or `en,ar` for both (`deploy/.env`) |
 | `ALERT_MAX_PER_MINUTE` | `20` | messages per chat a minute; more at once go as one digest |
 | `TELEGRAM_BOT_TOKEN_FILE` | — | the alert bot's token (read only if a `telegram:` destination is set) |
 | `MONITOR_CHANNELS` | `owner` | channels that get stack health alerts (`deploy/.env`) |

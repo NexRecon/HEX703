@@ -8,7 +8,7 @@ fails stays queued and is tried again (after Telegram's retry_after when it give
 `log` destinations are written to the service log. Slack and email come with #106; until then
 they are logged with a warning. Texts come from locales/ (ALERT_LANG: en or ar).
 
-Test every configured destination in both languages (#17's done check):
+Test every configured destination in the ALERT_LANG languages (#17's done check: en,ar):
     sudo docker compose -f deploy/docker-compose.yml run --rm alerting \
       python -m service_alerting.send --test
 """
@@ -33,6 +33,19 @@ log = logging.getLogger("service_alerting.send")
 LIMIT = 4096  # Telegram's longest message
 DIGEST_LINES = 15  # alerts listed by name in a digest; the rest are counted
 MAX_QUEUED = 1000  # per destination, while it cannot be reached
+
+
+def languages(value) -> tuple[str, ...]:
+    """ALERT_LANG: "en", "ar" or "en,ar" (both, in that order, in one message)."""
+    langs = tuple(x.strip() for x in (value.split(",") if isinstance(value, str) else value))
+    if not langs or any(x not in LANGS for x in langs):
+        raise ValueError(f"ALERT_LANG must be one or more of {LANGS}, comma-separated: {value!r}")
+    return langs
+
+
+def each(langs, build) -> str:
+    """One text in every language: build(lang) for each, one under the other."""
+    return "\n\n".join(build(lang) for lang in langs)
 
 
 class SendError(Exception):
@@ -81,7 +94,8 @@ class Outbox:
 
     def __init__(self, senders: dict, per_minute: int, lang: str, clock=time.monotonic,
                  path: str = "", known: dict | None = None):  # fmt: skip
-        self.senders, self.per_minute, self.lang, self.clock = senders, per_minute, lang, clock
+        self.senders, self.per_minute, self.clock = senders, per_minute, clock
+        self.langs = languages(lang)
         self.queue = defaultdict(list)  # (kind, address) -> [(text, line)]
         self.sent = defaultdict(deque)  # (kind, address) -> send times in the last minute
         self.hold = {}  # (kind, address) -> no sending before this time
@@ -144,9 +158,11 @@ class Outbox:
         if len(waiting) <= room:
             return [text for text, _ in waiting], len(waiting)
         lines = [line for _, line in waiting]  # a burst: everything waiting in one message
-        digest = [t("alert.digest", self.lang, n=len(lines)), *lines[:DIGEST_LINES]]
+        digest = [each(self.langs, lambda lg: t("alert.digest", lg, n=len(lines))),
+                  *lines[:DIGEST_LINES]]  # fmt: skip
         if len(lines) > DIGEST_LINES:
-            digest.append(t("alert.digest.more", self.lang, n=len(lines) - DIGEST_LINES))
+            more = len(lines) - DIGEST_LINES
+            digest.append(each(self.langs, lambda lg: t("alert.digest.more", lg, n=more)))
         return ["\n".join(digest)], len(waiting)
 
     def _flush_one(self, dest) -> None:
@@ -196,12 +212,12 @@ def outbox(known: dict, path: str = "") -> Outbox:
     return Outbox(senders(known), per_minute, lang, path=path, known=known).start()
 
 
-def test(known: dict, send_by_kind: dict) -> int:
-    """Send a test message in every language to every destination. Returns the failures."""
+def test(known: dict, send_by_kind: dict, langs=LANGS) -> int:
+    """Send a test message in each language to every destination. Returns the failures."""
     failures = 0
     for name, dests in sorted(known.items()):
         for kind, address in dests:
-            for lang in LANGS:
+            for lang in langs:
                 text = t("alert.test", lang, channel=name)
                 if kind == "log":
                     log.info("TEST -> log:%s %s", address, text)
@@ -222,7 +238,8 @@ def main() -> None:
     if sys.argv[1:] != ["--test"]:
         sys.exit("usage: python -m service_alerting.send --test")
     known = channels.read()
-    sys.exit(1 if test(known, senders(known)) else 0)
+    langs = languages(settings.get("ALERT_LANG", "en"))
+    sys.exit(1 if test(known, senders(known), langs) else 0)
 
 
 if __name__ == "__main__":

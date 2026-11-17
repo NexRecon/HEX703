@@ -154,7 +154,7 @@ def main() -> None:
     docker_url, es_url = settings.get("MONITOR_DOCKER_URL"), settings.get("MONITOR_ES_URL")
     project, session = settings.get("MONITOR_PROJECT"), requests.Session()
     box = send.outbox(known)
-    box_lang = box.lang
+    box_lang = box.langs
     codes = record.Codes(settings.get("ALERT_CODES_FILE", "monitor-codes.json"), prefix="S")
     told = {}  # key -> (problem, code) of what was alerted, for its recovery
     log.info("watching project %s every %d s -> %s", project, interval, dests or "no destination")
@@ -180,20 +180,26 @@ def severity(key: str) -> str:
     return "high"
 
 
-def tell(api, box, dests, key, problem, sev, code, lang, which) -> None:
-    """One stack alert or recovery: logged, in full as an OpenCTI note, the code to Telegram."""
-    detail = say(problem, lang)
+def tell(api, box, dests, key, problem, sev, code, langs, which) -> None:
+    """One stack alert or recovery: logged, in full as an OpenCTI note, the code to Telegram;
+    texts in each of the ALERT_LANG languages."""
     log.warning("HEALTH %s %s %s -> %s", "OK" if which.endswith("ok") else "ALERT", code,
                 say(problem), dests or "no destination")  # fmt: skip
-    values = {"code": code, "severity": t(f"alert.sev.{sev}", lang), "problem": detail}
+
+    def text(key: str, lang: str) -> str:
+        values = {"code": code, "severity": t(f"alert.sev.{sev}", lang),
+                  "problem": say(problem, lang)}  # fmt: skip
+        return t(key, lang, **values)
+
+    detail = send.each(langs, lambda lg: say(problem, lg))
     try:
-        record.post(api, record.note(code, sev, t(f"{which}.abstract", lang, **values),
+        record.post(api, record.note(code, sev, text(f"{which}.abstract", langs[0]),
                                      f"{detail}\n\n({key})", []))  # fmt: skip
     except Exception as e:  # the code still goes out; the details are in this log
         log.error("stack alert %s: note not stored in OpenCTI: %s: %s", code,
                   type(e).__name__, e)  # fmt: skip
-    text = t(which, lang, **values)
-    box.put(dests, text, text)
+    short = send.each(langs, lambda lg: text(which, lg))
+    box.put(dests, short, short)
 
 
 if __name__ == "__main__":

@@ -309,3 +309,29 @@ def test_messages_stay_saved_while_they_are_being_sent(tmp_path):
     b.flush()
     assert "alert 1" in seen[0]  # a crash mid-send would not lose it
     assert "alert 1" not in path.read_text()  # sent: gone
+
+
+def test_alert_lang_is_en_ar_or_both_and_nothing_else():
+    assert send.languages("en") == ("en",) and send.languages(" en, ar ") == ("en", "ar")
+    for bad in ("", "fr", "en,de"):
+        try:
+            send.languages(bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+
+
+def test_one_language_or_both_in_one_message(tmp_path):
+    for langs, parts in (("en", 1), ("ar", 1), ("en,ar", 2)):
+        b = send.Outbox({"telegram": Chat()}, 20, langs, clock=Clock())
+        deliver = app.delivery("u", b, langs, OpenCTI(), record.Codes(str(tmp_path / langs)))
+        deliver(Alert("k", "keyword 'x'", ("soc",), "Report", "R", "id", 5, kind="keyword"), TG)
+        ((short, _),) = b.queue["telegram", "-100"]
+        assert short.count("HEX703 M-1") == parts
+        assert ("Details in OpenCTI" in short) == ("en" in langs)
+
+
+def test_the_test_command_follows_alert_lang():
+    chat = Chat()
+    assert send.test({"o": [("telegram", "-100")]}, {"telegram": chat}, ("ar",)) == 0
+    assert len(chat.got) == 1 and "HEX703 test alert" not in chat.got[0][1]
