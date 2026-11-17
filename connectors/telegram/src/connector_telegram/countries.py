@@ -1,7 +1,7 @@
 """Countries a message names, from each OpenCTI Country's name and aliases (#88).
 
-Matched like an Arabic-aware watchlist keyword (match.py). Aliases of 3 characters or fewer
-are skipped: they are ISO codes (SY, SYR), and as words they match ordinary text ("us").
+Matched like an Arabic-aware watchlist keyword (match.py). Latin aliases of 3 characters or
+fewer are skipped: they are ISO codes (SY, SYR), and as words they match ordinary text ("us").
 OpenCTI's names are official ("Syrian Arab Republic"), so analysts add the names people
 write as aliases of the countries that matter (Syria, and the Arabic name).
 """
@@ -18,6 +18,12 @@ _QUERY = """query TelegramCountries($after: ID) {
 }"""
 
 
+def _iso(name: str) -> bool:
+    """An ISO code (SY, SYR): short Latin letters. Short Arabic names (Egypt, Qatar) stay."""
+    name = name.strip()
+    return len(name) <= 3 and name.isascii()
+
+
 @dataclass(frozen=True)
 class Country:
     id: str  # standard_id
@@ -32,7 +38,7 @@ def read(client) -> list[Country]:
         for e in page["edges"]:
             n = e["node"]
             names = [n["name"], *(n.get("x_opencti_aliases") or [])]
-            found.append(Country(n["standard_id"], tuple(x for x in names if len(x.strip()) > 3)))
+            found.append(Country(n["standard_id"], tuple(x for x in names if not _iso(x))))
         if not page["pageInfo"]["hasNextPage"]:
             return found
         after = page["pageInfo"]["endCursor"]

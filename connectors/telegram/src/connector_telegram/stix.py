@@ -18,7 +18,7 @@ import stix2
 from connector_telegram import match
 from connector_telegram.chats import Chat
 
-_CVE = re.compile(r"(?<![\w-])CVE-(\d{4})-(\d{4,7})(?!\w)", re.IGNORECASE)
+_CVE = re.compile(r"(?<![\w-])CVE-([0-9]{4})-([0-9]{4,7})(?!\w)", re.IGNORECASE)
 
 AUTHOR = stix2.Identity(
     id=pycti.Identity.generate_id("HEX703 Telegram collector", "system"),

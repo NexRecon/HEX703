@@ -20,8 +20,8 @@ a claim that anyone targets these, so no relationship is created:
 - **Countries named in the text**, matched like an Arabic watchlist keyword against each
   Country's name and aliases in OpenCTI. Its names there are official ("Syrian Arab
   Republic"), so add the names people write as aliases of the countries that matter, in
-  English and Arabic (Locations > Countries > the country > Update > Aliases). Aliases of 3
-  characters or fewer (the ISO codes) are ignored. Changes apply on the next pass.
+  English and Arabic (Locations > Countries > the country > Update > Aliases). Latin aliases of
+  3 characters or fewer (the ISO codes) are ignored; short Arabic names are kept. Changes apply on the next pass.
 
 These links let the CVE view (`docs/runbooks/cve-view.md`, #29) count Telegram mentions per
 country.

@@ -13,8 +13,13 @@ TERMS = [Term("domain", "example.com")]
 
 
 def test_cve_ids_found_once_any_case_and_through_hidden_characters():
-    text = "exploit for cve-2026-41940 and CVE-2026-41940, also CVE-2025-1234​5"
+    text = "exploit for cve-2026-41940 and CVE-2026-41940, also CVE-2025-1234\u200b5"
     assert [v.name for v in stix.vulnerabilities(text)] == ["CVE-2026-41940", "CVE-2025-12345"]
+
+
+def test_cve_written_with_arabic_indic_digits_is_the_same_cve():
+    text = "CVE-" + "".join(chr(0x660 + int(d)) for d in "2026") + "-41940"
+    assert [v.name for v in stix.vulnerabilities(text)] == ["CVE-2026-41940"]
 
 
 def test_not_cve_ids():

@@ -34,6 +34,15 @@ def test_english_and_arabic_names_with_joined_forms():
     ) == ["location--syria"]
 
 
+def test_short_arabic_names_are_kept():
+    egypt = "\u0645\u0635\u0631"
+    api = Api()
+    api.query = lambda q, v: {"data": {"countries": {"edges": [{"node": {
+        "standard_id": "location--egypt", "name": "Egypt", "x_opencti_aliases": ["EG", egypt]}}],
+        "pageInfo": {"hasNextPage": False}}}}  # fmt: skip
+    assert countries.read(api) == [Country("location--egypt", ("Egypt", egypt))]
+
+
 def test_short_words_and_look_alikes_do_not_match():
     assert countries.mentioned("tell us about the leak", [US]) == []
     assert countries.mentioned("Syriana is a film", [SYRIA]) == []
