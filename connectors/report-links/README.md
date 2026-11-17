@@ -3,20 +3,28 @@
 Links what a report's text names, for reports that arrive with no linked objects: OpenCTI's
 own RSS ingestion (`docs/runbooks/rss-feeds.md`) creates reports with text and a link only
 (#94). Every `REPORT_LINKS_INTERVAL_MINUTES` it reads the reports created since its last pass
-that have no objects, oldest first, and adds to each report:
+that have no objects but do have a link to their source (RSS items always do), oldest first,
+and adds to each report what its text names. An analyst's draft without a source link is left
+alone; label any report `hex-no-links` to keep it out.
 
 - **CVEs** named in the text: the CVE's Vulnerability (the same id OpenCTI gives it, so it
   merges into the existing one, KEV and NVD details included).
 - **Countries** named in the text, from each Country's name and aliases in OpenCTI
   (Arabic-aware; add the names people write as aliases, e.g. Syria and the Arabic name).
-- **Marked indicators:** file hashes (MD5, SHA-1, SHA-256) and network indicators the author
-  defanged (`hxxp://`, `evil[.]com`, `1.2.3[.]4`). Plain links and names in the prose are not
-  taken, and defanged private or reserved addresses are skipped as examples.
+- **Marked indicators:** network indicators the author defanged (`hxxp://`, `evil[.]com`,
+  `evil[.]com/path`, `1.2.3[.]4:443`); plain links and names in the prose are not taken,
+  defanged private addresses are skipped as examples, and defanged file names
+  (`payload[.]exe`) are not taken as domains. File hashes (MD5, SHA-1, SHA-256) only when the
+  text talks about indicators or hashes (an IOC section, "SHA256", "hash"), so a git commit id
+  in a patch note is not taken.
 
-A mention is not a claim: only containment in the report is added, no relationship. The
+A mention is not a claim: only containment in the report is added, no relationship. Objects
+it creates carry the author "HEX703 report links" and confidence 75, below official data, so
+linking an existing CVE never overwrites its fields. The
 matching is shared with the Telegram collector (`libs/hex_common`: `textmatch`, `countries`).
-Each report is looked at once (the point it got to is kept in its state volume); a report that
-names nothing stays as it is.
+Each report is looked at once (the point it got to is saved after every report in its state
+volume); a report that names nothing stays as it is. A report whose linking fails is logged
+and passed over, so it cannot hold up the others.
 
 ## Setup
 
@@ -39,6 +47,10 @@ user with lower confidence than the object. Then add `report-links` to `COMPOSE_
 | `REPORT_LINKS_STATE_FILE` | `report-links-state.json` | the point it got to (`/state/...` in the container) |
 
 ## Checked on dev (2026-11-17)
+
+After review: a test report with a source link naming CVE-2026-41940, Syria, a defanged test
+domain and an MD5 under "Indicators of compromise" got all four (the existing CVE kept its
+confidence 100); a draft without a source link naming a CVE was left alone. Earlier run:
 
 31 reports without links (28 from the CISA RSS test feed): 26 got links, 874 in all (860 CVEs,
 14 countries), in one pass. Two Siemens firmware advisories account for about 800 of the CVEs:
