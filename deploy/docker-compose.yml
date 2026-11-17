@@ -346,6 +346,30 @@ services:
       opencti:
         condition: service_healthy
 
+  reporting: # our service (services/reporting): PDF reports, run on demand (#18):
+    #   sudo docker compose -f deploy/docker-compose.yml run --rm reporting vulnerabilities
+    #   sudo docker compose -f deploy/docker-compose.yml run --rm reporting asset example.com
+    build:
+      context: ..
+      dockerfile: services/reporting/Dockerfile
+    image: hex703/service-reporting:${OPENCTI_VERSION:?} # built here, tagged with the pycti it pins
+    profiles: [reporting]
+    logging: *logging
+    secrets: [connector_reporting_token] # its own user (deploy/connector-user.sh reporting)
+    environment:
+      - OPENCTI_URL=http://opencti:8080
+      - OPENCTI_TOKEN_FILE=/run/secrets/connector_reporting_token
+      - REPORT_LANG=${REPORT_LANG:?}
+      - REPORT_TOP=${REPORT_TOP:?}
+      - REPORT_DAYS=${REPORT_DAYS:?}
+      - REPORT_MARKING=${REPORT_MARKING:?}
+      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI if it moves to https (pycti default off, warns)
+    volumes:
+      - ../reports:/reports # the PDFs land in reports/ at the repo root (gitignored)
+    depends_on:
+      opencti:
+        condition: service_healthy
+
 secrets:
   connector_telegram_token:
     file: ./secrets/connector_telegram_token
@@ -361,6 +385,8 @@ secrets:
     file: ./secrets/connector_report-links_token
   connector_alerting_token:
     file: ./secrets/connector_alerting_token
+  connector_reporting_token:
+    file: ./secrets/connector_reporting_token
 
 volumes:
   esdata:
