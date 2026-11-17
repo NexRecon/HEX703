@@ -70,6 +70,10 @@ def test_manifest_resolves_connector_queries():
     assert tg["query"] is chats._QUERY and tg["variables"]["filters"] is chats._FILTERS
     (names,) = [o for o in ops if o["name"] == "telegram country names"]
     assert names["query"] is countries._QUERY
+    from connector_nvd_kev import kev
+
+    (k,) = [o for o in ops if o["name"] == "KEV CVEs without CVSS"]
+    assert k["query"] is kev._QUERY and k["variables"]["filters"] is kev._FILTERS
 
 
 def test_manifest_lists_every_deploy_script_call():

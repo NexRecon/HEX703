@@ -1,0 +1,13 @@
+# Allow-list: everything else (deploy/secrets, backups, .git, .venv) stays out of the build.
+*
+!pyproject.toml
+!uv.lock
+!libs/hex_common
+!connectors
+**/tests
+**/__pycache__
+**/.venv
+# A session or token file saved by hand inside connectors/ must never reach an image layer.
+**/*.session
+**/*token*
+**/*secret*

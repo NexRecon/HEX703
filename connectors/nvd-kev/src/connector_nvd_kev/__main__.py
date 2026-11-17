@@ -1,0 +1,87 @@
+"""Fill in NVD details for KEV CVEs that have none, then again every NVD_KEV_INTERVAL_HOURS.
+
+    OPENCTI_TOKEN_FILE=... NVD_API_KEY_FILE=... uv run python -m connector_nvd_kev
+
+Setup and settings: README.md.
+"""
+
+import logging
+import time
+
+import pycti
+
+from connector_nvd_kev import kev, nvd, stix
+from hex_common import settings
+
+log = logging.getLogger("connector_nvd_kev")
+BATCH = 50  # vulnerabilities per bundle
+GIVE_UP = 5  # failures in a row that end the pass: NVD down or the key refused (403)
+
+
+def enrich(api_query, client: nvd.NvdClient, send) -> dict:
+    """One pass. `api_query`: anything with .query (pycti client); `send(bundle_json)` imports."""
+    counts = {"looked up": 0, "enriched": 0, "not in NVD": 0, "failed": 0}
+    found, in_a_row = [], 0
+    for cve_id in kev.missing(api_query):
+        counts["looked up"] += 1
+        try:
+            record = client.cve(cve_id)
+        except nvd.NvdError as e:
+            log.error("%s", e)
+            counts["failed"] += 1
+            in_a_row += 1
+            if in_a_row == GIVE_UP:
+                log.error(
+                    "%d NVD failures in a row: pass stopped (NVD down, or key refused)", in_a_row
+                )
+                break
+            continue
+        in_a_row = 0
+        if record is None:
+            counts["not in NVD"] += 1
+            continue
+        found.append(stix.vulnerability(record))
+        if len(found) == BATCH:
+            send(stix.bundle(found))
+            counts["enriched"] += len(found)
+            found = []
+    if found:
+        send(stix.bundle(found))
+        counts["enriched"] += len(found)
+    return counts
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    for noisy in ("api", "worker"):  # pycti logs every object it imports at INFO
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+    api = pycti.OpenCTIApiClient(
+        settings.get("OPENCTI_URL", "http://127.0.0.1:8080"),
+        settings.secret("OPENCTI_TOKEN"),
+        log_level="error",
+    )
+    key = settings.secret("NVD_API_KEY") if settings.get("NVD_API_KEY_FILE", "") else None
+    if not key:
+        log.warning("no NVD_API_KEY_FILE: NVD allows 5 requests per 30 s, about 10x slower")
+    client = nvd.NvdClient(key)
+    every = settings.get_int("NVD_KEV_INTERVAL_HOURS", 24) * 3600
+
+    def send(bundle_json: str) -> None:
+        api.stix2.import_bundle_from_json(bundle_json, update=True)
+
+    while True:
+        started = time.monotonic()
+        try:
+            counts = enrich(api, client, send)
+        except Exception as e:  # OpenCTI down for a moment: try again next pass
+            log.error("pass failed: %s: %s", type(e).__name__, e)
+        else:
+            took = round(time.monotonic() - started)
+            log.info(
+                "pass done in %d s: %s", took, ", ".join(f"{v} {k}" for k, v in counts.items())
+            )
+        time.sleep(every)
+
+
+if __name__ == "__main__":
+    main()

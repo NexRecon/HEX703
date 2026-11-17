@@ -10,7 +10,7 @@ pinned to `OPENCTI_VERSION` (D12). Each is off until its profile is listed in
 | `mitre` | MITRE ATT&CK: techniques, groups, software, mitigations (weekly) | none |
 | `kev` | CISA Known Exploited Vulnerabilities | none |
 | `epss` | EPSS score on every new Vulnerability (FIRST API, enrichment) | none |
-| `cve` | NVD CVEs: the last `CVE_MAX_DATE_RANGE` days on first start, then new and changed ones | `cve.env`: `CVE_API_KEY=<NVD key>` |
+| `cve` | NVD CVEs: the last `CVE_MAX_DATE_RANGE` days on first start, then new and changed ones; the full history only with `CVE_PULL_HISTORY=true` (below) | `cve.env`: `CVE_API_KEY=<NVD key>` |
 | `otx` | AlienVault OTX pulses since `ALIENVAULT_PULSE_START_TIMESTAMP` from the subscribed feeds | `otx.env`: `ALIENVAULT_API_KEY=<key>` |
 | `virustotal` | VirusTotal enrichment, on demand only (free key: 500 lookups/day) | `virustotal.env`: `VIRUSTOTAL_TOKEN=<key>` |
 | `ransomware` | Ransomware victim posts from ransomware.live (free API: its recent-victims list on first start, then new posts; no history pull; victim domains kept, leak-site domains and post links off, D10). Victims are not scored against the watchlist yet (#70) | none |
@@ -25,11 +25,28 @@ own OpenCTI user, never the admin token: `deploy/connector-user.sh` creates it (
 |---|---|---|
 | `telegram` | Messages naming a watchlist term in the Telegram chats listed in OpenCTI, text only (`connectors/telegram/README.md`) | `secrets/telegram_api_hash`, `secrets/telegram_session` (login step in the README), `secrets/connector_telegram_token` (`deploy/connector-user.sh telegram telegram asset-match`); `TELEGRAM_API_ID`, `TELEGRAM_POLL_SECONDS`, `TELEGRAM_FIRST_RUN_MESSAGES` in `.env` |
 
+| `nvd-kev` | NVD details (CVSS v3/v2, CWE, advisory links) for CISA KEV CVEs that have none, daily (`connectors/nvd-kev/README.md`) | `secrets/connector_nvd-kev_token` (`deploy/connector-user.sh --confidence 100 nvd-kev`), `secrets/nvd_api_key` (the `cve.env` key, raw); `NVD_KEV_INTERVAL_HOURS` in `.env` |
+
 After pulling a change to our connectors' code: `sudo docker compose -f deploy/docker-compose.yml up -d --build`.
 
 Keys: NVD at nvd.nist.gov/developers/request-an-api-key, OTX in the OTX account settings,
 VirusTotal in the account's API key page. Put the real value in the file with an editor;
 never a `CHANGE_ME` line (it stops the whole stack, `docs/SECRETS.md`).
+
+## Old CVEs: KEV details (b) or the full history (a)
+
+CISA keeps adding old CVEs to KEV; outside the `cve` import window they have no CVSS or
+advisory links (#77). Two ways to fill them:
+
+- **(b) light, the default:** the `nvd-kev` profile looks up only the KEV CVEs that lack a
+  score, one NVD request each. Measured on dev: 1,389 CVEs in 24 minutes on the first pass, then a
+  handful a day (`connectors/nvd-kev/README.md`).
+- **(a) full history, for the prod PC:** `CVE_PULL_HISTORY=true` and `CVE_HISTORY_START_YEAR`
+  (default 2019; CVSS 3.1 dates from 2019) in `deploy/.env`, then
+  `sudo docker compose -f deploy/docker-compose.yml up -d connector-cve`. The connector then
+  imports every CVE since that year once, about 30,000-40,000 a year (hundreds of thousands
+  of queue messages): give it the prod PC's workers (`WORKER_REPLICAS`), watch the queue
+  (`#14`), and set it back to `false` afterwards. With (a) done, `nvd-kev` finds little left.
 
 ## Turn one on
 

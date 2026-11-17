@@ -20,6 +20,12 @@
       "variables": { "after": null }
     },
     {
+      "name": "KEV CVEs without CVSS",
+      "used_by": "connectors/nvd-kev/src/connector_nvd_kev/kev.py",
+      "python": "connector_nvd_kev.kev:_QUERY",
+      "variables": { "filters": "connector_nvd_kev.kev:_FILTERS", "after": null }
+    },
+    {
       "name": "API answers",
       "used_by": "deploy/lib.sh (api_init)",
       "query": "{ about { version } }"
@@ -114,14 +120,14 @@
     {
       "name": "find connector user",
       "used_by": "deploy/connector-user.sh",
-      "query": "query($s: String) { users(search: $s, first: 50) { edges { node { id user_email groups { edges { node { id } } } } } } }",
+      "query": "query($s: String) { users(search: $s, first: 50) { edges { node { id user_email user_confidence_level { max_confidence } groups { edges { node { id } } } } } } }",
       "variables": {"s": "connector-telegram@hex703.local"}
     },
     {
       "name": "create connector user",
       "used_by": "deploy/connector-user.sh",
       "query": "mutation($i: UserAddInput!) { userAdd(input: $i) { id } }",
-      "variables": {"i": {"name": "connector-telegram", "user_email": "connector-telegram@hex703.local", "user_service_account": true, "prevent_default_groups": true, "groups": ["00000000-0000-0000-0000-000000000000"]}}
+      "variables": {"i": {"name": "connector-telegram", "user_email": "connector-telegram@hex703.local", "user_service_account": true, "prevent_default_groups": true, "groups": ["00000000-0000-0000-0000-000000000000"], "user_confidence_level": {"max_confidence": 100, "overrides": []}}}
     },
     {
       "name": "add the connector user to its group",
@@ -134,6 +140,12 @@
       "used_by": "deploy/connector-user.sh",
       "query": "mutation($u: ID!, $i: UserTokenAddInput!) { userAdminTokenAdd(userId: $u, input: $i) { plaintext_token } }",
       "variables": {"u": "00000000-0000-0000-0000-000000000000", "i": {"name": "hex703 telegram", "duration": "UNLIMITED"}}
+    },
+    {
+      "name": "set the connector user's confidence",
+      "used_by": "deploy/connector-user.sh",
+      "query": "mutation($id: ID!, $c: Any) { userEdit(id: $id) { fieldPatch(input: [{key: \"user_confidence_level\", value: [$c]}]) { id } } }",
+      "variables": {"id": "00000000-0000-0000-0000-000000000000", "c": {"max_confidence": 100, "overrides": []}}
     }
   ]
 }
