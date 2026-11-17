@@ -79,6 +79,10 @@ def test_manifest_resolves_connector_queries():
 
     (st,) = [o for o in ops if o["name"] == "find the alerting live stream"]
     assert st["query"] is stream._FIND
+    from service_alerting import lookback
+
+    (lb,) = [o for o in ops if o["name"] == "stored objects naming a new alert term"]
+    assert lb["query"] is lookback._QUERY and lb["variables"]["filters"] is lookback._FILTERS
     from connector_report_links import reports
 
     (rl,) = [o for o in ops if o["name"] == "reports without links"]
