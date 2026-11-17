@@ -45,3 +45,6 @@ write minio.env "MINIO_ROOT_USER=$minio_user
 MINIO_ROOT_PASSWORD=$minio_pass"
 write rabbitmq.env "RABBITMQ_DEFAULT_USER=$rabbit_user
 RABBITMQ_DEFAULT_PASS=$rabbit_pass"
+# Our own connectors read the admin token as a raw file (OPENCTI_TOKEN_FILE, D11). Taken from
+# worker.env, so installs made before this file existed get it on the next run too.
+write opencti_token "$(sed -n 's/^OPENCTI_TOKEN=//p' secrets/worker.env)"
