@@ -57,3 +57,14 @@ def test_state_point_round_trip_and_first_run_window(tmp_path):
     assert app.load_since(p, 30) < "2026-12-31"
     app.save_since(p, "2026-11-02T00:00:00Z")
     assert app.load_since(p, 30) == "2026-11-02T00:00:00Z"
+
+
+def test_an_extraction_error_is_one_failed_report_not_a_stuck_pass(monkeypatch):
+    def boom(text, known):
+        if "Hiring" in text:
+            raise ValueError("bad input")
+        return [], ["vulnerability--x"]
+
+    monkeypatch.setattr(app.links, "objects", boom)
+    since, counts = app.scan(Api(NODES), "2026-10-01T00:00:00Z", [], lambda r, n, i: None)
+    assert counts["failed"] == 1 and counts["linked"] == 2 and since == "2026-11-03T00:00:00Z"

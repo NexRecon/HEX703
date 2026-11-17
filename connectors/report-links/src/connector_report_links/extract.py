@@ -43,13 +43,20 @@ class Found:
 def refang(token: str) -> str:
     for pattern, plain in _REFANG:
         token = pattern.sub(plain, token)
-    return token.strip(".:!?([{").rstrip(")]}") if "(" not in token else token.strip(".:!?")
+    token = token.lstrip("([{")
+    # trailing prose punctuation, and a closing bracket only when it closes nothing inside
+    while token and (
+        token[-1] in ".:!?"
+        or (token[-1] in ")]}" and token.count("(") < token.count(")") + (token[-1] != ")"))
+    ):
+        token = token[:-1]
+    return token
 
 
 def _host(value: str) -> str | None:
     """A public IPv4 (port dropped) or a domain that is not a file name, else None."""
     host = value.split("/", 1)[0].lower()
-    if re.fullmatch(r"[\d.]+:\d{1,5}", host):
+    if re.fullmatch(r"[^:]+:\d{1,5}", host):  # drop a port, for an IP or a domain
         host = host.rsplit(":", 1)[0]
     try:
         ip = ipaddress.IPv4Address(host)
@@ -64,7 +71,8 @@ def indicators(text: str) -> Found:
     found = Found()
     tokens = [t for t in _SPLIT.split(text) if t]
     if _IOC_WORDS.search(text):
-        for t in dict.fromkeys(t.strip(".:()[]").lower() for t in tokens):
+        parts = (p for t in tokens for p in re.split(r"[:=]", t))  # SHA256:<hash>, md5=<hash>
+        for t in dict.fromkeys(p.strip(".()[]").lower() for p in parts):
             if len(t) in HASHES and _HASH.fullmatch(t) and re.search("[a-f]", t):
                 found.hashes.setdefault(HASHES[len(t)], []).append(t)
     for token in dict.fromkeys(t for t in tokens if _MARK.search(t)):

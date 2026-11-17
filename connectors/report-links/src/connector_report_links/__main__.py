@@ -26,14 +26,15 @@ def scan(api, since: str, known, link, save=lambda since: None) -> tuple[str, di
     fails is logged and passed over, so one bad report cannot stop the others."""
     counts = {"reports": 0, "linked": 0, "objects": 0, "failed": 0}
     for r in reports.newer_than(api, since):
-        new, ids = links.objects(f"{r['name']}\n{r.get('description') or ''}", known)
-        if ids:
-            try:
+        try:
+            new, ids = links.objects(f"{r['name']}\n{r.get('description') or ''}", known)
+            if ids:
                 link(r["id"], new, ids)
-            except Exception as e:  # e.g. a value OpenCTI rejects: tell, move on
-                log.error("report %s (%s): %s: %s", r["id"], r["name"][:60], type(e).__name__, e)
-                counts["failed"] += 1
-            else:
+        except Exception as e:  # e.g. a value OpenCTI rejects: tell, move on
+            log.error("report %s (%s): %s: %s", r["id"], r["name"][:60], type(e).__name__, e)
+            counts["failed"] += 1
+        else:
+            if ids:
                 counts["linked"] += 1
                 counts["objects"] += len(ids)
         counts["reports"] += 1
@@ -69,7 +70,9 @@ def main() -> None:
 
     def link(report_id: str, new: list, ids: list[str]) -> None:
         if new:
-            api.stix2.import_bundle_from_json(links.bundle(new), update=True)
+            # update=False: new objects are created; existing ones (a CVE, an observable another
+            # source made) are only linked, never overwritten
+            api.stix2.import_bundle_from_json(links.bundle(new), update=False)
         for ref in ids:
             api.report.add_stix_object_or_stix_relationship(
                 id=report_id, stixObjectOrStixRelationshipId=ref

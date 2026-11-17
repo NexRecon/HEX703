@@ -45,3 +45,15 @@ def test_long_unbroken_text_stays_fast():
     start = time.monotonic()
     indicators("hash " + "a" * 100_000 + " " + "b[.]" * 20_000)
     assert time.monotonic() - start < 2
+
+
+def test_indicators_in_brackets_and_domains_with_a_port():
+    f = indicators("See (evil[.]com) and (hxxp://evil[.]com:8080/gate.php) or [bad[.]org:443].")
+    assert f.domains == ["evil.com", "bad.org"]
+    assert f.urls == ["http://evil.com:8080/gate.php"]
+    assert refang("hxxps://en[.]example/wiki/A_(b)") == "https://en.example/wiki/A_(b)"
+
+
+def test_hash_after_a_label_with_colon_or_equals():
+    f = indicators("IOCs: SHA256:" + "c" * 64 + " md5=" + "d" * 32)
+    assert f.hashes == {"SHA-256": ["c" * 64], "MD5": ["d" * 32]}
