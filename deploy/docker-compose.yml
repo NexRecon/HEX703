@@ -254,8 +254,42 @@ services:
       - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI/RabbitMQ if they move to https (pycti default off, warns)
       - CONFIG_COMPANIES_FILE_URL=${DATASETS_COMPANIES_FILE_URL:-} # empty or unset = off
 
+  connector-telegram: # our connector (connectors/telegram): watchlist hits in listed chats, text only (D10)
+    build:
+      context: ..
+      dockerfile: connectors/telegram/Dockerfile
+    image: hex703/connector-telegram:${OPENCTI_VERSION:?} # built here, tagged with the pycti it pins
+    profiles: [telegram]
+    logging: *logging
+    restart: always
+    # Only its own three files, mounted read-only under /run/secrets (D11).
+    secrets: [opencti_token, telegram_api_hash, telegram_session]
+    environment:
+      - OPENCTI_URL=http://opencti:8080
+      - OPENCTI_TOKEN_FILE=/run/secrets/opencti_token
+      - TELEGRAM_API_ID=${TELEGRAM_API_ID:-} # empty until Telegram is set up; the connector refuses to start
+      - TELEGRAM_API_HASH_FILE=/run/secrets/telegram_api_hash
+      - TELEGRAM_SESSION_FILE=/run/secrets/telegram_session
+      - TELEGRAM_POLL_SECONDS=${TELEGRAM_POLL_SECONDS:?}
+      - TELEGRAM_FIRST_RUN_MESSAGES=${TELEGRAM_FIRST_RUN_MESSAGES:?}
+      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI if it moves to https (pycti default off, warns)
+    volumes:
+      - telegramstate:/state # newest message id per chat, so a restart reads no old messages
+    depends_on:
+      opencti:
+        condition: service_healthy
+
+secrets:
+  opencti_token:
+    file: ./secrets/opencti_token
+  telegram_api_hash:
+    file: ./secrets/telegram_api_hash
+  telegram_session:
+    file: ./secrets/telegram_session
+
 volumes:
   esdata:
   s3data:
   redisdata:
   amqpdata:
+  telegramstate:
