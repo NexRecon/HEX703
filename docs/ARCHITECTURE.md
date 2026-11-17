@@ -30,7 +30,9 @@
 
 ## Repository layout and lanes
 
-Each top-level folder is a **lane**. One PR stays in one lane (plus its tests).
+Each top-level folder is a **lane**. One PR stays in one lane (plus its tests). A PR may also
+add or change its own texts in `locales/en.json` and `locales/ar.json` (AGENTS.md puts every
+user-facing string there); that stays within its lane.
 
 | Folder | Lane | What lives here |
 |---|---|---|
