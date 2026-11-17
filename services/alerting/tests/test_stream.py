@@ -24,3 +24,34 @@ def test_find_takes_the_exact_name_only():
             return {"data": {"streamCollections": {"edges": edges}}}
 
     assert stream.find(Api()) == "id-1"
+
+
+def test_an_unreadable_event_is_skipped_but_its_id_moves_the_point():
+    lines = [
+        "id: 5-0",
+        "event: create",
+        "data: {not json",
+        "",
+        "id: 6-0",
+        "event: create",
+        'data: {"a": 1}',
+        "",
+    ]  # noqa: E501
+    assert list(stream.events(lines)) == [("5-0", None, {}), ("6-0", "create", {"a": 1})]
+
+
+def test_stream_is_read_as_utf8_whatever_the_server_declares():
+    class Resp:
+        encoding = "ISO-8859-1"
+
+        def raise_for_status(self):
+            pass
+
+        def iter_lines(self, decode_unicode):
+            return iter([self.encoding])
+
+    class Session:
+        def get(self, *a, **k):
+            return Resp()
+
+    assert list(stream.connect(Session(), "http://x", "s", "t", None)) == ["utf-8"]

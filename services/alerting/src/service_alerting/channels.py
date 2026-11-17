@@ -1,4 +1,4 @@
-"""Who gets an alert: named channels from the environment (deploy/.env).
+"""Who gets an alert: named channels from the environment (deploy/alert-channels.env).
 
 A watchlist term labelled `alert:<name>` (in OpenCTI, D9) sends its alerts to channel <name>.
 Each channel is one setting listing its destinations:

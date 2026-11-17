@@ -5,6 +5,9 @@ stream collection (`/stream/<id>`) that names its user as a member (README.md, S
 """
 
 import json
+import logging
+
+log = logging.getLogger(__name__)
 
 STREAM_NAME = "hex703 alerting"
 
@@ -25,7 +28,11 @@ def events(lines):
     for line in lines:
         if line == "":
             if data:
-                yield event_id, kind, json.loads("\n".join(data))
+                try:
+                    yield event_id, kind, json.loads("\n".join(data))
+                except json.JSONDecodeError:  # one bad event must not stall the stream on it
+                    log.warning("skipped unreadable stream event %s", event_id)
+                    yield event_id, None, {}
             event_id, kind, data = None, None, []
         elif line.startswith("id:"):
             event_id = line[3:].strip()
@@ -46,4 +53,5 @@ def connect(session, base_url: str, stream_id: str, token: str, start: str | Non
         timeout=(10, 120),  # read timeout: OpenCTI sends a heartbeat well within this
     )
     r.raise_for_status()
+    r.encoding = "utf-8"  # without a charset, requests would read text/* as Latin-1 (Arabic lost)
     return r.iter_lines(decode_unicode=True)
