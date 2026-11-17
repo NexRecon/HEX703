@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Offline tests for connector-user.sh against a fake OpenCTI (curl replaced on PATH). Run by CI.
+# Checks: only the intended capabilities, a service account outside the default groups, the
+# token in a 600 file and never printed, kept on re-run, bad input and placeholders refused.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+fail() { echo "FAIL: $*" >&2; exit 1; }
+t=$(mktemp -d)
+trap 'rm -rf "$t"' EXIT
+export HEX_DEPLOY_DIR="$t" HEX_API_WAIT=5 FAKE_LOG="$t/requests" FAKE_STATE="$t/state"
+mkdir -p "$t/secrets" "$t/bin" "$t/state"
+echo "OPENCTI_PORT=8080" >"$t/.env"
+
+# Fake OpenCTI: answers by what the query asks and logs every request body. It remembers what
+# was created (role, group, user, capabilities, roles, markings, memberships); every search also
+# returns a near-miss decoy, so the exact-name filter and the skip-if-present paths are exercised.
+cat >"$t/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+body=$(cat); echo "$body" >>"$FAKE_LOG"
+q=$(jq -r .query <<<"$body"); s="$FAKE_STATE"
+has() { [ -e "$s/$1" ]; }
+list() { jq -Rn --arg k "$2" '[inputs | select(length > 0) | {($k): .}]' <"$s/$1" 2>/dev/null || echo '[]'; }
+case $q in
+  *"about {"*) echo '{"data":{"about":{"version":"7"}}}' ;;
+  *"roles(search"*)
+    mine='[]'; has role && mine=$(jq -nc --argjson c "$(list caps name)" '[{node: {id: "role-1", name: "hex703 connector", capabilities: $c}}]')
+    jq -nc --argjson m "$mine" '{data: {roles: {edges: ([{node: {id: "decoy", name: "hex703 connector old", capabilities: []}}] + $m)}}}' ;;
+  *roleAdd*) touch "$s/role"; echo '{"data":{"roleAdd":{"id":"role-1"}}}' ;;
+  *"capabilities(first"*) echo '{"data":{"capabilities":{"edges":[{"node":{"id":"c-bypass","name":"BYPASS"}},{"node":{"id":"c-know","name":"KNOWLEDGE"}},{"node":{"id":"c-upd","name":"KNOWLEDGE_KNUPDATE"}},{"node":{"id":"c-del","name":"KNOWLEDGE_KNUPDATE_KNDELETE"}},{"node":{"id":"c-labels","name":"SETTINGS_SETLABELS"}},{"node":{"id":"c-token","name":"APIACCESS_USETOKEN"}}]}}}' ;;
+  *roleEdit*)
+    declare -A n=([c-know]=KNOWLEDGE [c-upd]=KNOWLEDGE_KNUPDATE [c-token]=APIACCESS_USETOKEN [c-del]=KNOWLEDGE_KNUPDATE_KNDELETE [c-labels]=SETTINGS_SETLABELS [c-bypass]=BYPASS)
+    echo "${n[$(jq -r .variables.c <<<"$body")]}" >>"$s/caps"; echo '{"data":{"roleEdit":{"relationAdd":{"id":"x"}}}}' ;;
+  *"groups(search"*)
+    mine='[]'; has group && mine=$(jq -nc --argjson r "$(list roles id)" --argjson m "$(list marks id)" '[{node: {id: "group-1", name: "hex703 connectors", roles: {edges: ($r | map({node: .}))}, allowed_marking: $m}}]')
+    jq -nc --argjson m "$mine" '{data: {groups: {edges: ([{node: {id: "decoy", name: "hex703 connectors x", roles: {edges: []}, allowed_marking: []}}] + $m)}}}' ;;
+  *groupAdd*) touch "$s/group"; echo '{"data":{"groupAdd":{"id":"group-1"}}}' ;;
+  *groupEdit*)
+    r=$(jq -r '.variables.r // empty' <<<"$body"); m=$(jq -r '.variables.m // empty' <<<"$body")
+    if [ -n "$r" ]; then echo "$r" >>"$s/roles"; fi
+    if [ -n "$m" ]; then echo "$m" >>"$s/marks"; fi
+    echo '{"data":{"groupEdit":{"relationAdd":{"id":"x"}}}}' ;;
+  *"markingDefinitions(first"*) echo '{"data":{"markingDefinitions":{"edges":[{"node":{"id":"m-clear","definition":"TLP:CLEAR"}}]}}}' ;;
+  *labelAdd*) echo '{"data":{"labelAdd":{"id":"l-1"}}}' ;;
+  *"users(search"*)
+    mine='[]'; has user && mine=$(jq -nc --argjson g "$(list groups id)" '[{node: {id: "user-1", user_email: "connector-telegram@hex703.local", groups: {edges: ($g | map({node: .}))}}}]')
+    jq -nc --argjson m "$mine" '{data: {users: {edges: ([{node: {id: "decoy", user_email: "x-connector-telegram@hex703.local", groups: {edges: []}}}] + $m)}}}' ;;
+  *userAdminTokenAdd*) echo '{"data":{"userAdminTokenAdd":{"plaintext_token":"FAKE-SECRET-TOKEN"}}}' ;;
+  *userAdd*) touch "$s/user"; jq -r '.variables.i.groups[]' <<<"$body" >>"$s/groups"; echo '{"data":{"userAdd":{"id":"user-1"}}}' ;;
+  *userEdit*) jq -r .variables.g <<<"$body" >>"$s/groups"; echo '{"data":{"userEdit":{"relationAdd":{"id":"x"}}}}' ;;
+  *) echo '{"errors":[{"message":"fake: unexpected query"}]}' ;;
+esac
+EOF
+chmod +x "$t/bin/curl"
+export PATH="$t/bin:$PATH"
+run() { "$here/connector-user.sh" "$@"; }
+
+# Refusals before any API call.
+run "Bad Name" >/dev/null 2>&1 && fail "accepted an invalid connector name"
+echo "APP__ADMIN__TOKEN=CHANGE_ME_token" >"$t/secrets/opencti.env"
+out=$(run telegram 2>&1) && fail "ran with a placeholder admin token"
+grep -q placeholder <<<"$out" || fail "placeholder token not named: $out"
+[ ! -e "$FAKE_LOG" ] || fail "called the API before the checks"
+
+echo "APP__ADMIN__TOKEN=admin-token" >"$t/secrets/opencti.env"
+echo CHANGE_ME >"$t/secrets/connector_telegram_token"; chmod 644 "$t/secrets/connector_telegram_token"
+out=$(run telegram telegram asset-match 2>&1)
+tok="$t/secrets/connector_telegram_token"
+[ "$(cat "$tok")" = FAKE-SECRET-TOKEN ] || fail "token file does not hold the token"
+[ "$(stat -c %a "$tok")" = 600 ] || fail "token file is not 600 (it replaced a 644 placeholder)"
+grep -q FAKE-SECRET-TOKEN <<<"$out" && fail "the token was printed (stdout or stderr)"
+caps=$(jq -r 'select(.query | test("roleEdit")) | .variables.c' "$FAKE_LOG" | sort | tr '\n' ' ')
+[ "$caps" = "c-know c-token c-upd " ] || fail "role got capabilities '$caps', want KNOWLEDGE, KNOWLEDGE_KNUPDATE, APIACCESS_USETOKEN"
+jq -e 'select(.query | test("userAdd")) | .variables.i | .user_service_account and .prevent_default_groups and .groups == ["group-1"]' "$FAKE_LOG" >/dev/null ||
+  fail "user is not a service account in only the connector group"
+jq -e 'select(.query | test("groupEdit")) | select(.variables.m == "m-clear")' "$FAKE_LOG" >/dev/null || fail "group may not read the marking"
+[ "$(jq -r 'select(.query | test("labelAdd")) | .variables.v' "$FAKE_LOG" | tr '\n' ' ')" = "telegram asset-match " ] || fail "labels not created"
+
+: >"$FAKE_LOG"
+out=$(run telegram 2>&1)
+grep -q '^kept    secrets/connector_telegram_token' <<<"$out" || fail "re-run did not keep the token: $out"
+grep -q userAdminTokenAdd "$FAKE_LOG" && fail "re-run created a second token"
+again=$(jq -r '.query | scan("roleAdd|groupAdd|userAdd[(]|roleEdit|groupEdit|userEdit")' "$FAKE_LOG" | sort -u | tr '\n' ' ')
+[ -z "$again" ] || fail "re-run changed what exists: $again"
+[ "$(cat "$tok")" = FAKE-SECRET-TOKEN ] || fail "re-run changed the token file"
+echo "connector-user.sh: all tests passed"

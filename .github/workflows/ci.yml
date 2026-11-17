@@ -47,6 +47,8 @@ jobs:
         run: deploy/test-retention.sh
       - name: secrets-check tests
         run: deploy/test-secrets-check.sh
+      - name: connector-user tests
+        run: deploy/test-connector-user.sh
       - name: alert tests
         run: deploy/test-alert.sh
       - name: Compose file is valid with the example settings

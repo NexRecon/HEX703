@@ -86,12 +86,20 @@ country.
 
 ## Run
 
-As a service: put the API id in `TELEGRAM_API_ID` in `deploy/.env`, add `telegram` to
+As a service: create its own OpenCTI user and token once (read and create/update knowledge;
+no delete, merge or admin rights), with the labels it puts on reports:
+
+```bash
+deploy/connector-user.sh telegram telegram asset-match   # writes deploy/secrets/connector_telegram_token
+```
+
+Then put the API id in `TELEGRAM_API_ID` in `deploy/.env`, add `telegram` to
 `COMPOSE_PROFILES`, then `sudo docker compose -f deploy/docker-compose.yml up -d`
 (`docs/connectors.md`). The state file lives in the `telegramstate` volume, so a restart reads
 no old messages. By hand, for a test:
 
-`OPENCTI_TOKEN_FILE` is a file holding an OpenCTI API token, the raw value only.
+`OPENCTI_TOKEN_FILE` is a file holding an OpenCTI API token, the raw value only (use
+`deploy/secrets/connector_telegram_token`).
 
 ```bash
 OPENCTI_TOKEN_FILE=<token file> TELEGRAM_API_ID=<id> \
