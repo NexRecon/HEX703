@@ -1,0 +1,74 @@
+# connector-telegram
+
+Reads the Telegram groups and channels listed in OpenCTI with a dedicated company
+account, and sends every message that names a watchlist term (D9) to OpenCTI: one Report
+per message, with the message text, a link back to it on t.me, and a link to the chat's
+Channel object. Messages that match nothing are not stored anywhere.
+
+**Text only (D10).** It never downloads a file, photo or any media. The Telegram client is
+wrapped so that every download call raises, and each message is reduced to id, date and
+text before anything else sees it (`tests/test_collect.py` proves both).
+
+## Security notes
+
+- **Account:** use a dedicated company Telegram account on a company phone number, never a
+  person's own. It must already be a member of private groups: the collector never joins,
+  leaves or posts; it only reads.
+- **The session file is the account.** Anyone holding `deploy/secrets/telegram_session`
+  can read and write as that account. It stays `600` under `deploy/secrets/`, is never
+  printed, pasted or committed. To revoke it: Telegram > Settings > Devices > end the
+  session, then delete the file and log in again.
+- **Rate limits:** one pass every `TELEGRAM_POLL_SECONDS` (5 minutes by default), only
+  messages newer than the last one read. Telethon waits out Telegram's flood limits by
+  itself; keep the list of chats and the poll rate modest, or Telegram may limit the account.
+- **What is stored:** in OpenCTI, the full text of matching messages (it can hold personal
+  data and leaked details; OpenCTI's access rules and retention apply). On disk, only the
+  state file: the newest message id per chat, no text.
+
+## Setup
+
+1. API id and hash for the account: log in at https://my.telegram.org > API development
+   tools. The hash is a secret, the id is not:
+
+   ```bash
+   printf 'CHANGE_ME' > deploy/secrets/telegram_api_hash && chmod 600 deploy/secrets/telegram_api_hash
+   # replace CHANGE_ME with the hash in an editor; never paste it into chat or a command line
+   ```
+
+2. Log in once (asks for the phone number, the code Telegram sends, the 2FA password):
+
+   ```bash
+   TELEGRAM_API_ID=<id> TELEGRAM_API_HASH_FILE=deploy/secrets/telegram_api_hash \
+   TELEGRAM_SESSION_FILE=deploy/secrets/telegram_session \
+   uv run python -m connector_telegram.login
+   ```
+
+3. List the chats in OpenCTI: Arsenal > Channels > create one per chat, label it
+   `hex-telegram`, and put the chat in the name or an alias: `@username`,
+   `t.me/username`, or `-100...` (a private group's id). Invite links do not work: join
+   with the account first.
+
+## Run
+
+`OPENCTI_TOKEN_FILE` is a file holding an OpenCTI API token, the raw value only.
+
+```bash
+OPENCTI_TOKEN_FILE=<token file> TELEGRAM_API_ID=<id> \
+TELEGRAM_API_HASH_FILE=deploy/secrets/telegram_api_hash \
+TELEGRAM_SESSION_FILE=deploy/secrets/telegram_session \
+uv run python -m connector_telegram
+```
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `OPENCTI_URL` | `http://127.0.0.1:8080` | OpenCTI API |
+| `OPENCTI_TOKEN_FILE` | — | file with an OpenCTI API token |
+| `TELEGRAM_API_ID` | — | the account's API id |
+| `TELEGRAM_API_HASH_FILE` | — | file with the API hash; `CHANGE_ME` is refused |
+| `TELEGRAM_SESSION_FILE` | — | file with the session written by the login step |
+| `TELEGRAM_POLL_SECONDS` | `300` | pause between passes |
+| `TELEGRAM_FIRST_RUN_MESSAGES` | `200` | newest messages read from a chat seen for the first time |
+| `TELEGRAM_STATE_FILE` | `telegram-state.json` | newest message id read per chat |
+
+The watchlist and the chat list are read again on every pass, so changes in OpenCTI apply
+without a restart. Running it as a compose service comes with its own deploy issue.
