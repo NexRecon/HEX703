@@ -75,6 +75,10 @@ def test_manifest_resolves_connector_queries():
 
     (k,) = [o for o in ops if o["name"] == "KEV CVEs without CVSS"]
     assert k["query"] is kev._QUERY and k["variables"]["filters"] is kev._FILTERS
+    from service_alerting import stream
+
+    (st,) = [o for o in ops if o["name"] == "find the alerting live stream"]
+    assert st["query"] is stream._FIND
     from connector_report_links import reports
 
     (rl,) = [o for o in ops if o["name"] == "reports without links"]

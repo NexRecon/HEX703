@@ -1,0 +1,76 @@
+from hex_common.watchlist import Term
+from service_alerting import rules
+
+EXT = "extension-definition--ea279b3e-5c71-4632-ac08-831c66a786ba"
+
+
+def obj(stix_type="report", score=None, labels=None, **fields):
+    ext = {"id": "internal-1", "type": "Report", "score": score, "labels": labels}
+    return {"id": f"{stix_type}--1", "type": stix_type, "extensions": {EXT: ext}, **fields}
+
+
+DOMAIN = Term("domain", "example.com", alerts=frozenset({"soc"}))
+ORG = Term("organization", "Acme Corp", alerts=frozenset({"owner", "soc"}))
+SILENT = Term("keyword", "acme", alerts=frozenset())  # watched, no alert label
+
+
+def test_domain_term_matches_subdomain_in_report_text():
+    (a,) = rules.alerts(obj(name="Leak", description="dump of vpn.example.com users"), [DOMAIN])
+    assert a.term == "domain 'example.com'" and a.channels == ("soc",)
+    assert a.object_id == "internal-1" and a.key == "domain:example.com|report--1"
+
+
+def test_observable_value_and_organization_name_match():
+    assert rules.alerts(obj("domain-name", value="mail.example.com"), [DOMAIN])
+    (a,) = rules.alerts(obj("identity", name="Acme Corp"), [ORG])
+    assert a.channels == ("owner", "soc")
+
+
+def test_arabic_keyword_with_joined_particle():
+    syria = Term("keyword", "\u0633\u0648\u0631\u064a\u0627", alerts=frozenset({"owner"}))
+    assert rules.alerts(
+        obj(name="\u0647\u062c\u0648\u0645 \u0628\u0633\u0648\u0631\u064a\u0627"), [syria]
+    )  # noqa: E501
+
+
+def test_term_without_alert_label_raises_nothing():
+    assert rules.alerts(obj(name="acme leaked"), [SILENT]) == []
+
+
+def test_min_score_threshold():
+    strict = Term("domain", "example.com", alerts=frozenset({"soc"}), min_score=70)
+    assert rules.alerts(obj(score=80, value="example.com"), [strict])
+    assert rules.alerts(obj(score=60, value="example.com"), [strict]) == []
+    assert rules.alerts(obj(value="example.com"), [strict]) == []  # no score: below any threshold
+    assert rules.alerts(obj(confidence=90, value="example.com"), [strict])  # confidence as score
+
+
+def test_watchlist_objects_themselves_raise_nothing():
+    assert (
+        rules.alerts(obj("domain-name", value="example.com", labels=["hex-watch"]), [DOMAIN]) == []
+    )  # noqa: E501
+    assert (
+        rules.alerts(obj("domain-name", value="example.com", **{"labels": ["HEX-WATCH"]}), [DOMAIN])
+        == []
+    )  # noqa: E501
+
+
+def test_object_without_text_raises_nothing():
+    assert rules.alerts(obj("relationship"), [DOMAIN]) == []
+
+
+def test_watchlist_observable_with_labels_in_its_second_extension_raises_nothing():
+    # the shape of a Domain-Name create event on the live stream (7.261109.0)
+    term_obj = {
+        "id": "domain-name--1",
+        "type": "domain-name",
+        "value": "example.com",
+        "extensions": {
+            EXT: {"id": "internal-9", "type": "Domain-Name", "labels_ids": ["l1", "l2"]},
+            "extension-definition--sco": {"labels": ["hex-watch", "alert:soc"], "score": 50},
+        },
+    }
+    assert rules.alerts(term_obj, [DOMAIN]) == []
+    term_obj["extensions"]["extension-definition--sco"]["labels"] = []
+    (a,) = rules.alerts(term_obj, [DOMAIN])  # same observable, not on the watchlist
+    assert a.object_id == "internal-9" and a.score == 50

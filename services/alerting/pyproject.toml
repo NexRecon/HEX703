@@ -1,0 +1,13 @@
+[project]
+name = "service-alerting"
+version = "0.0.0"
+description = "HEX703 service: OpenCTI live stream -> watchlist rules -> alerts (#16)"
+requires-python = "==3.12.*"
+dependencies = ["hex-common", "pycti==7.261109.0", "requests==2.33.1"]
+
+[tool.uv.sources]
+hex-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build==0.13.7"]
+build-backend = "uv_build"

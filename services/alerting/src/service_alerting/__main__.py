@@ -1,0 +1,109 @@
+"""Watch OpenCTI's live stream and raise alerts by the watchlist rules (#16). Setup: README.md.
+
+OPENCTI_TOKEN_FILE=... uv run python -m service_alerting
+"""
+
+import json
+import logging
+import os
+import time
+from pathlib import Path
+
+import pycti
+import requests
+
+from hex_common import settings, watchlist
+from service_alerting import channels, rules, stream
+
+log = logging.getLogger("service_alerting")
+
+
+class State:
+    """Last stream event handled and the alerts already raised, in one JSON file.
+
+    shortcut: `raised` only grows (alerts are rare); prune old keys if it ever gets large."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        data = json.loads(path.read_text()) if path.is_file() else {}
+        self.last_event: str | None = data.get("last_event")
+        self.raised: set[str] = set(data.get("raised", []))
+
+    def save(self) -> None:
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"last_event": self.last_event, "raised": sorted(self.raised)}))
+        os.replace(tmp, self.path)
+
+
+def handle(event: tuple, terms, known: dict, state: State, deliver) -> int:
+    """One stream event: deliver the alerts it raises, each once. Returns how many."""
+    event_id, kind, data = event
+    sent = 0
+    if kind == "create" and isinstance(data.get("data"), dict):
+        for a in rules.alerts(data["data"], terms):
+            if a.key in state.raised:
+                continue
+            for name in a.channels:
+                if name not in known:
+                    log.warning(
+                        "term %s: alert:%s names no ALERT_CHANNEL_%s", a.term, name, name.upper()
+                    )
+            deliver(a, {n: known[n] for n in a.channels if n in known})
+            state.raised.add(a.key)
+            sent += 1
+    if event_id:
+        state.last_event = event_id
+    return sent
+
+
+def log_delivery(base_url: str):
+    def deliver(alert: rules.Alert, destinations: dict) -> None:
+        log.info(
+            "ALERT %s matched %s %r (score %s) %s/dashboard/id/%s -> %s",
+            alert.term, alert.object_type, alert.object_name, alert.score,
+            base_url, alert.object_id, destinations or "no destination",
+        )  # fmt: skip
+
+    return deliver
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    for noisy in ("api", "worker"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+    url = settings.get("OPENCTI_URL", "http://127.0.0.1:8080")
+    token = settings.secret("OPENCTI_TOKEN")
+    api = pycti.OpenCTIApiClient(url, token, log_level="error")
+    known = channels.read()
+    log.info("channels: %s", ", ".join(sorted(known)) or "none configured")
+    state = State(Path(settings.get("ALERT_STATE_FILE", "alerting-state.json")))
+    refresh = settings.get_int("ALERT_WATCHLIST_REFRESH_SECONDS", 60)
+    deliver = log_delivery(settings.get("ALERT_OPENCTI_BASE_URL", url))
+    session = requests.Session()
+    while True:
+        try:
+            stream_id = stream.find(api)
+            if not stream_id:
+                log.error(
+                    "no live stream named %r for this user (README.md, Setup)", stream.STREAM_NAME
+                )
+                time.sleep(60)
+                continue
+            terms, read_at = watchlist.read(api), time.monotonic()
+            saved_at = time.monotonic()
+            for event in stream.events(
+                stream.connect(session, url, stream_id, token, state.last_event)
+            ):
+                if time.monotonic() - read_at > refresh:  # rule changes apply without a restart
+                    terms, read_at = watchlist.read(api), time.monotonic()
+                # save at once after an alert (raised-once), else at most every 10 s
+                if handle(event, terms, known, state, deliver) or time.monotonic() - saved_at > 10:
+                    state.save()
+                    saved_at = time.monotonic()
+        except Exception as e:  # stream dropped or OpenCTI restarting: resume from last event
+            log.error("stream: %s: %s; reconnecting in 15 s", type(e).__name__, e)
+            time.sleep(15)
+
+
+if __name__ == "__main__":
+    main()

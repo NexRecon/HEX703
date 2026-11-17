@@ -1,0 +1,81 @@
+"""What raises an alert: a new OpenCTI object that names a watchlist term with alert rules.
+
+The rules are labels on the term in OpenCTI (D9, docs/watchlist.md): `alert:<channel>` names
+who gets it (channels.py), `min-score:<0-100>` the lowest score that alerts. A term without an
+`alert:` label is watched (and scored by connectors) but raises nothing. The object's text
+(name, description, value, aliases) is matched like the Telegram collector matches messages
+(hex_common.textmatch: whole words, Arabic-aware, domains with their subdomains).
+"""
+
+from dataclasses import dataclass
+
+from hex_common import textmatch
+from hex_common.watchlist import WATCH_LABEL
+
+_TEXT_FIELDS = ("name", "description", "value", "x_opencti_description", "display_name",
+                "account_login", "user_id", "path")  # fmt: skip
+
+
+@dataclass(frozen=True)
+class Alert:
+    key: str  # term + object: the same pair alerts once
+    term: str  # "kind 'value'"
+    channels: tuple[str, ...]
+    object_type: str
+    object_name: str
+    object_id: str  # OpenCTI internal id, for the link
+    score: int | None
+
+
+def _ext(obj: dict) -> dict:
+    """OpenCTI's extensions merged: an observable carries two, and its labels are in the
+    second (checked on 7.261109.0); the first one's values win."""
+    merged = {}
+    for ext in reversed(list((obj.get("extensions") or {}).values())):
+        merged |= {k: v for k, v in (ext or {}).items() if v is not None}
+    return merged
+
+
+def _labels(obj: dict) -> set[str]:
+    exts = (obj.get("extensions") or {}).values()
+    found = list(obj.get("labels") or []) + [x for e in exts for x in (e or {}).get("labels") or []]
+    return {x.lower() for x in found}
+
+
+def text(obj: dict) -> str:
+    parts = [str(obj[f]) for f in _TEXT_FIELDS if obj.get(f)]
+    parts += obj.get("aliases") or obj.get("x_opencti_aliases") or []
+    return "\n".join(parts)
+
+
+def score(obj: dict) -> int | None:
+    s = _ext(obj).get("score")
+    if s is None:
+        s = obj.get("x_opencti_score", obj.get("confidence"))
+    return s if isinstance(s, int) else None
+
+
+def alerts(obj: dict, terms) -> list[Alert]:
+    """Alerts this object raises. Watchlist objects themselves raise none."""
+    if WATCH_LABEL in _labels(obj):
+        return []
+    body = text(obj)
+    if not body:
+        return []
+    ext, s = _ext(obj), score(obj)
+    found = []
+    for t in textmatch.hits(body, [t for t in terms if t.alerts]):
+        if t.min_score is not None and (s is None or s < t.min_score):
+            continue
+        found.append(
+            Alert(
+                key=f"{t.kind}:{t.value.lower()}|{obj['id']}",
+                term=f"{t.kind} '{t.value}'",
+                channels=tuple(sorted(t.alerts)),
+                object_type=ext.get("type") or obj.get("type", ""),
+                object_name=(obj.get("name") or obj.get("value") or obj["id"])[:200],
+                object_id=ext.get("id") or obj["id"],
+                score=s,
+            )
+        )
+    return found

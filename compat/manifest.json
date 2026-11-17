@@ -32,6 +32,12 @@
       "variables": { "filters": "connector_report_links.reports:_FILTERS", "after": null }
     },
     {
+      "name": "find the alerting live stream",
+      "used_by": "services/alerting/src/service_alerting/stream.py",
+      "python": "service_alerting.stream:_FIND",
+      "variables": { "search": "hex703 alerting" }
+    },
+    {
       "name": "API answers",
       "used_by": "deploy/lib.sh (api_init)",
       "query": "{ about { version } }"
