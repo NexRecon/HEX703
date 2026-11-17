@@ -67,7 +67,7 @@ later `ALIENVAULT_PULSE_START_TIMESTAMP` for a quicker start. Order and limits f
 install -m 600 /dev/null deploy/secrets/otx.env && nano deploy/secrets/otx.env
 # 2. add the profile, e.g. COMPOSE_PROFILES=datasets,mitre,kev,epss,otx in deploy/.env, then:
 sudo docker compose -f deploy/docker-compose.yml up -d
-# 3. watch it: Data > Ingestion > Connectors in OpenCTI, or its log
+# 3. watch it: Integrations > Deployed in OpenCTI, or its log
 sudo docker compose -f deploy/docker-compose.yml logs --tail 50 connector-otx
 ```
 
