@@ -24,6 +24,7 @@ the header uses the HEX703 wordmark.
 
 ```bash
 deploy/connector-user.sh reporting   # its own OpenCTI user; writes deploy/secrets/connector_reporting_token
+mkdir -p reports                     # as your user: otherwise Docker creates it as root and the report cannot be written
 ```
 
 Then the `run` commands above (the `reporting` profile does not need to be in

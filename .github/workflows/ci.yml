@@ -19,6 +19,8 @@ jobs:
       - run: uv sync --locked
       - run: uv run ruff check
       - run: uv run ruff format --check
+      - name: Open fonts for the PDF report tests (services/reporting)
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends fonts-noto-core
       - run: uv run pytest
 
   guards:
