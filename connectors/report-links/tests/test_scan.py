@@ -68,3 +68,16 @@ def test_an_extraction_error_is_one_failed_report_not_a_stuck_pass(monkeypatch):
     monkeypatch.setattr(app.links, "objects", boom)
     since, counts = app.scan(Api(NODES), "2026-10-01T00:00:00Z", [], lambda r, n, i: None)
     assert counts["failed"] == 1 and counts["linked"] == 2 and since == "2026-11-03T00:00:00Z"
+
+
+def test_opencti_unreachable_stops_the_pass_without_passing_reports_over():
+    import pytest
+
+    saved = []
+
+    def link(rid, new, ids):
+        raise ConnectionError("OpenCTI down")  # requests' ConnectionError is an OSError too
+
+    with pytest.raises(OSError):
+        app.scan(Api(NODES), "2026-10-01T00:00:00Z", [], link, saved.append)
+    assert saved == []  # the point did not move past r1

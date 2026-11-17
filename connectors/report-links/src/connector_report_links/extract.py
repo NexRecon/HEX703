@@ -44,13 +44,17 @@ def refang(token: str) -> str:
     for pattern, plain in _REFANG:
         token = pattern.sub(plain, token)
     token = token.lstrip("([{")
-    # trailing prose punctuation, and a closing bracket only when it closes nothing inside
-    while token and (
-        token[-1] in ".:!?"
-        or (token[-1] in ")]}" and token.count("(") < token.count(")") + (token[-1] != ")"))
-    ):
-        token = token[:-1]
-    return token
+    # Trailing prose punctuation and closing brackets, but a ")" only when it closes nothing
+    # inside (keeps .../A_(b)). Counted once and cut once: linear however long the tail.
+    opens, closes, end = token.count("("), token.count(")"), len(token)
+    while end:
+        c = token[end - 1]
+        if c == ")" and opens < closes:
+            closes -= 1
+        elif c not in ".:!?]}":
+            break
+        end -= 1
+    return token[:end]
 
 
 def _host(value: str) -> str | None:

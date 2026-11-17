@@ -30,6 +30,8 @@ def scan(api, since: str, known, link, save=lambda since: None) -> tuple[str, di
             new, ids = links.objects(f"{r['name']}\n{r.get('description') or ''}", known)
             if ids:
                 link(r["id"], new, ids)
+        except OSError:  # OpenCTI unreachable: stop the pass, the next one resumes here
+            raise
         except Exception as e:  # e.g. a value OpenCTI rejects: tell, move on
             log.error("report %s (%s): %s: %s", r["id"], r["name"][:60], type(e).__name__, e)
             counts["failed"] += 1

@@ -57,3 +57,10 @@ def test_indicators_in_brackets_and_domains_with_a_port():
 def test_hash_after_a_label_with_colon_or_equals():
     f = indicators("IOCs: SHA256:" + "c" * 64 + " md5=" + "d" * 32)
     assert f.hashes == {"SHA-256": ["c" * 64], "MD5": ["d" * 32]}
+
+
+def test_long_tail_of_closing_brackets_stays_fast():
+    start = time.monotonic()
+    assert refang("x[.]" + ")" * 1_000_000) == "x"
+    assert refang("x[.]" + "]." * 500_000) == "x"
+    assert time.monotonic() - start < 2
