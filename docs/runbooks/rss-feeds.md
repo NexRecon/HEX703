@@ -15,7 +15,7 @@ Integrations (left bar) > Available > Built-in ingestion > **RSS Feed** > Create
 | RSS Feed URL | the feed address from the list below |
 | Automatically create a service account | on: a dedicated account per feed, so its Reports are traceable and it holds no admin rights |
 | Confidence level | leave the default unless the source is weaker than usual |
-| Import from date | about 30 days back for the first run; empty imports every item the feed still offers |
+| Import from date | about 30 days back for the first run (the form says empty means every item the feed offers; not tested here) |
 | Default report types | `threat-report` |
 | Default author | an Organization for the source (create it once: Entities > Organizations) |
 | Default marking definitions | `TLP:CLEAR` for public sources |
