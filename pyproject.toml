@@ -3,7 +3,7 @@ name = "hex703"
 version = "0.0.0"
 description = "HEX703 add-ons around official OpenCTI (workspace root, not a package)"
 requires-python = "==3.12.*"
-dependencies = ["hex-common", "connector-leakradar", "connector-telegram", "graphql-core==3.3.2"]
+dependencies = ["hex-common", "connector-leakradar", "connector-telegram", "connector-nvd-kev", "graphql-core==3.3.2"]
 
 [dependency-groups]
 dev = ["pytest==9.2.0", "ruff==0.17.5"]
@@ -12,12 +12,13 @@ dev = ["pytest==9.2.0", "ruff==0.17.5"]
 package = false
 
 [tool.uv.workspace]
-members = ["libs/hex_common", "connectors/leakradar", "connectors/telegram"]
+members = ["libs/hex_common", "connectors/leakradar", "connectors/telegram", "connectors/nvd-kev"]
 
 [tool.uv.sources]
 hex-common = { workspace = true }
 connector-leakradar = { workspace = true }
 connector-telegram = { workspace = true }
+connector-nvd-kev = { workspace = true }
 
 [tool.ruff]
 target-version = "py312"
@@ -27,7 +28,7 @@ line-length = 100
 select = ["E", "F", "W", "I", "UP", "B"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["hex_common", "connector_leakradar", "connector_telegram"]
+known-first-party = ["hex_common", "connector_leakradar", "connector_telegram", "connector_nvd_kev"]
 
 [tool.pytest.ini_options]
 testpaths = ["libs", "connectors", "compat"]

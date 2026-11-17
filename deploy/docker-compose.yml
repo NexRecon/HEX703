@@ -201,7 +201,8 @@ services:
     environment:
       - OPENCTI_URL=http://opencti:8080
       - CONNECTOR_ID=9c6a3369-4cb4-4de0-9263-90d329d0a786
-      - CVE_PULL_HISTORY=false
+      - CVE_PULL_HISTORY=${CVE_PULL_HISTORY:?} # (a) full NVD history, heavy: docs/connectors.md
+      - CVE_HISTORY_START_YEAR=${CVE_HISTORY_START_YEAR:?}
       - CVE_MAX_DATE_RANGE=${CVE_MAX_DATE_RANGE:?} # first run only
       - CONNECTOR_LOG_LEVEL=info # default error logs nothing while it imports
       - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI/RabbitMQ if they move to https (pycti default off, warns)
@@ -279,6 +280,25 @@ services:
       opencti:
         condition: service_healthy
 
+  connector-nvd-kev: # our connector (connectors/nvd-kev): NVD details for KEV CVEs that have none (#77)
+    build:
+      context: ..
+      dockerfile: connectors/nvd-kev/Dockerfile
+    image: hex703/connector-nvd-kev:${OPENCTI_VERSION:?} # built here, tagged with the pycti it pins
+    profiles: [nvd-kev]
+    logging: *logging
+    restart: always
+    secrets: [connector_nvd-kev_token, nvd_api_key] # its own user at confidence 100 (connector-user.sh)
+    environment:
+      - OPENCTI_URL=http://opencti:8080
+      - OPENCTI_TOKEN_FILE=/run/secrets/connector_nvd-kev_token
+      - NVD_API_KEY_FILE=/run/secrets/nvd_api_key
+      - NVD_KEV_INTERVAL_HOURS=${NVD_KEV_INTERVAL_HOURS:?}
+      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI if it moves to https (pycti default off, warns)
+    depends_on:
+      opencti:
+        condition: service_healthy
+
 secrets:
   connector_telegram_token:
     file: ./secrets/connector_telegram_token
@@ -286,6 +306,10 @@ secrets:
     file: ./secrets/telegram_api_hash
   telegram_session:
     file: ./secrets/telegram_session
+  connector_nvd-kev_token:
+    file: ./secrets/connector_nvd-kev_token
+  nvd_api_key:
+    file: ./secrets/nvd_api_key
 
 volumes:
   esdata:

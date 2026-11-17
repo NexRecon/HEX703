@@ -42,10 +42,14 @@ case $q in
   *"markingDefinitions(first"*) echo '{"data":{"markingDefinitions":{"edges":[{"node":{"id":"m-clear","definition":"TLP:CLEAR"}}]}}}' ;;
   *labelAdd*) echo '{"data":{"labelAdd":{"id":"l-1"}}}' ;;
   *"users(search"*)
-    mine='[]'; has user && mine=$(jq -nc --argjson g "$(list groups id)" '[{node: {id: "user-1", user_email: "connector-telegram@hex703.local", groups: {edges: ($g | map({node: .}))}}}]')
-    jq -nc --argjson m "$mine" '{data: {users: {edges: ([{node: {id: "decoy", user_email: "x-connector-telegram@hex703.local", groups: {edges: []}}}] + $m)}}}' ;;
+    e=$(jq -r .variables.s <<<"$body"); conf=null; has conf && conf="{\"max_confidence\": $(cat "$s/conf")}"
+    mine='[]'; has user && mine=$(jq -nc --arg e "$e" --argjson c "$conf" --argjson g "$(list groups id)" '[{node: {id: "user-1", user_email: $e, user_confidence_level: $c, groups: {edges: ($g | map({node: .}))}}}]')
+    jq -nc --arg e "$e" --argjson m "$mine" '{data: {users: {edges: ([{node: {id: "decoy", user_email: ("x-" + $e), groups: {edges: []}}}] + $m)}}}' ;;
   *userAdminTokenAdd*) echo '{"data":{"userAdminTokenAdd":{"plaintext_token":"FAKE-SECRET-TOKEN"}}}' ;;
-  *userAdd*) touch "$s/user"; jq -r '.variables.i.groups[]' <<<"$body" >>"$s/groups"; echo '{"data":{"userAdd":{"id":"user-1"}}}' ;;
+  *userAdd*) touch "$s/user"; jq -r '.variables.i.groups[]' <<<"$body" >>"$s/groups"
+    c=$(jq -r '.variables.i.user_confidence_level.max_confidence // empty' <<<"$body"); if [ -n "$c" ]; then echo "$c" >"$s/conf"; fi
+    echo '{"data":{"userAdd":{"id":"user-1"}}}' ;;
+  *fieldPatch*) jq -r .variables.c.max_confidence <<<"$body" >"$s/conf"; echo '{"data":{"userEdit":{"fieldPatch":{"id":"user-1"}}}}' ;;
   *userEdit*) jq -r .variables.g <<<"$body" >>"$s/groups"; echo '{"data":{"userEdit":{"relationAdd":{"id":"x"}}}}' ;;
   *) echo '{"errors":[{"message":"fake: unexpected query"}]}' ;;
 esac
@@ -82,4 +86,16 @@ grep -q userAdminTokenAdd "$FAKE_LOG" && fail "re-run created a second token"
 again=$(jq -r '.query | scan("roleAdd|groupAdd|userAdd[(]|roleEdit|groupEdit|userEdit")' "$FAKE_LOG" | sort -u | tr '\n' ' ')
 [ -z "$again" ] || fail "re-run changed what exists: $again"
 [ "$(cat "$tok")" = FAKE-SECRET-TOKEN ] || fail "re-run changed the token file"
+# --confidence: refused out of range; set on an existing user; left alone when it matches
+run --confidence 101 telegram >/dev/null 2>&1 && fail "accepted --confidence 101"
+: >"$FAKE_LOG"; run --confidence 100 telegram >/dev/null
+[ "$(jq -r 'select(.query | test("fieldPatch")) | .variables.c.max_confidence' "$FAKE_LOG")" = 100 ] || fail "existing user's confidence not set"
+: >"$FAKE_LOG"; run --confidence 100 telegram >/dev/null
+grep -q fieldPatch "$FAKE_LOG" && fail "confidence patched although it already matched"
+# a new user gets it at creation
+rm -rf "$t/state"/* "$t/secrets/connector_nvd-kev_token"; : >"$FAKE_LOG"
+run --confidence 100 nvd-kev >/dev/null
+jq -e 'select(.query | test("userAdd")) | .variables.i | .user_email == "connector-nvd-kev@hex703.local" and .user_confidence_level.max_confidence == 100' "$FAKE_LOG" >/dev/null ||
+  fail "new user not created with confidence 100"
+grep -q fieldPatch "$FAKE_LOG" && fail "new user patched although created with the confidence"
 echo "connector-user.sh: all tests passed"

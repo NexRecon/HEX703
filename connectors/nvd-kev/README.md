@@ -1,0 +1,53 @@
+# connector-nvd-kev
+
+Fills in NVD details for CISA KEV CVEs that have none (#77). The CVE connector imports only
+recent CVEs (`CVE_MAX_DATE_RANGE` days), so an older CVE that CISA adds to the KEV list
+arrives from the `kev` connector without CVSS score, CWE or advisory links. Once a day
+(`NVD_KEV_INTERVAL_HOURS`) this connector asks OpenCTI for KEV CVEs with no CVSS score (v3 or
+v2), looks each one up in the NVD API by its id, and imports the details onto the same
+Vulnerability: description, CVSS v3.x (NVD's own score before a vendor's) and v2, CWE, and the
+NVD page and advisory links as external references. Same fields and author ("NIST NVD") as the
+official CVE connector.
+
+This is option (b), light. Option (a), the CVE connector's full history, is a setting
+(`docs/connectors.md`); with it on, KEV CVEs already have their scores and this connector finds
+nothing to do.
+
+## Setup
+
+1. Its own OpenCTI user. Confidence 100: the KEV entries are stored at 100, and OpenCTI refuses
+   an update from a user with lower confidence than the object.
+
+   ```bash
+   deploy/connector-user.sh --confidence 100 nvd-kev   # writes deploy/secrets/connector_nvd-kev_token
+   ```
+
+2. The NVD API key as a raw file. It is the same key as `CVE_API_KEY` in `secrets/cve.env`:
+
+   ```bash
+   (umask 077; sed -n 's/^CVE_API_KEY=//p' deploy/secrets/cve.env > deploy/secrets/nvd_api_key)
+   ```
+
+3. Add `nvd-kev` to `COMPOSE_PROFILES` in `deploy/.env`, then
+   `sudo docker compose -f deploy/docker-compose.yml up -d`.
+
+## Cost (measured on dev, 2026-11-17)
+
+First pass with an NVD key: 1,389 KEV CVEs without a score, all 1,389 filled in (none missing
+from NVD, none failed), in 24 minutes (1,449 s), about 75 MB of memory and almost no CPU: the
+time is NVD's rate limit. NVD answered busy (503) or slowly four times; each retry worked.
+Imports go straight to the OpenCTI API, not the worker queue. Later passes look up only the
+KEV CVEs added since, usually a handful a day.
+
+## Settings
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `OPENCTI_URL` | `http://127.0.0.1:8080` | OpenCTI API |
+| `OPENCTI_TOKEN_FILE` | — | its own token (step 1) |
+| `NVD_API_KEY_FILE` | unset | NVD key file; without one NVD allows 5 requests per 30 s (about 10x slower) |
+| `NVD_KEV_INTERVAL_HOURS` | `24` | hours between passes (`deploy/.env`) |
+
+NVD allows 50 requests per 30 s with a key; the client stays a little under that and retries
+a busy NVD (403/429/5xx) three times, 30 s apart. A CVE NVD does not have, or one that keeps
+failing, is counted in the pass summary and asked again next pass.

@@ -12,16 +12,25 @@
 # Re-running keeps what exists: it adds a missing capability or membership and creates a token
 # only when the token file is missing. To rotate: delete the file, revoke the old token in
 # OpenCTI (Settings > Security > Users > the user), run again.
-# usage: deploy/connector-user.sh <name> [label ...]
+# usage: deploy/connector-user.sh [--confidence N] <name> [label ...]
 #   e.g. deploy/connector-user.sh telegram telegram asset-match
+#   --confidence: the user's own confidence (0-100) instead of the group's 75. Needed by a
+#   connector that updates official data, which is stored at 100 (nvd-kev, #77): OpenCTI
+#   refuses an update from a user with lower confidence than the object.
 set -euo pipefail
 shopt -s inherit_errexit # a failed API call inside $(...) must stop the script, never yield ""
 deploy=$(cd "${HEX_DEPLOY_DIR:-$(dirname "$0")}" && pwd -P)
 # shellcheck source=deploy/lib.sh
 . "$(dirname "$0")/lib.sh"
 
+confidence=""
+if [ "${1:-}" = --confidence ]; then
+  confidence=${2:-}
+  [[ $confidence =~ ^([0-9]|[1-9][0-9]|100)$ ]] || { echo "--confidence takes 0-100" >&2; exit 2; }
+  shift 2
+fi
 name=${1:-}
-[[ $name =~ ^[a-z][a-z0-9-]{1,30}$ ]] || { echo "usage: $0 <connector name> [label ...], e.g. telegram telegram asset-match" >&2; exit 2; }
+[[ $name =~ ^[a-z][a-z0-9-]{1,30}$ ]] || { echo "usage: $0 [--confidence N] <connector name> [label ...], e.g. telegram telegram asset-match" >&2; exit 2; }
 labels=("${@:2}")
 role_name="hex703 connector"
 group_name="hex703 connectors"
@@ -75,17 +84,22 @@ for l in "${labels[@]}"; do # labelAdd returns the existing label when it is the
   echo "label '$l' ready"
 done
 
-user=$(gql 'query($s: String) { users(search: $s, first: 50) { edges { node { id user_email groups { edges { node { id } } } } } } }' "$(v --arg s "$email" '{s: $s}')" |
+user=$(gql 'query($s: String) { users(search: $s, first: 50) { edges { node { id user_email user_confidence_level { max_confidence } groups { edges { node { id } } } } } } }' "$(v --arg s "$email" '{s: $s}')" |
   jq -c --arg e "$email" '[.data.users.edges[].node | select(.user_email == $e)][0] // empty')
 if [ -z "$user" ]; then
-  id=$(gql 'mutation($i: UserAddInput!) { userAdd(input: $i) { id } }' "$(v --arg n "connector-$name" --arg e "$email" --arg g "$group_id" '{i: {name: $n, user_email: $e, user_service_account: true, prevent_default_groups: true, groups: [$g]}}')" | jq -er .data.userAdd.id)
-  user=$(jq -nc --arg id "$id" --arg g "$group_id" '{id: $id, groups: {edges: [{node: {id: $g}}]}}')
+  id=$(gql 'mutation($i: UserAddInput!) { userAdd(input: $i) { id } }' "$(v --arg n "connector-$name" --arg e "$email" --arg g "$group_id" --arg c "$confidence" '{i: ({name: $n, user_email: $e, user_service_account: true, prevent_default_groups: true, groups: [$g]} + (if $c == "" then {} else {user_confidence_level: {max_confidence: ($c | tonumber), overrides: []}} end))}')" | jq -er .data.userAdd.id)
+  user=$(jq -nc --arg id "$id" --arg g "$group_id" --arg c "$confidence" '{id: $id, groups: {edges: [{node: {id: $g}}]}, user_confidence_level: (if $c == "" then null else {max_confidence: ($c | tonumber)} end)}')
   echo "created user $email"
 fi
 user_id=$(jq -r .id <<<"$user")
 if ! jq -e --arg g "$group_id" 'any(.groups.edges[]; .node.id == $g)' <<<"$user" >/dev/null; then
   gql 'mutation($id: ID!, $g: ID) { userEdit(id: $id) { relationAdd(input: {toId: $g, relationship_type: "member-of"}) { id } } }' "$(v --arg id "$user_id" --arg g "$group_id" '{id: $id, g: $g}')" >/dev/null
   echo "user: added to '$group_name'"
+fi
+
+if [ -n "$confidence" ] && [ "$(jq -r '.user_confidence_level.max_confidence // empty' <<<"$user")" != "$confidence" ]; then
+  gql 'mutation($id: ID!, $c: Any) { userEdit(id: $id) { fieldPatch(input: [{key: "user_confidence_level", value: [$c]}]) { id } } }' "$(v --arg id "$user_id" --arg c "$confidence" '{id: $id, c: {max_confidence: ($c | tonumber), overrides: []}}')" >/dev/null
+  echo "user: confidence set to $confidence"
 fi
 
 if [ -s "$token_file" ] && ! grep -q '^CHANGE_ME' "$token_file"; then

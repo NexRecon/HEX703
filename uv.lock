@@ -5,6 +5,7 @@ requires-python = "==3.12.*"
 [manifest]
 members = [
     "connector-leakradar",
+    "connector-nvd-kev",
     "connector-telegram",
     "hex-common",
     "hex703",
@@ -190,6 +191,25 @@ dependencies = [
 requires-dist = [{ name = "hex-common", editable = "libs/hex_common" }]
 
 [[package]]
+name = "connector-nvd-kev"
+version = "0.0.0"
+source = { editable = "connectors/nvd-kev" }
+dependencies = [
+    { name = "hex-common" },
+    { name = "pycti" },
+    { name = "requests" },
+    { name = "stix2" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "hex-common", editable = "libs/hex_common" },
+    { name = "pycti", specifier = "==7.261109.0" },
+    { name = "requests", specifier = "==2.33.1" },
+    { name = "stix2", specifier = "==3.0.2" },
+]
+
+[[package]]
 name = "connector-telegram"
 version = "0.0.0"
 source = { editable = "connectors/telegram" }
@@ -341,6 +361,7 @@ version = "0.0.0"
 source = { virtual = "." }
 dependencies = [
     { name = "connector-leakradar" },
+    { name = "connector-nvd-kev" },
     { name = "connector-telegram" },
     { name = "graphql-core" },
     { name = "hex-common" },
@@ -355,6 +376,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "connector-leakradar", editable = "connectors/leakradar" },
+    { name = "connector-nvd-kev", editable = "connectors/nvd-kev" },
     { name = "connector-telegram", editable = "connectors/telegram" },
     { name = "graphql-core", specifier = "==3.3.2" },
     { name = "hex-common", editable = "libs/hex_common" },
