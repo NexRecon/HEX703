@@ -104,3 +104,11 @@ def test_state_file_round_trip(tmp_path):
     assert collect.load_state(path) == {}
     collect.save_state(path, {"testgroup": 9})
     assert collect.load_state(path) == {"testgroup": 9}
+
+
+def test_renaming_the_channel_keeps_the_report_id():
+    from connector_telegram import stix
+
+    renamed = Chat(CHAT.channel_id, "a new name", CHAT.ref)
+    ids = {stix.report(c, 7, "2026-11-17T09:00:00Z", "x", TERMS).id for c in (CHAT, renamed)}
+    assert len(ids) == 1

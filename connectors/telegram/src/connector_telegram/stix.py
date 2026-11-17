@@ -1,6 +1,7 @@
 """A watchlist hit -> STIX 2.1: one Report per message, linked to the chat's Channel.
 
-The Report id comes from the chat and message id, so importing the same message again
+The Report is named after the message's t.me link (stable even if the Channel is renamed),
+and its id comes from that name, so importing the same message again
 updates the same Report instead of adding one. The description is the message text;
 the external reference links back to the message on t.me.
 """
@@ -18,7 +19,7 @@ AUTHOR = stix2.Identity(
 
 
 def report(chat: Chat, message_id: int, published: str, text: str, terms) -> stix2.Report:
-    name = f"Telegram {chat.name}: message {message_id}"
+    name = f"Telegram {chat.link(message_id)}"
     matched = ", ".join(f"{t.kind} '{t.value}'" for t in terms)
     return stix2.Report(
         id=pycti.Report.generate_id(name, published),

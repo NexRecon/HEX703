@@ -41,11 +41,15 @@ async def run() -> None:
         api.stix2.import_bundle_from_json(bundle_json, update=True)
 
     while True:
-        terms, listed = watchlist.read(api), chats.read(api)
         state = collect.load_state(state_path)
-        hits = await collect.poll(client, listed, terms, state, send, first_run)
-        collect.save_state(state_path, state)
-        log.info("%d chats, %d watchlist terms, %d hits sent", len(listed), len(terms), hits)
+        try:
+            terms, listed = watchlist.read(api), chats.read(api)
+            hits = await collect.poll(client, listed, terms, state, send, first_run)
+        except Exception as e:  # OpenCTI down for a moment: state is not saved, retry next pass
+            log.error("pass skipped: %s: %s", type(e).__name__, e)
+        else:
+            collect.save_state(state_path, state)
+            log.info("%d chats, %d watchlist terms, %d hits sent", len(listed), len(terms), hits)
         await asyncio.sleep(every)
 
 
