@@ -38,6 +38,12 @@
       "variables": { "search": "hex703 alerting" }
     },
     {
+      "name": "stored objects naming a new alert term",
+      "used_by": "services/alerting/src/service_alerting/lookback.py",
+      "python": "service_alerting.lookback:_QUERY",
+      "variables": { "search": "example.com", "filters": "service_alerting.lookback:_FILTERS", "first": 5 }
+    },
+    {
       "name": "API answers",
       "used_by": "deploy/lib.sh (api_init)",
       "query": "{ about { version } }"

@@ -13,7 +13,7 @@ import pycti
 import requests
 
 from hex_common import settings, watchlist
-from service_alerting import channels, rules, stream
+from service_alerting import channels, lookback, rules, stream
 
 log = logging.getLogger("service_alerting")
 
@@ -28,10 +28,13 @@ class State:
         data = json.loads(path.read_text()) if path.is_file() else {}
         self.last_event: str | None = data.get("last_event")
         self.raised: set[str] = set(data.get("raised", []))
+        self.checked: set[str] = set(data.get("checked", []))  # terms already looked back (#98)
 
     def save(self) -> None:
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"last_event": self.last_event, "raised": sorted(self.raised)}))
+        data = {"last_event": self.last_event, "raised": sorted(self.raised),
+                "checked": sorted(self.checked)}  # fmt: skip
+        tmp.write_text(json.dumps(data))
         os.replace(tmp, self.path)
 
 
@@ -56,12 +59,36 @@ def handle(event: tuple, terms, known: dict, state: State, deliver) -> int:
     return sent
 
 
+def look_back(client, terms, known: dict, state: State, deliver, days: int, cap: int) -> int:
+    """For alerting terms not checked before, alert on stored objects naming them (#98).
+    At most `cap` per term; each term is looked back once, also across restarts."""
+    sent = 0
+    for t in terms:
+        if not t.alerts or lookback.key(t) in state.checked:
+            continue
+        found, searched = lookback.stored_alerts(client, t, days)
+        new = [a for a in found if a.key not in state.raised]
+        for a in new[:cap]:
+            deliver(a, {n: known[n] for n in a.channels if n in known}, stored=True)
+            state.raised.add(a.key)
+        if len(new) > cap:
+            log.warning("term %s: %d more stored objects match, not sent (ALERT_BACKFILL_MAX=%d)",
+                        f"{t.kind} '{t.value}'", len(new) - cap, cap)  # fmt: skip
+        if searched > lookback.PAGE:
+            log.warning("term %s: only the newest %d of %d search hits were checked",
+                        f"{t.kind} '{t.value}'", lookback.PAGE, searched)  # fmt: skip
+        state.checked.add(lookback.key(t))
+        sent += min(len(new), cap)
+    return sent
+
+
 def log_delivery(base_url: str):
-    def deliver(alert: rules.Alert, destinations: dict) -> None:
+    def deliver(alert: rules.Alert, destinations: dict, stored: bool = False) -> None:
         log.info(
-            "ALERT %s matched %s %r (score %s) %s/dashboard/id/%s -> %s",
-            alert.term, alert.object_type, alert.object_name, alert.score,
-            base_url, alert.object_id, destinations or "no destination",
+            "ALERT%s %s matched %s %r (score %s) %s/dashboard/id/%s -> %s",
+            " [stored data]" if stored else "", alert.term, alert.object_type,
+            alert.object_name, alert.score, base_url, alert.object_id,
+            destinations or "no destination",
         )  # fmt: skip
 
     return deliver
@@ -79,6 +106,15 @@ def main() -> None:
     state = State(Path(settings.get("ALERT_STATE_FILE", "alerting-state.json")))
     refresh = settings.get_int("ALERT_WATCHLIST_REFRESH_SECONDS", 60)
     deliver = log_delivery(settings.get("ALERT_OPENCTI_BASE_URL", url))
+    days = settings.get_int("ALERT_BACKFILL_DAYS", 30)
+    cap = settings.get_int("ALERT_BACKFILL_MAX", 20)
+
+    def read_terms():
+        terms = watchlist.read(api)
+        look_back(api, terms, known, state, deliver, days, cap)
+        state.save()  # the terms looked back, and their alerts, are kept at once
+        return terms, time.monotonic()
+
     session = requests.Session()
     while True:
         try:
@@ -89,13 +125,13 @@ def main() -> None:
                 )
                 time.sleep(60)
                 continue
-            terms, read_at = watchlist.read(api), time.monotonic()
+            terms, read_at = read_terms()
             saved_at = time.monotonic()
             for event in stream.events(
                 stream.connect(session, url, stream_id, token, state.last_event)
             ):
                 if time.monotonic() - read_at > refresh:  # rule changes apply without a restart
-                    terms, read_at = watchlist.read(api), time.monotonic()
+                    terms, read_at = read_terms()
                 # save at once after an alert (raised-once), else at most every 10 s
                 if handle(event, terms, known, state, deliver) or time.monotonic() - saved_at > 10:
                     state.save()
