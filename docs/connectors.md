@@ -15,6 +15,9 @@ pinned to `OPENCTI_VERSION` (D12). Each is off until its profile is listed in
 | `virustotal` | VirusTotal enrichment, on demand only (free key: 500 lookups/day) | `virustotal.env`: `VIRUSTOTAL_TOKEN=<key>` |
 | `ransomware` | Ransomware victim posts from ransomware.live (free API: its recent-victims list on first start, then new posts; no history pull; victim domains kept, leak-site domains and post links off, D10). Victims are not scored against the watchlist yet (#70) | none |
 
+RSS and Atom sources need no connector: OpenCTI ingests them itself, configured in the UI
+(`docs/runbooks/rss-feeds.md`).
+
 ## Our own connectors
 
 Built from this repo (`connectors/<name>/Dockerfile`) by `docker compose up`, also off until
