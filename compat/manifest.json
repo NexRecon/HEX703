@@ -38,6 +38,12 @@
       "variables": { "search": "hex703 alerting" }
     },
     {
+      "name": "stack monitor: connector state and queues",
+      "used_by": "services/alerting/src/service_alerting/health.py",
+      "python": "service_alerting.health:_CONNECTORS",
+      "variables": {}
+    },
+    {
       "name": "stored objects naming a new alert term",
       "used_by": "services/alerting/src/service_alerting/lookback.py",
       "python": "service_alerting.lookback:_QUERY",

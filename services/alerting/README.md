@@ -29,6 +29,36 @@ Delivery to Telegram, Slack and email is #17. Until then each alert is written t
 log with the term, the object, its score, a link to it in OpenCTI and the channel's
 destinations: `sudo docker compose -f deploy/docker-compose.yml logs alerting`.
 
+## Stack monitor (#21)
+
+The same image also runs `python -m service_alerting.health` as the compose service `monitor`:
+it alerts when the stack itself breaks, so a stopped service is noticed within minutes. Every
+`MONITOR_INTERVAL_SECONDS` it checks:
+
+- **Containers** of the `hex703` compose project: not running, unhealthy, or gone since last
+  seen. `compose run` jobs (reports) and containers labelled `hex703.monitor: "off"`
+  (`secrets-check`, which ends by design) are skipped.
+- **OpenCTI:** its API answers; every connector that is not built in is active (OpenCTI marks
+  one inactive when its heartbeat stops); no connector queue holds more than `MONITOR_QUEUE_MAX`.
+- **Elasticsearch:** cluster status is not red; its data disk is at most
+  `MONITOR_DISK_MAX_PERCENT` full (the stack's data volumes share that disk).
+
+A problem alerts after `MONITOR_FAILS_BEFORE_ALERT` checks in a row (a restart or a short
+blip is not an alert), once; when it clears, `HEALTH OK ... recovered` is logged. Alerts go to
+the channels named in `MONITOR_CHANNELS` (from `deploy/alert-channels.env`), logged until #17
+sends them: `sudo docker compose -f deploy/docker-compose.yml logs monitor | grep HEALTH`.
+Problems are kept in memory, so a restart of the monitor alerts again on what is still broken.
+
+**Docker access** goes through `docker-proxy` (tecnativa/docker-socket-proxy), which answers
+`GET /containers/...` only: no start, stop, exec, images or any write (checked: a stop request
+gets 403). Reading containers includes *inspect*, which shows each container's environment,
+and the official connectors carry the admin token there. So the proxy sits on its own internal
+network (`dockerapi`, no route out) that only the monitor joins, and the monitor holds no other
+power: its OpenCTI user has `MODULES` (connector and queue state) and nothing else.
+
+Wazuh (host intrusion detection) does not come back for this: container, queue and disk health
+is covered here; Wazuh would be a separate decision about host security.
+
 ## Setup
 
 1. Its own OpenCTI user (read only; the role's TAXIIAPI lets it read live streams it is a
@@ -46,7 +76,11 @@ destinations: `sudo docker compose -f deploy/docker-compose.yml logs alerting`.
 
 3. `cp deploy/alert-channels.env.example deploy/alert-channels.env` and set the channels.
 
-4. Add `alerting` to `COMPOSE_PROFILES` in `deploy/.env`, then
+4. For the stack monitor: `deploy/connector-user.sh monitor` (writes
+   `deploy/secrets/connector_monitor_token`; its own role with `MODULES` only) and set
+   `MONITOR_CHANNELS` in `deploy/.env`.
+
+5. Add `alerting` (and `monitor`) to `COMPOSE_PROFILES` in `deploy/.env`, then
    `sudo docker compose -f deploy/docker-compose.yml up -d`.
 
 On its first start it reads from now on (the stream's history is not replayed); after that it
@@ -63,6 +97,11 @@ resumes from the last event it handled, kept with the alerts already sent in its
 | `ALERT_BACKFILL_DAYS` | `30` | how far back a newly added term looks (`deploy/.env`) |
 | `ALERT_BACKFILL_MAX` | `20` | most alerts sent for one newly added term (`deploy/.env`) |
 | `ALERT_OPENCTI_BASE_URL` | `OPENCTI_URL` | the UI address used in alert links (compose sets `OPENCTI_BASE_URL`) |
+| `MONITOR_CHANNELS` | `owner` | channels that get stack health alerts (`deploy/.env`) |
+| `MONITOR_INTERVAL_SECONDS` | `60` | seconds between health checks |
+| `MONITOR_FAILS_BEFORE_ALERT` | `3` | failed checks in a row before an alert |
+| `MONITOR_QUEUE_MAX` | `10000` | messages in one connector queue before an alert |
+| `MONITOR_DISK_MAX_PERCENT` | `85` | Elasticsearch data disk use before an alert |
 | `ALERT_STATE_FILE` | `alerting-state.json` | last event and alerts sent (`/state/...` in the container) |
 
 ## Checked on dev (2026-11-17)
@@ -74,3 +113,7 @@ report without a restart; replaying the same events again raised nothing (raised
 term objects themselves raised nothing. Look-back (#98): a report stored before its term
 existed raised one `[stored data]` alert when the term was added, and none again after a
 restart.
+
+Stack monitor (#21): stopping `connector-epss` raised `HEALTH ALERT container
+hex703-connector-epss-1 is exited` 2 min 36 s later (60 s checks, 3 in a row); starting it
+again logged `recovered` at the next check. A healthy stack raised nothing.

@@ -1,0 +1,151 @@
+"""Watch the stack itself and alert when something breaks (#21). Setup: README.md.
+
+Every MONITOR_INTERVAL_SECONDS it looks at:
+- containers of the compose project, through a read-only Docker API proxy: one that is not
+  running, is unhealthy, or has disappeared since it was last seen;
+- OpenCTI's API: not answering, a (non built-in) connector no longer active, or a connector
+  queue holding more than MONITOR_QUEUE_MAX messages;
+- Elasticsearch: cluster status red, or its data disk more than MONITOR_DISK_MAX_PERCENT full.
+
+A problem is alerted once it has been seen MONITOR_FAILS_BEFORE_ALERT checks in a row (a
+restart is not an alert), and once only; when it clears, that is logged too. Alerts go to the
+channels named in MONITOR_CHANNELS (deploy/alert-channels.env), logged until #17 sends them.
+
+OPENCTI_TOKEN_FILE=... uv run python -m service_alerting.health
+"""
+
+import json
+import logging
+import time
+
+import pycti
+import requests
+
+from hex_common import settings
+from service_alerting import channels
+
+log = logging.getLogger("service_alerting.health")
+
+_CONNECTORS = """query Monitor {
+  connectors { name active built_in connector_queue_details { messages_number } }
+}"""
+
+
+def containers(listing: list[dict], seen: set[str]) -> dict[str, str]:
+    """Docker's container list -> problems. `seen` keeps every container name met so far."""
+    problems, now = {}, set()
+    for c in listing:
+        labels = c.get("Labels") or {}
+        if (
+            labels.get("com.docker.compose.oneoff") == "True"
+            or labels.get("hex703.monitor") == "off"
+        ):
+            continue  # `compose run` jobs (reports) and one-shot checks end by design
+        name = c["Names"][0].lstrip("/")
+        now.add(name)
+        if c["State"] != "running":
+            problems[f"container:{name}"] = f"container {name} is {c['State']} ({c['Status']})"
+        elif "(unhealthy)" in c["Status"]:
+            problems[f"container:{name}"] = f"container {name} is unhealthy"
+    for name in seen - now:
+        problems[f"container:{name}"] = f"container {name} is gone"
+    seen |= now
+    return problems
+
+
+def connectors(nodes: list[dict], queue_max: int) -> dict[str, str]:
+    problems = {}
+    for n in nodes:
+        name = n["name"]
+        if not n["built_in"] and not n["active"]:  # built-ins (feeds, tasks) have no heartbeat
+            problems[f"connector:{name}"] = f"connector {name} is not active"
+        queued = (n.get("connector_queue_details") or {}).get("messages_number") or 0
+        if queued > queue_max:
+            problems[f"queue:{name}"] = f"queue of {name} holds {queued} messages"
+    return problems
+
+
+def elastic(health: dict, fs: dict, disk_max: int) -> dict[str, str]:
+    problems = {}
+    if health.get("status") == "red":
+        problems["elastic:status"] = "Elasticsearch cluster status is red"
+    for node in fs.get("nodes", {}).values():
+        total = node["fs"]["total"]
+        used = 100 * (1 - total["available_in_bytes"] / total["total_in_bytes"])
+        if used > disk_max:
+            problems["elastic:disk"] = f"Elasticsearch data disk is {used:.0f}% full"
+    return problems
+
+
+class Tracker:
+    """Turns each check's problems into alerts: after `fails` checks in a row, and once."""
+
+    def __init__(self, fails: int):
+        self.fails, self.count, self.alerted = fails, {}, set()
+
+    def update(self, problems: dict[str, str]) -> tuple[list[str], list[str]]:
+        """-> (messages to alert now, keys that recovered)."""
+        self.count = {k: self.count.get(k, 0) + 1 for k in problems}
+        new = [k for k, n in self.count.items() if n >= self.fails and k not in self.alerted]
+        recovered = sorted(self.alerted - problems.keys())
+        self.alerted = (self.alerted | set(new)) - set(recovered)
+        return [problems[k] for k in sorted(new)], recovered
+
+
+def check(api, session, docker_url: str, es_url: str, project: str, seen: set, cfg) -> dict:
+    """One round of every check -> problems. A part that cannot be reached is a problem."""
+    problems = {}
+    try:
+        flt = json.dumps({"label": [f"com.docker.compose.project={project}"]})
+        r = session.get(
+            f"{docker_url}/containers/json", params={"all": 1, "filters": flt}, timeout=10
+        )
+        r.raise_for_status()
+        problems |= containers(r.json(), seen)
+    except Exception as e:
+        problems["docker"] = f"cannot list containers: {type(e).__name__}: {e}"
+    try:
+        problems |= connectors(api.query(_CONNECTORS)["data"]["connectors"], cfg["queue_max"])
+    except Exception as e:
+        problems["opencti"] = f"OpenCTI API not answering: {type(e).__name__}: {e}"
+    try:
+        health = session.get(f"{es_url}/_cluster/health", timeout=10).json()
+        fs = session.get(f"{es_url}/_nodes/stats/fs", timeout=10).json()
+        problems |= elastic(health, fs, cfg["disk_max"])
+    except Exception as e:
+        problems["elastic"] = f"Elasticsearch not answering: {type(e).__name__}: {e}"
+    return problems
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    for noisy in ("api", "worker"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+    known = channels.read()
+    names = [n.strip().lower() for n in settings.get("MONITOR_CHANNELS").split(",") if n.strip()]
+    for n in names:
+        if n not in known:
+            log.warning("MONITOR_CHANNELS names %s, but there is no ALERT_CHANNEL_%s", n, n.upper())
+    dests = {n: known[n] for n in names if n in known}
+    cfg = {"queue_max": settings.get_int("MONITOR_QUEUE_MAX"),
+           "disk_max": settings.get_int("MONITOR_DISK_MAX_PERCENT")}  # fmt: skip
+    interval = settings.get_int("MONITOR_INTERVAL_SECONDS")
+    tracker = Tracker(settings.get_int("MONITOR_FAILS_BEFORE_ALERT"))
+    api = pycti.OpenCTIApiClient(
+        settings.get("OPENCTI_URL"), settings.secret("OPENCTI_TOKEN"), log_level="error"
+    )
+    docker_url, es_url = settings.get("MONITOR_DOCKER_URL"), settings.get("MONITOR_ES_URL")
+    project, session, seen = settings.get("MONITOR_PROJECT"), requests.Session(), set()
+    log.info("watching project %s every %d s -> %s", project, interval, dests or "no destination")
+    while True:
+        problems = check(api, session, docker_url, es_url, project, seen, cfg)
+        alerts, recovered = tracker.update(problems)
+        for msg in alerts:
+            log.warning("HEALTH ALERT %s -> %s", msg, dests or "no destination")
+        for key in recovered:
+            log.info("HEALTH OK %s recovered", key)
+        time.sleep(interval)
+
+
+if __name__ == "__main__":
+    main()

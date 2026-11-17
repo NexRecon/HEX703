@@ -35,6 +35,7 @@ services:
   secrets-check:
     image: busybox:1.37.0
     logging: *logging
+    labels: { hex703.monitor: "off" } # ends by design; the stack monitor (#21) skips it
     volumes:
       - ./secrets:/secrets:ro
     command: ["sh", "-c", "grep -l CHANGE_ME /secrets/*.env; rc=$$?; if [ $$rc -eq 0 ]; then echo 'placeholder secrets above: fill them in' >&2; exit 1; elif [ $$rc -ne 1 ]; then echo 'cannot read /secrets' >&2; exit 2; fi"]
@@ -346,6 +347,47 @@ services:
       opencti:
         condition: service_healthy
 
+  docker-proxy: # read-only Docker API for the monitor (#21): container list and state only
+    image: tecnativa/docker-socket-proxy:v0.5.0
+    profiles: [monitor]
+    logging: *logging
+    restart: always
+    environment:
+      - CONTAINERS=1 # GET /containers/* (this also allows inspect, which shows env: see README)
+      - EVENTS=0
+      - POST=0 # no start, stop, exec or any other change
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [dockerapi] # only the monitor can reach it
+
+  monitor: # our service (services/alerting, health.py): stack health -> alerts (#21)
+    image: hex703/service-alerting:${OPENCTI_VERSION:?} # the alerting image, other command
+    build:
+      context: ..
+      dockerfile: services/alerting/Dockerfile
+    command: ["python", "-m", "service_alerting.health"]
+    profiles: [monitor]
+    logging: *logging
+    restart: always
+    secrets: [connector_monitor_token] # its own user (deploy/connector-user.sh monitor)
+    env_file:
+      - path: alert-channels.env # ALERT_CHANNEL_<NAME>=..., shared with alerting
+        required: false
+    environment:
+      - OPENCTI_URL=http://opencti:8080
+      - OPENCTI_TOKEN_FILE=/run/secrets/connector_monitor_token
+      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true
+      - MONITOR_PROJECT=hex703 # the compose project name (top of this file)
+      - MONITOR_DOCKER_URL=http://docker-proxy:2375
+      - MONITOR_ES_URL=http://elasticsearch:9200
+      - MONITOR_CHANNELS=${MONITOR_CHANNELS:?} # which channels get health alerts
+      - MONITOR_INTERVAL_SECONDS=${MONITOR_INTERVAL_SECONDS:?}
+      - MONITOR_FAILS_BEFORE_ALERT=${MONITOR_FAILS_BEFORE_ALERT:?}
+      - MONITOR_QUEUE_MAX=${MONITOR_QUEUE_MAX:?}
+      - MONITOR_DISK_MAX_PERCENT=${MONITOR_DISK_MAX_PERCENT:?}
+    networks: [default, dockerapi]
+    depends_on: [docker-proxy] # not on opencti: an OpenCTI that is down must be reported
+
   reporting: # our service (services/reporting): PDF reports, run on demand (#18):
     #   sudo docker compose -f deploy/docker-compose.yml run --rm reporting vulnerabilities
     #   sudo docker compose -f deploy/docker-compose.yml run --rm reporting asset example.com
@@ -387,6 +429,8 @@ secrets:
     file: ./secrets/connector_alerting_token
   connector_reporting_token:
     file: ./secrets/connector_reporting_token
+  connector_monitor_token:
+    file: ./secrets/connector_monitor_token
 
 volumes:
   esdata:
@@ -396,3 +440,8 @@ volumes:
   telegramstate:
   reportlinksstate:
   alertingstate:
+
+networks:
+  default: {}
+  dockerapi:
+    internal: true # no route out; holds only the Docker proxy and the monitor

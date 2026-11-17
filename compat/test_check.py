@@ -83,6 +83,10 @@ def test_manifest_resolves_connector_queries():
 
     (lb,) = [o for o in ops if o["name"] == "stored objects naming a new alert term"]
     assert lb["query"] is lookback._QUERY and lb["variables"]["filters"] is lookback._FILTERS
+    from service_alerting import health
+
+    (hm,) = [o for o in ops if o["name"] == "stack monitor: connector state and queues"]
+    assert hm["query"] is health._CONNECTORS
     from service_reporting import reports as report_pdfs
 
     (vr,) = [o for o in ops if o["name"] == "vulnerability report tiers"]
