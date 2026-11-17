@@ -78,6 +78,7 @@ def look_back(client, terms, known: dict, state: State, deliver, days: int, cap:
             log.warning("term %s: only the newest %d of %d search hits were checked",
                         f"{t.kind} '{t.value}'", lookback.PAGE, searched)  # fmt: skip
         state.checked.add(lookback.key(t))
+        state.save()  # per term: a failure on a later term cannot resend this one's alerts
         sent += min(len(new), cap)
     return sent
 

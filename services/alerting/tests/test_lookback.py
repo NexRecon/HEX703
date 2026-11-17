@@ -92,3 +92,23 @@ def test_terms_without_alert_rules_are_not_searched(tmp_path):
 def test_watchlist_objects_found_in_storage_raise_nothing(tmp_path):
     api = Api([node(1, "example.com", labels=["hex-watch"])])
     assert run(api, [DOMAIN], app.State(tmp_path / "s.json")) == (0, [])
+
+
+def test_a_failing_search_keeps_what_earlier_terms_sent(tmp_path):
+    import pytest
+
+    other = Term("keyword", "zeta", alerts=frozenset({"soc"}))
+
+    class Flaky(Api):
+        def query(self, q, v):
+            if v["search"] == "zeta":
+                raise ConnectionError("OpenCTI down")
+            return super().query(q, v)
+
+    path = tmp_path / "s.json"
+    with pytest.raises(ConnectionError):
+        run(Flaky([node(1, "example.com")]), [DOMAIN, other], app.State(path))
+    saved = app.State(path)
+    assert saved.checked == {"domain:example.com"} and saved.raised == {
+        "domain:example.com|report--1"
+    }
