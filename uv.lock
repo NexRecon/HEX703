@@ -10,6 +10,7 @@ members = [
     "connector-telegram",
     "hex-common",
     "hex703",
+    "service-alerting",
 ]
 
 [[package]]
@@ -384,6 +385,7 @@ dependencies = [
     { name = "connector-telegram" },
     { name = "graphql-core" },
     { name = "hex-common" },
+    { name = "service-alerting" },
 ]
 
 [package.dev-dependencies]
@@ -400,6 +402,7 @@ requires-dist = [
     { name = "connector-telegram", editable = "connectors/telegram" },
     { name = "graphql-core", specifier = "==3.3.2" },
     { name = "hex-common", editable = "libs/hex_common" },
+    { name = "service-alerting", editable = "services/alerting" },
 ]
 
 [package.metadata.requires-dev]
@@ -824,6 +827,23 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/49/c5/0a5ce655109cb96b8dfad36908a4e108d15f5dc2eff8fbc3146c4312e704/s3transfer-0.19.3.tar.gz", hash = "sha256:8326acc3d056d7f7b8a37110c7d2aea41f67e83f6ae79cd3b5fbcca34c726406", size = 166087, upload-time = "2026-10-19T19:19:49.751Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e2/a4/88f9e10498759121060b8050a1554753dfc04df39bbbcc7aad9ecc8d9440/s3transfer-0.19.3-py3-none-any.whl", hash = "sha256:24eb7535804306355e31c952a90022bf5b2f9d760f9a11062c7493a217c08553", size = 90252, upload-time = "2026-10-19T19:19:48.309Z" },
+]
+
+[[package]]
+name = "service-alerting"
+version = "0.0.0"
+source = { editable = "services/alerting" }
+dependencies = [
+    { name = "hex-common" },
+    { name = "pycti" },
+    { name = "requests" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "hex-common", editable = "libs/hex_common" },
+    { name = "pycti", specifier = "==7.261109.0" },
+    { name = "requests", specifier = "==2.33.1" },
 ]
 
 [[package]]

@@ -1,0 +1,88 @@
+import logging
+
+from hex_common.watchlist import Term
+from service_alerting import __main__ as app
+
+DOMAIN = Term("domain", "example.com", alerts=frozenset({"soc", "nobody"}))
+KNOWN = {"soc": [("telegram", "-100123")]}
+
+
+def create(event_id, obj_id, text):
+    return (
+        event_id,
+        "create",
+        {"type": "create", "data": {"id": obj_id, "type": "report", "name": text}},
+    )  # noqa: E501
+
+
+def test_each_alert_is_raised_once_even_when_the_object_comes_again(tmp_path):
+    state, sent = app.State(tmp_path / "s.json"), []
+    deliver = lambda a, d: sent.append((a.key, d))  # noqa: E731
+    assert (
+        app.handle(create("1-0", "report--1", "example.com leak"), [DOMAIN], KNOWN, state, deliver)
+        == 1
+    )  # noqa: E501
+    assert (
+        app.handle(create("2-0", "report--1", "example.com leak"), [DOMAIN], KNOWN, state, deliver)
+        == 0
+    )  # noqa: E501
+    assert sent == [("domain:example.com|report--1", {"soc": [("telegram", "-100123")]})]
+    assert state.last_event == "2-0"
+
+
+def test_raised_once_survives_a_restart(tmp_path):
+    path, sent = tmp_path / "s.json", []
+    first = app.State(path)
+    app.handle(
+        create("1-0", "report--1", "example.com"),
+        [DOMAIN],
+        KNOWN,
+        first,
+        lambda a, d: sent.append(a),
+    )  # noqa: E501
+    first.save()
+    again = app.State(path)
+    assert again.last_event == "1-0"
+    assert (
+        app.handle(
+            create("2-0", "report--1", "example.com"),
+            [DOMAIN],
+            KNOWN,
+            again,
+            lambda a, d: sent.append(a),
+        )
+        == 0
+    )  # noqa: E501
+    assert len(sent) == 1
+
+
+def test_rule_changes_apply_to_the_next_event_without_a_restart(tmp_path):
+    state, sent = app.State(tmp_path / "s.json"), []
+    deliver = lambda a, d: sent.append(a.term)  # noqa: E731
+    app.handle(create("1-0", "report--1", "acme breach"), [], KNOWN, state, deliver)
+    acme = Term("organization", "Acme", alerts=frozenset({"soc"}))
+    app.handle(
+        create("2-0", "report--2", "acme breach"), [acme], KNOWN, state, deliver
+    )  # term added  # noqa: E501
+    assert sent == ["organization 'Acme'"]
+
+
+def test_updates_and_other_events_raise_nothing_but_move_the_point(tmp_path):
+    state = app.State(tmp_path / "s.json")
+    upd = (
+        "3-0",
+        "update",
+        {"type": "update", "data": {"id": "report--9", "type": "report", "name": "example.com"}},
+    )  # noqa: E501
+    assert app.handle(upd, [DOMAIN], KNOWN, state, lambda a, d: None) == 0
+    assert app.handle((None, "heartbeat", {}), [DOMAIN], KNOWN, state, lambda a, d: None) == 0
+    assert state.last_event == "3-0"
+
+
+def test_unconfigured_channel_is_warned_about(tmp_path, caplog):
+    state = app.State(tmp_path / "s.json")
+    with caplog.at_level(logging.WARNING):
+        app.handle(
+            create("1-0", "report--1", "example.com"), [DOMAIN], KNOWN, state, lambda a, d: None
+        )  # noqa: E501
+    assert "alert:nobody names no ALERT_CHANNEL_NOBODY" in caplog.text

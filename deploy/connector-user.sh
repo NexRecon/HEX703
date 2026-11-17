@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Give one of our connectors its own OpenCTI user and API token (#85), so it never holds the
-# admin token. Role "hex703 connector": read and create/update knowledge, nothing else (no
-# delete, merge, markings, settings or users). Group "hex703 connectors" with that role. User:
+# admin token. Role "hex703 connector": read and create/update knowledge and read the live
+# streams it is a member of, nothing else (no delete, merge, markings, settings or users). Group "hex703 connectors" with that role. User:
 # a service account connector-<name>@hex703.local in that group only. Its token goes to
 # secrets/connector_<name>_token (600) and is never printed.
 # The group may read every marking that exists when this runs (official data is TLP:CLEAR;
@@ -36,7 +36,9 @@ role_name="hex703 connector"
 group_name="hex703 connectors"
 email="connector-$name@hex703.local"
 token_file="$deploy/secrets/connector_${name}_token"
-caps=(KNOWLEDGE KNOWLEDGE_KNUPDATE APIACCESS_USETOKEN)
+# TAXIIAPI ("Access data sharing"): read the live streams and TAXII collections the user is a
+# named member of (services/alerting reads one, #16); it opens no data KNOWLEDGE does not.
+caps=(KNOWLEDGE KNOWLEDGE_KNUPDATE APIACCESS_USETOKEN TAXIIAPI)
 
 api_init
 v() { jq -n "$@"; } # build a variables object

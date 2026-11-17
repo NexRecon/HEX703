@@ -34,7 +34,7 @@ label: open it, edit **Labels**, add `hex-watch`.
 
 | Label | Meaning |
 |---|---|
-| `alert:<channel>` | send alerts for this term to that channel, e.g. `alert:telegram` (several allowed) |
+| `alert:<channel>` | send alerts for this term to that channel, e.g. `alert:soc` (several allowed); who a channel reaches is set in `deploy/alert-channels.env` (`services/alerting/README.md`) |
 | `min-score:<0-100>` | alert only on matches scoring at least this, e.g. `min-score:70`; with several, the lowest wins |
 
 Labels are case-insensitive. A `min-score` label that is not a whole number from 0 to

@@ -26,9 +26,9 @@ case $q in
     mine='[]'; has role && mine=$(jq -nc --argjson c "$(list caps name)" '[{node: {id: "role-1", name: "hex703 connector", capabilities: $c}}]')
     jq -nc --argjson m "$mine" '{data: {roles: {edges: ([{node: {id: "decoy", name: "hex703 connector old", capabilities: []}}] + $m)}}}' ;;
   *roleAdd*) touch "$s/role"; echo '{"data":{"roleAdd":{"id":"role-1"}}}' ;;
-  *"capabilities(first"*) echo '{"data":{"capabilities":{"edges":[{"node":{"id":"c-bypass","name":"BYPASS"}},{"node":{"id":"c-know","name":"KNOWLEDGE"}},{"node":{"id":"c-upd","name":"KNOWLEDGE_KNUPDATE"}},{"node":{"id":"c-del","name":"KNOWLEDGE_KNUPDATE_KNDELETE"}},{"node":{"id":"c-labels","name":"SETTINGS_SETLABELS"}},{"node":{"id":"c-token","name":"APIACCESS_USETOKEN"}}]}}}' ;;
+  *"capabilities(first"*) echo '{"data":{"capabilities":{"edges":[{"node":{"id":"c-bypass","name":"BYPASS"}},{"node":{"id":"c-know","name":"KNOWLEDGE"}},{"node":{"id":"c-upd","name":"KNOWLEDGE_KNUPDATE"}},{"node":{"id":"c-del","name":"KNOWLEDGE_KNUPDATE_KNDELETE"}},{"node":{"id":"c-labels","name":"SETTINGS_SETLABELS"}},{"node":{"id":"c-token","name":"APIACCESS_USETOKEN"}},{"node":{"id":"c-taxii","name":"TAXIIAPI"}}]}}}' ;;
   *roleEdit*)
-    declare -A n=([c-know]=KNOWLEDGE [c-upd]=KNOWLEDGE_KNUPDATE [c-token]=APIACCESS_USETOKEN [c-del]=KNOWLEDGE_KNUPDATE_KNDELETE [c-labels]=SETTINGS_SETLABELS [c-bypass]=BYPASS)
+    declare -A n=([c-taxii]=TAXIIAPI [c-know]=KNOWLEDGE [c-upd]=KNOWLEDGE_KNUPDATE [c-token]=APIACCESS_USETOKEN [c-del]=KNOWLEDGE_KNUPDATE_KNDELETE [c-labels]=SETTINGS_SETLABELS [c-bypass]=BYPASS)
     echo "${n[$(jq -r .variables.c <<<"$body")]}" >>"$s/caps"; echo '{"data":{"roleEdit":{"relationAdd":{"id":"x"}}}}' ;;
   *"groups(search"*)
     mine='[]'; has group && mine=$(jq -nc --argjson r "$(list roles id)" --argjson m "$(list marks id)" '[{node: {id: "group-1", name: "hex703 connectors", roles: {edges: ($r | map({node: .}))}, allowed_marking: $m}}]')
@@ -73,7 +73,7 @@ tok="$t/secrets/connector_telegram_token"
 [ "$(stat -c %a "$tok")" = 600 ] || fail "token file is not 600 (it replaced a 644 placeholder)"
 grep -q FAKE-SECRET-TOKEN <<<"$out" && fail "the token was printed (stdout or stderr)"
 caps=$(jq -r 'select(.query | test("roleEdit")) | .variables.c' "$FAKE_LOG" | sort | tr '\n' ' ')
-[ "$caps" = "c-know c-token c-upd " ] || fail "role got capabilities '$caps', want KNOWLEDGE, KNOWLEDGE_KNUPDATE, APIACCESS_USETOKEN"
+[ "$caps" = "c-know c-taxii c-token c-upd " ] || fail "role got capabilities '$caps', want KNOWLEDGE, KNOWLEDGE_KNUPDATE, APIACCESS_USETOKEN, TAXIIAPI"
 jq -e 'select(.query | test("userAdd")) | .variables.i | .user_service_account and .prevent_default_groups and .groups == ["group-1"]' "$FAKE_LOG" >/dev/null ||
   fail "user is not a service account in only the connector group"
 jq -e 'select(.query | test("groupEdit")) | select(.variables.m == "m-clear")' "$FAKE_LOG" >/dev/null || fail "group may not read the marking"

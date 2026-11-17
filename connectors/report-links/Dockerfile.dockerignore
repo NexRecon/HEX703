@@ -4,6 +4,7 @@
 !uv.lock
 !libs/hex_common
 !connectors
+!services
 **/tests
 **/__pycache__
 **/.venv

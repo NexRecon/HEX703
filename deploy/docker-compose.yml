@@ -320,6 +320,30 @@ services:
       opencti:
         condition: service_healthy
 
+  alerting: # our service (services/alerting): live stream -> watchlist rules -> alerts (#16)
+    build:
+      context: ..
+      dockerfile: services/alerting/Dockerfile
+    image: hex703/service-alerting:${OPENCTI_VERSION:?} # built here, tagged with the pycti it pins
+    profiles: [alerting]
+    logging: *logging
+    restart: always
+    secrets: [connector_alerting_token] # its own user (deploy/connector-user.sh alerting)
+    env_file:
+      - path: alert-channels.env # who gets alerts: ALERT_CHANNEL_<NAME>=... (see .example)
+        required: false
+    environment:
+      - OPENCTI_URL=http://opencti:8080
+      - OPENCTI_TOKEN_FILE=/run/secrets/connector_alerting_token
+      - ALERT_OPENCTI_BASE_URL=${OPENCTI_BASE_URL:?} # links in alerts point at the UI
+      - ALERT_WATCHLIST_REFRESH_SECONDS=${ALERT_WATCHLIST_REFRESH_SECONDS:?}
+      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI if it moves to https (pycti default off, warns)
+    volumes:
+      - alertingstate:/state # last stream event and alerts already sent: each alert once
+    depends_on:
+      opencti:
+        condition: service_healthy
+
 secrets:
   connector_telegram_token:
     file: ./secrets/connector_telegram_token
@@ -333,6 +357,8 @@ secrets:
     file: ./secrets/nvd_api_key
   connector_report-links_token:
     file: ./secrets/connector_report-links_token
+  connector_alerting_token:
+    file: ./secrets/connector_alerting_token
 
 volumes:
   esdata:
@@ -341,3 +367,4 @@ volumes:
   amqpdata:
   telegramstate:
   reportlinksstate:
+  alertingstate:
