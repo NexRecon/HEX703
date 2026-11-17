@@ -281,7 +281,7 @@ services:
       opencti:
         condition: service_healthy
 
-  connector-nvd-kev: # our connector (connectors/nvd-kev): NVD details for KEV CVEs that have none (#77)
+  connector-nvd-kev: # our connector (connectors/nvd-kev): NVD details for KEV CVEs (#77), CISA notes (#75), exploits (#76)
     build:
       context: ..
       dockerfile: connectors/nvd-kev/Dockerfile
@@ -295,7 +295,10 @@ services:
       - OPENCTI_TOKEN_FILE=/run/secrets/connector_nvd-kev_token
       - NVD_API_KEY_FILE=/run/secrets/nvd_api_key
       - NVD_KEV_INTERVAL_HOURS=${NVD_KEV_INTERVAL_HOURS:?}
+      - NVD_EXPLOIT_FIRST_RUN_DAYS=${NVD_EXPLOIT_FIRST_RUN_DAYS:?} # exploit pass (#76): first look-back
       - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI if it moves to https (pycti default off, warns)
+    volumes:
+      - nvdkevstate:/state # when the exploit pass last read NVD (#76)
     depends_on:
       opencti:
         condition: service_healthy
@@ -449,6 +452,7 @@ volumes:
   reportlinksstate:
   alertingstate:
   monitorstate:
+  nvdkevstate:
 
 networks:
   default: {}
