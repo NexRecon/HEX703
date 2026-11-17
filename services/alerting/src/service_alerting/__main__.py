@@ -13,7 +13,8 @@ import pycti
 import requests
 
 from hex_common import settings, watchlist
-from service_alerting import channels, lookback, rules, stream
+from hex_common.i18n import t as text_for
+from service_alerting import channels, lookback, record, rules, send, stream
 
 log = logging.getLogger("service_alerting")
 
@@ -89,14 +90,38 @@ def look_back(client, terms, known: dict, state: State, deliver, days: int, cap:
     return sent
 
 
-def log_delivery(base_url: str):
+def delivery(base_url: str, box, langs, api, codes):
+    """deliver(alert, destinations, stored) (#17): the alert in full as an OpenCTI note under a
+    new code (record.py), and only the code, severity and term kind to its channels; texts in
+    each of the ALERT_LANG languages."""
+    langs = send.languages(langs)
+
     def deliver(alert: rules.Alert, destinations: dict, stored: bool = False) -> None:
+        code = codes.next(alert.severity)
+        link = f"{base_url}/dashboard/id/{alert.object_id}"
         log.info(
-            "ALERT%s %s matched %s %r (score %s) %s/dashboard/id/%s -> %s",
-            " [stored data]" if stored else "", alert.term, alert.object_type,
-            alert.object_name, alert.score, base_url, alert.object_id,
-            destinations or "no destination",
+            "ALERT %s%s %s matched %s %r (score %s) %s -> %s",
+            code, " [stored data]" if stored else "", alert.term, alert.object_type,
+            alert.object_name, alert.score, link, destinations or "no destination",
         )  # fmt: skip
+
+        def say(key: str, lang: str) -> str:
+            values = {"term": alert.term, "type": alert.object_type, "name": alert.object_name,
+                      "score": "-" if alert.score is None else alert.score, "link": link,
+                      "code": code, "severity": text_for(f"alert.sev.{alert.severity}", lang),
+                      "kind": text_for(f"report.kind.{alert.kind}", lang)}  # fmt: skip
+            return text_for(key, lang, **values)
+
+        content = send.each(
+            langs, lambda lg: say("alert.note.stored" if stored else "alert.note.new", lg)
+        )
+        try:
+            record.post(api, record.note(code, alert.severity, say("alert.note.abstract", langs[0]),
+                                         content, [alert.stix_id], alert.markings))  # fmt: skip
+        except Exception as e:  # the code still goes out; its details are in this log line
+            log.error("alert %s: note not stored in OpenCTI: %s: %s", code, type(e).__name__, e)
+        box.put(destinations, send.each(langs, lambda lg: say("alert.short", lg)),
+                say("alert.line", langs[0]))  # fmt: skip
 
     return deliver
 
@@ -112,7 +137,9 @@ def main() -> None:
     log.info("channels: %s", ", ".join(sorted(known)) or "none configured")
     state = State(Path(settings.get("ALERT_STATE_FILE", "alerting-state.json")))
     refresh = settings.get_int("ALERT_WATCHLIST_REFRESH_SECONDS", 60)
-    deliver = log_delivery(settings.get("ALERT_OPENCTI_BASE_URL", url))
+    box = send.outbox(known, settings.get("ALERT_OUTBOX_FILE", ""))  # unsent alerts survive
+    codes = record.Codes(settings.get("ALERT_CODES_FILE", "alerting-codes.json"))
+    deliver = delivery(settings.get("ALERT_OPENCTI_BASE_URL", url), box, box.langs, api, codes)
     days = settings.get_int("ALERT_BACKFILL_DAYS", 30)
     cap = settings.get_int("ALERT_BACKFILL_MAX", 20)
 

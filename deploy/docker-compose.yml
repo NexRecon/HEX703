@@ -329,7 +329,7 @@ services:
     profiles: [alerting]
     logging: *logging
     restart: always
-    secrets: [connector_alerting_token] # its own user (deploy/connector-user.sh alerting)
+    secrets: [connector_alerting_token, telegram_alerting_bot_token] # own user; alert bot (#17)
     env_file:
       - path: alert-channels.env # who gets alerts: ALERT_CHANNEL_<NAME>=... (see .example)
         required: false
@@ -340,6 +340,9 @@ services:
       - ALERT_WATCHLIST_REFRESH_SECONDS=${ALERT_WATCHLIST_REFRESH_SECONDS:?}
       - ALERT_BACKFILL_DAYS=${ALERT_BACKFILL_DAYS:?} # a newly added term: look back this far (#98)
       - ALERT_BACKFILL_MAX=${ALERT_BACKFILL_MAX:?} # and send at most this many alerts for it
+      - TELEGRAM_BOT_TOKEN_FILE=/run/secrets/telegram_alerting_bot_token # read if a telegram: chat is set
+      - ALERT_LANG=${ALERT_LANG:?} # en or ar: the language of alert messages (#17)
+      - ALERT_MAX_PER_MINUTE=${ALERT_MAX_PER_MINUTE:?} # per chat; more at once go as one digest
       - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI if it moves to https (pycti default off, warns)
     volumes:
       - alertingstate:/state # last stream event and alerts already sent: each alert once
@@ -367,7 +370,7 @@ services:
     profiles: [monitor]
     logging: *logging
     restart: always
-    secrets: [connector_monitor_token] # its own user (deploy/connector-user.sh monitor)
+    secrets: [connector_monitor_token, telegram_alerting_bot_token] # own user; alert bot (#17)
     env_file:
       - path: alert-channels.env # ALERT_CHANNEL_<NAME>=..., shared with alerting
         required: false
@@ -383,6 +386,11 @@ services:
       - MONITOR_FAILS_BEFORE_ALERT=${MONITOR_FAILS_BEFORE_ALERT:?}
       - MONITOR_QUEUE_MAX=${MONITOR_QUEUE_MAX:?}
       - MONITOR_DISK_MAX_PERCENT=${MONITOR_DISK_MAX_PERCENT:?}
+      - TELEGRAM_BOT_TOKEN_FILE=/run/secrets/telegram_alerting_bot_token
+      - ALERT_LANG=${ALERT_LANG:?}
+      - ALERT_MAX_PER_MINUTE=${ALERT_MAX_PER_MINUTE:?}
+    volumes:
+      - monitorstate:/state # its alert code numbers (#17), so a restart never reuses one
     networks: [default, dockerapi]
     depends_on: [docker-proxy] # not on opencti: an OpenCTI that is down must be reported
 
@@ -429,6 +437,8 @@ secrets:
     file: ./secrets/connector_reporting_token
   connector_monitor_token:
     file: ./secrets/connector_monitor_token
+  telegram_alerting_bot_token: # the alert bot (#17), raw token; empty if no telegram: chat is set
+    file: ./secrets/telegram_alerting_bot_token
 
 volumes:
   esdata:
@@ -438,6 +448,7 @@ volumes:
   telegramstate:
   reportlinksstate:
   alertingstate:
+  monitorstate:
 
 networks:
   default: {}

@@ -25,9 +25,50 @@ covers the alerting terms that already exist. A term whose search fails is logge
 watchlist read; it never holds up live alerts. Stored objects are searched by name and
 description, not aliases.
 
-Delivery to Telegram, Slack and email is #17. Until then each alert is written to the service
-log with the term, the object, its score, a link to it in OpenCTI and the channel's
-destinations: `sudo docker compose -f deploy/docker-compose.yml logs alerting`.
+**Delivery (#17): a code outside, the details inside.** Telegram is outside the company and
+keeps bot chats on its servers unencrypted, so it never gets the details. Each alert gets a
+**code**: a severity letter and a running number, `C-17` (critical), `H-18` (high), `M-19`
+(medium). The severity is the term's `severity:<level>` label (`docs/watchlist.md`, default
+medium); stack problems are `C-S…` (OpenCTI, Elasticsearch or a core container down, disk full)
+or `H-S…` (the rest), numbered apart.
+
+- **Telegram** gets the code, the severity and the kind of term only:
+  `🔔 HEX703 C-17: critical alert on a domain term. Details in OpenCTI.` No term, no report
+  name, no link, no OpenCTI address.
+- **OpenCTI** gets the alert in full as a **Note** authored by `HEX703`, abstract
+  `[C-17] domain 'example.com' matched Report "..."`, with the object, score, severity and a
+  link, labelled `hex-alert` and `sev:<level>`, attached to the matched object and carrying
+  its markings (a TLP:AMBER report gives a TLP:AMBER note). Search the code to find it. These
+  notes never raise alerts themselves (they name the term; the service skips `hex-alert`).
+- **OpenCTI's own notifications:** each analyst sets one trigger, once: their profile (top
+  right) > Notifications > Triggers > Create a live trigger: entity type **Note**, label
+  **hex-alert**, event **creation**, notifier "User interface" (and "Default mailer" if
+  OpenCTI's email is set up). New alerts then appear under the bell icon, with a link.
+
+The logs keep everything too. `log:` destinations get the same short text. Slack and email
+destinations are accepted and logged until #106 sends them. Texts come from `locales/` in
+`ALERT_LANG`: `en`, `ar`, or `en,ar` for both languages in each message (one message, one
+under the other). At most `ALERT_MAX_PER_MINUTE` messages go to one chat in any minute; when more are
+waiting (a bulk import matching a common term), they go out as **one digest** listing the first
+15 and counting the rest. A send that fails stays queued and is retried (after Telegram's
+`retry_after`, at least 30 s); the alerting service keeps its queue in its state volume, so
+alerts not yet sent survive a restart. A refusal that retrying cannot fix (unknown chat, revoked
+token: Telegram 400/401/403/404) drops the message with an error in the log. At most 1,000
+messages wait per destination. The stack monitor below sends through the same bot and limits.
+
+### Telegram: the alert bot
+
+1. In Telegram, @BotFather > `/newbot`; copy the token it gives into the secret file, by hand
+   (it never goes in chat, issues or git):
+   `nano deploy/secrets/telegram_alerting_bot_token` (the file exists, mode 600; create it with
+   `install -m 600 /dev/null deploy/secrets/telegram_alerting_bot_token` on a new machine).
+2. Add the bot to the group (or open a private chat with it) and send it any message; then
+   read the chat id (a group id starts with `-`):
+   `printf 'url = "https://api.telegram.org/bot%s/getUpdates"\n' "$(cat deploy/secrets/telegram_alerting_bot_token)" | curl -sK - | jq '.result[].message.chat | {id, title}'`
+3. In `deploy/alert-channels.env`: `ALERT_CHANNEL_OWNER=telegram:<chat id>` (several
+   destinations comma-separated), then restart: `sudo docker compose -f deploy/docker-compose.yml up -d alerting monitor`.
+4. Test every configured destination, once per `ALERT_LANG` language:
+   `sudo docker compose -f deploy/docker-compose.yml run --rm alerting python -m service_alerting.send --test`
 
 ## Stack monitor (#21)
 
@@ -45,8 +86,9 @@ it alerts when the stack itself breaks, so a stopped service is noticed within m
 
 A problem alerts after `MONITOR_FAILS_BEFORE_ALERT` checks in a row (a restart or a short
 blip is not an alert), once; when it clears, `HEALTH OK ... recovered` is logged. Alerts go to
-the channels named in `MONITOR_CHANNELS` (from `deploy/alert-channels.env`), logged until #17
-sends them: `sudo docker compose -f deploy/docker-compose.yml logs monitor | grep HEALTH`.
+the channels named in `MONITOR_CHANNELS` (from `deploy/alert-channels.env`), sent like the
+watchlist alerts (Delivery above), recoveries too, and logged:
+`sudo docker compose -f deploy/docker-compose.yml logs monitor | grep HEALTH`.
 Problems are kept in memory, so a restart of the monitor alerts again on what is still broken.
 While Docker, OpenCTI or Elasticsearch cannot be reached, that is the alert, and what was
 already wrong inside it is not reported as recovered. The monitor starts even when OpenCTI is
@@ -58,7 +100,7 @@ nothing else. The image's own `CONTAINERS=1` would also allow inspect, logs, exp
 i.e. every container's environment, files and secrets; checked on dev that those, and any
 write, get 403. The proxy sits on its own internal network (`dockerapi`, no route out) that only
 the monitor joins. The monitor's OpenCTI user has `MODULES` (connector and queue state) and
-nothing else.
+knowledge create for its alert notes; no delete, merge or admin.
 
 A connector removed from `COMPOSE_PROFILES` stays registered in OpenCTI and is then reported as
 not active; delete it in OpenCTI (Data > Ingestion > Connectors) when it is gone for good.
@@ -68,11 +110,11 @@ is covered here; Wazuh would be a separate decision about host security.
 
 ## Setup
 
-1. Its own OpenCTI user (read only; the role's TAXIIAPI lets it read live streams it is a
-   member of):
+1. Its own OpenCTI user (the role's TAXIIAPI lets it read live streams it is a member of),
+   and the labels its alert notes carry:
 
    ```bash
-   deploy/connector-user.sh alerting   # writes deploy/secrets/connector_alerting_token
+   deploy/connector-user.sh alerting hex-alert sev:critical sev:high sev:medium
    ```
 
 2. A live stream for it. The raw stream is for admins only, so in OpenCTI: Data (database
@@ -83,8 +125,9 @@ is covered here; Wazuh would be a separate decision about host security.
 
 3. `cp deploy/alert-channels.env.example deploy/alert-channels.env` and set the channels.
 
-4. For the stack monitor: `deploy/connector-user.sh monitor` (writes
-   `deploy/secrets/connector_monitor_token`; its own role with `MODULES` only) and set
+4. For the stack monitor: `deploy/connector-user.sh monitor hex-alert sev:critical sev:high`
+   (writes `deploy/secrets/connector_monitor_token`; its own role: `MODULES` for connector and
+   queue state, knowledge create for its alert notes) and set
    `MONITOR_CHANNELS` in `deploy/.env`.
 
 5. Add `alerting` (and `monitor`) to `COMPOSE_PROFILES` in `deploy/.env`, then
@@ -104,6 +147,9 @@ resumes from the last event it handled, kept with the alerts already sent in its
 | `ALERT_BACKFILL_DAYS` | `30` | how far back a newly added term looks (`deploy/.env`) |
 | `ALERT_BACKFILL_MAX` | `20` | most alerts sent for one newly added term (`deploy/.env`) |
 | `ALERT_OPENCTI_BASE_URL` | `OPENCTI_URL` | the UI address used in alert links (compose sets `OPENCTI_BASE_URL`) |
+| `ALERT_LANG` | `en` | language of alert messages: `en`, `ar`, or `en,ar` for both (`deploy/.env`) |
+| `ALERT_MAX_PER_MINUTE` | `20` | messages per chat a minute; more at once go as one digest |
+| `TELEGRAM_BOT_TOKEN_FILE` | — | the alert bot's token (read only if a `telegram:` destination is set) |
 | `MONITOR_CHANNELS` | `owner` | channels that get stack health alerts (`deploy/.env`) |
 | `MONITOR_INTERVAL_SECONDS` | `60` | seconds between health checks |
 | `MONITOR_FAILS_BEFORE_ALERT` | `3` | failed checks in a row before an alert |

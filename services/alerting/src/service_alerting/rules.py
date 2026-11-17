@@ -9,8 +9,13 @@ who gets it (channels.py), `min-score:<0-100>` the lowest score that alerts. A t
 
 from dataclasses import dataclass
 
+import pycti
+
 from hex_common import textmatch
 from hex_common.watchlist import WATCH_LABEL
+
+ALERT_LABEL = "hex-alert"  # on the alert notes (record.py)
+AUTHOR_ID = pycti.Identity.generate_id("HEX703", "organization")  # their author (record.py)
 
 _TEXT_FIELDS = ("name", "description", "value", "x_opencti_description", "display_name",
                 "account_login", "user_id", "path")  # fmt: skip
@@ -25,6 +30,10 @@ class Alert:
     object_name: str
     object_id: str  # OpenCTI internal id, for the link
     score: int | None
+    severity: str = "medium"  # from the term's severity:<level> label (#17)
+    kind: str = "keyword"  # the term's kind, the only thing Telegram is told about it
+    stix_id: str = ""  # the object's STIX id: the OpenCTI note about the alert points at it
+    markings: tuple[str, ...] = ()  # the object's markings: the note carries the same
 
 
 def _ext(obj: dict) -> dict:
@@ -56,9 +65,10 @@ def score(obj: dict) -> int | None:
 
 
 def alerts(obj: dict, terms) -> list[Alert]:
-    """Alerts this object raises. Watchlist objects themselves raise none."""
-    if WATCH_LABEL in _labels(obj):
-        return []
+    """Alerts this object raises. Watchlist objects themselves raise none, and neither do the
+    alert notes this service writes (they name the term: each would raise the next, forever)."""
+    if {WATCH_LABEL, ALERT_LABEL} & set(_labels(obj)) or obj.get("created_by_ref") == AUTHOR_ID:
+        return []  # the author too: a note stored without its label must not loop either
     body = text(obj)
     if not body:
         return []
@@ -76,6 +86,11 @@ def alerts(obj: dict, terms) -> list[Alert]:
                 object_name=(obj.get("name") or obj.get("value") or obj["id"])[:200],
                 object_id=ext.get("id") or obj["id"],
                 score=s,
+                severity=t.severity,
+                kind=t.kind,
+                stix_id=obj["id"],
+                # the object's and the term's: the note names both
+                markings=tuple(sorted({*(obj.get("object_marking_refs") or ()), *t.markings})),
             )
         )
     return found

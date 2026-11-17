@@ -6,8 +6,8 @@ Each channel is one setting listing its destinations:
     ALERT_CHANNEL_OWNER=telegram:123456789
     ALERT_CHANNEL_SOC=telegram:-1001234567890,email:soc@example.org
 
-Destination kinds: telegram, slack, email, log. Sending them is #17; until then each alert is
-logged with its destinations.
+Destination kinds: telegram, slack, email, log. send.py delivers telegram and log (#17);
+slack and email are logged until #106.
 """
 
 import os

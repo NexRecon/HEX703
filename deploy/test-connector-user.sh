@@ -102,7 +102,7 @@ grep -q fieldPatch "$FAKE_LOG" && fail "new user patched although created with t
 rm -rf "$t/state"/* "$t/secrets/connector_monitor_token"; : >"$FAKE_LOG"
 run monitor >/dev/null
 caps=$(jq -r 'select(.query | test("roleEdit")) | .variables.c' "$FAKE_LOG" | sort | tr '\n' ' ')
-[ "$caps" = "c-mod c-token " ] || fail "monitor role got capabilities '$caps', want MODULES, APIACCESS_USETOKEN"
+[ "$caps" = "c-know c-mod c-token c-upd " ] || fail "monitor role got capabilities '$caps', want MODULES, APIACCESS_USETOKEN, KNOWLEDGE, KNOWLEDGE_KNUPDATE"
 jq -e 'select(.query | test("roleAdd")) | .variables.i.name == "hex703 monitor"' "$FAKE_LOG" >/dev/null || fail "monitor role not its own"
 jq -e 'select(.query | test("groupAdd")) | .variables.i.name == "hex703 monitor"' "$FAKE_LOG" >/dev/null || fail "monitor group not its own"
 echo "connector-user.sh: all tests passed"

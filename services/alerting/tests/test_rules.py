@@ -74,3 +74,33 @@ def test_watchlist_observable_with_labels_in_its_second_extension_raises_nothing
     term_obj["extensions"]["extension-definition--sco"]["labels"] = []
     (a,) = rules.alerts(term_obj, [DOMAIN])  # same observable, not on the watchlist
     assert a.object_id == "internal-9" and a.score == 50
+
+
+def test_the_alert_notes_this_service_writes_raise_nothing():
+    """No loop: an alert note names the term, but must never raise the next alert."""
+    import json
+
+    from service_alerting import lookback, record
+
+    n = record.note("C-1", "critical", "domain 'example.com' matched Report X",
+                    "Watchlist term domain 'example.com' matched ...", [])  # fmt: skip
+    assert rules.alerts(json.loads(n.serialize()), [DOMAIN]) == []  # as a stream event
+    hit = {"id": "x", "standard_id": n.id, "entity_type": "Note",
+           "representative": {"main": n.abstract, "secondary": n.content},
+           "objectLabel": [{"value": "hex-alert"}, {"value": "sev:critical"}]}  # fmt: skip
+    assert rules.alerts(lookback.as_object(hit), [DOMAIN]) == []  # as a look-back search hit
+    hit["objectLabel"] = []
+    assert rules.alerts(lookback.as_object(hit), [DOMAIN])  # the same text without it: a match
+
+
+def test_notes_by_this_service_raise_nothing_even_without_their_label():
+    o = obj("note", content="example.com was seen", created_by_ref=rules.AUTHOR_ID)
+    assert rules.alerts(o, [DOMAIN]) == []
+
+
+def test_the_alert_carries_the_terms_markings_too():
+    red = "marking-definition--5e57c739-391a-4eb3-b6be-7d15ca92d5ed"
+    amber = "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82"
+    term = DOMAIN.__class__(**{**DOMAIN.__dict__, "markings": (red,)})
+    (a,) = rules.alerts(obj("report", name="example.com leak", object_marking_refs=[amber]), [term])
+    assert set(a.markings) == {red, amber}  # the note names the term: a TLP:RED term stays red

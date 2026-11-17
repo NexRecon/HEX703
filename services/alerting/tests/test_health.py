@@ -1,4 +1,8 @@
-from service_alerting.health import Tracker, check, connectors, containers, elastic
+from service_alerting.health import Tracker, check, connectors, containers, elastic, say
+
+
+def en(problems):
+    return {k: say(v) for k, v in problems.items()}
 
 
 def box(name, state="running", status="Up 1 hour", **labels):
@@ -11,7 +15,7 @@ def test_containers_stopped_and_unhealthy():
         box("hex703-opencti-1", status="Up 2 hours (unhealthy)"),
         box("hex703-worker-1"),
     ]
-    assert containers(listing) == {
+    assert en(containers(listing)) == {
         "container:hex703-redis-1": "container hex703-redis-1 is exited (Exited (137) 1 min ago)",
         "container:hex703-opencti-1": "container hex703-opencti-1 is unhealthy",
     }
@@ -32,7 +36,7 @@ def test_connectors_inactive_and_queue_backlog():
         {"name": "KEV", "active": True, "built_in": False,
          "connector_queue_details": {"messages_number": 501}},
     ]  # fmt: skip
-    assert connectors(nodes, 500) == {
+    assert en(connectors(nodes, 500)) == {
         "connector:CVE": "connector CVE is not active",
         "queue:KEV": "queue of KEV holds 501 messages",
     }
@@ -41,7 +45,7 @@ def test_connectors_inactive_and_queue_backlog():
 def test_elastic_red_and_disk_full():
     fs = {"nodes": {"n": {"fs": {"total": {"total_in_bytes": 100, "available_in_bytes": 10}}}}}
     assert elastic({"status": "yellow"}, fs, 90) == {}
-    assert elastic({"status": "red"}, fs, 85) == {
+    assert en(elastic({"status": "red"}, fs, 85)) == {
         "elastic:status": "Elasticsearch cluster status is red",
         "elastic:disk": "Elasticsearch data disk is 90% full",
     }
@@ -59,6 +63,14 @@ def test_tracker_alerts_after_n_checks_once_and_reports_recovery():
     t2 = Tracker(2)
     t2.update(down)
     assert t2.update({}) == ([], [])  # cleared before alerting: nothing to recover
+
+
+def test_stack_severity():
+    from service_alerting.health import severity
+
+    assert severity("opencti") == severity("elastic:disk") == "critical"
+    assert severity("container:hex703-elasticsearch-1") == "critical"
+    assert severity("container:hex703-connector-epss-1") == severity("queue:CVE") == "high"
 
 
 def test_tracker_keeps_what_could_not_be_checked():
@@ -131,7 +143,8 @@ def test_check_an_elasticsearch_error_reply_is_not_healthy():
     assert set(problems) == {"elastic"}
 
 
-def test_main_starts_even_when_opencti_is_down(monkeypatch):
+def test_main_starts_even_when_opencti_is_down(monkeypatch, tmp_path):
+    monkeypatch.setenv("ALERT_CODES_FILE", str(tmp_path / "codes.json"))
     from service_alerting import health
 
     made = {}
@@ -149,6 +162,7 @@ def test_main_starts_even_when_opencti_is_down(monkeypatch):
     monkeypatch.setattr(health.pycti, "OpenCTIApiClient", Client)
     monkeypatch.setattr(health, "check", lambda *a: ({}, set()))
     monkeypatch.setattr(health.time, "sleep", stop)
+    monkeypatch.setattr(health.send, "outbox", lambda known: health.send.Outbox({}, 20, "en"))
     monkeypatch.setattr(health.settings, "secret", lambda name: "token")
     for k, v in {"MONITOR_CHANNELS": "owner", "MONITOR_QUEUE_MAX": "1", "OPENCTI_URL": "http://o",
                  "MONITOR_DISK_MAX_PERCENT": "85", "MONITOR_INTERVAL_SECONDS": "60",
