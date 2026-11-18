@@ -10,7 +10,7 @@ WORKDIR /app
 COPY . .
 RUN uv sync --locked --no-dev --no-editable --package connector-report-links
 # HEX_UID (deploy/.env, `id -u` of the deploy user, #87) = the deploy user who owns deploy/secrets (files 600), so the mounted secrets are
-# readable without widening their mode (#87 covers other uids). /state holds how far it got.
+# readable without widening their mode. /state holds how far it got.
 ARG HEX_UID=1000
 # never root: HEX_UID=0 fails the build
 RUN test "$HEX_UID" -gt 0 && useradd --uid "$HEX_UID" --create-home hex && mkdir /state && chown hex /state

@@ -10,7 +10,7 @@ WORKDIR /app
 COPY . .
 RUN uv sync --locked --no-dev --no-editable --package connector-nvd-kev
 # HEX_UID (deploy/.env, `id -u` of the deploy user, #87) = the deploy user who owns deploy/secrets (files 600), so the mounted secrets are
-# readable without widening their mode (#87 covers other uids).
+# readable without widening their mode.
 # /state: when the exploit pass (#76) last read NVD.
 ARG HEX_UID=1000
 # never root: HEX_UID=0 fails the build
