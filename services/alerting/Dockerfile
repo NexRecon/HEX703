@@ -9,9 +9,11 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_NO_CACH
 WORKDIR /app
 COPY . .
 RUN uv sync --locked --no-dev --no-editable --package service-alerting
-# uid 1000 = the deploy user who owns deploy/secrets (files 600), so the mounted secrets are
-# readable without widening their mode (#87 covers other uids). /state: last event, alerts sent.
-RUN useradd --uid 1000 --create-home hex && mkdir /state && chown hex /state
+# HEX_UID (deploy/.env, `id -u` of the deploy user, #87) = the deploy user who owns deploy/secrets (files 600), so the mounted secrets are
+# readable without widening their mode. /state: last event, alerts sent.
+ARG HEX_UID=1000
+# never root: HEX_UID=0 fails the build
+RUN test "$HEX_UID" -gt 0 && useradd --uid "$HEX_UID" --create-home hex && mkdir /state && chown hex /state
 USER hex
 ENV PATH=/app/.venv/bin:$PATH ALERT_STATE_FILE=/state/alerting.json \
     ALERT_OUTBOX_FILE=/state/outbox.json ALERT_CODES_FILE=/state/codes.json HEX_LOCALES_DIR=/app/locales

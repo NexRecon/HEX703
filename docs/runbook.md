@@ -19,6 +19,7 @@ Free RAM before starting on the 14 GB laptop: the lean profile needs about 5 GB.
 
 ```bash
 cp deploy/.env.example deploy/.env   # non-secret settings; on prod set the prod sizing column
+sed -i "s/^HEX_UID=.*/HEX_UID=$(id -u)/" deploy/.env   # our images run as you (#87)
 deploy/init-secrets.sh               # generates deploy/secrets/ (docs/SECRETS.md)
 sudo docker compose -f deploy/docker-compose.yml up -d --wait --wait-timeout 600
 sudo docker compose -f deploy/docker-compose.yml ps -a
