@@ -12,6 +12,7 @@ members = [
     "hex703",
     "service-alerting",
     "service-reporting",
+    "service-settings",
 ]
 
 [[package]]
@@ -429,6 +430,7 @@ dependencies = [
     { name = "hex-common" },
     { name = "service-alerting" },
     { name = "service-reporting" },
+    { name = "service-settings" },
 ]
 
 [package.dev-dependencies]
@@ -447,6 +449,7 @@ requires-dist = [
     { name = "hex-common", editable = "libs/hex_common" },
     { name = "service-alerting", editable = "services/alerting" },
     { name = "service-reporting", editable = "services/reporting" },
+    { name = "service-settings", editable = "services/settings" },
 ]
 
 [package.metadata.requires-dev]
@@ -931,6 +934,21 @@ requires-dist = [
     { name = "hex-common", editable = "libs/hex_common" },
     { name = "pycti", specifier = "==7.261109.0" },
     { name = "uharfbuzz", specifier = "==0.56.4" },
+]
+
+[[package]]
+name = "service-settings"
+version = "0.0.0"
+source = { editable = "services/settings" }
+dependencies = [
+    { name = "hex-common" },
+    { name = "pycti" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "hex-common", editable = "libs/hex_common" },
+    { name = "pycti", specifier = "==7.261109.0" },
 ]
 
 [[package]]
