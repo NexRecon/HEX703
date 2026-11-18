@@ -3,7 +3,7 @@ name = "hex703"
 version = "0.0.0"
 description = "HEX703 add-ons around official OpenCTI (workspace root, not a package)"
 requires-python = "==3.12.*"
-dependencies = ["hex-common", "connector-leakradar", "connector-telegram", "connector-nvd-kev", "connector-report-links", "service-alerting", "service-reporting", "graphql-core==3.3.2"]
+dependencies = ["hex-common", "connector-leakradar", "connector-telegram", "connector-nvd-kev", "connector-report-links", "service-alerting", "service-reporting", "service-settings", "graphql-core==3.3.2"]
 
 [dependency-groups]
 dev = ["pytest==9.2.0", "ruff==0.17.5"]
@@ -12,7 +12,7 @@ dev = ["pytest==9.2.0", "ruff==0.17.5"]
 package = false
 
 [tool.uv.workspace]
-members = ["libs/hex_common", "connectors/leakradar", "connectors/telegram", "connectors/nvd-kev", "connectors/report-links", "services/alerting", "services/reporting"]
+members = ["libs/hex_common", "connectors/leakradar", "connectors/telegram", "connectors/nvd-kev", "connectors/report-links", "services/alerting", "services/reporting", "services/settings"]
 
 [tool.uv.sources]
 hex-common = { workspace = true }
@@ -22,6 +22,7 @@ connector-nvd-kev = { workspace = true }
 connector-report-links = { workspace = true }
 service-alerting = { workspace = true }
 service-reporting = { workspace = true }
+service-settings = { workspace = true }
 
 [tool.ruff]
 target-version = "py312"
@@ -31,7 +32,7 @@ line-length = 100
 select = ["E", "F", "W", "I", "UP", "B"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["hex_common", "connector_leakradar", "connector_telegram", "connector_nvd_kev", "connector_report_links", "service_alerting", "service_reporting"]
+known-first-party = ["hex_common", "connector_leakradar", "connector_telegram", "connector_nvd_kev", "connector_report_links", "service_alerting", "service_reporting", "service_settings"]
 
 [tool.pytest.ini_options]
 testpaths = ["libs", "connectors", "services", "compat"]

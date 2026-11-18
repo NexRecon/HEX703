@@ -52,3 +52,6 @@ from hex_common import watchlist
 for term in watchlist.read(helper.api):  # helper.api: pycti OpenCTIApiClient
     term.kind, term.value, term.alerts, term.min_score
 ```
+
+The same labels can be set on a page instead of by hand: `services/settings` (#34), signed in
+with your own OpenCTI API token.

@@ -419,6 +419,30 @@ services:
     networks: [default, dockerapi]
     depends_on: [docker-proxy] # not on opencti: an OpenCTI that is down must be reported
 
+  settings: # our service (services/settings): watchlist and alert rules page (#34)
+    build:
+      context: ..
+      dockerfile: services/settings/Dockerfile
+      args: { HEX_UID: "${HEX_UID:?}" } # the deploy user's uid (#87)
+    image: hex703/service-settings:${OPENCTI_VERSION:?} # built here, tagged with the pycti it pins
+    profiles: [settings]
+    logging: *logging
+    restart: always
+    # no secret: each person signs in with their own OpenCTI API token (README.md)
+    env_file:
+      - path: alert-channels.env # only the channel names are used, for the toggles
+        required: false
+    environment:
+      - OPENCTI_URL=http://opencti:8080
+      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true
+      - SETTINGS_LANG=${SETTINGS_LANG:?}
+      - SETTINGS_SESSION_MINUTES=${SETTINGS_SESSION_MINUTES:?}
+    ports:
+      - "${OPENCTI_BIND:?}:${SETTINGS_PORT:?}:8090" # same exposure as the OpenCTI UI
+    depends_on:
+      opencti:
+        condition: service_healthy
+
   reporting: # our service (services/reporting): PDF reports, run on demand (#18):
     #   sudo docker compose -f deploy/docker-compose.yml run --rm reporting vulnerabilities
     #   sudo docker compose -f deploy/docker-compose.yml run --rm reporting asset example.com
