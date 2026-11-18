@@ -33,14 +33,19 @@ OpenCTI), after which anyone with edit rights can use it.
 Add `settings` to `COMPOSE_PROFILES` in `deploy/.env`, then
 `sudo docker compose -f deploy/docker-compose.yml up -d`, and open
 `http://127.0.0.1:${SETTINGS_PORT}` (default 8090). It is published on `OPENCTI_BIND`, like the
-OpenCTI UI (127.0.0.1 by default: only this machine). Every form carries a CSRF token; pages are
-served with a strict Content-Security-Policy and are never cached.
+OpenCTI UI (127.0.0.1 by default: only this machine). Every form carries a CSRF token, the
+sign-in form too (so another site cannot sign you in as someone else); requests for any other
+host name than `SETTINGS_HOSTS` are refused (DNS rebinding); idle connections close after 30 s
+and bodies are capped at 64 KB; pages are served with a strict Content-Security-Policy and are
+never cached. The session cookie has no `Secure` flag while the page is plain http on
+127.0.0.1; it gets one with TLS (#20).
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `SETTINGS_PORT` | `8090` | port on `OPENCTI_BIND` (`deploy/.env`) |
 | `SETTINGS_LANG` | `en` | default page language, `en` or `ar` |
 | `SETTINGS_SESSION_MINUTES` | `60` | how long a sign-in lasts |
+| `SETTINGS_HOSTS` | `127.0.0.1,localhost` | host names the page answers to; add one if it is reached by another name |
 
 ## Checked on dev (2026-11-18)
 

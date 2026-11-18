@@ -33,8 +33,12 @@ def main() -> None:
     def make_api(token: str):  # one client per signed-in user, with that user's token
         return pycti.OpenCTIApiClient(url, token, log_level="error", perform_health_check=False)
 
+    # Host names the page answers to (DNS rebinding guard); add one if it is reached by another
+    hosts = [
+        h.strip().lower() for h in settings.get("SETTINGS_HOSTS", "127.0.0.1,localhost").split(",")
+    ]
     app = web.App(make_api, channel_names(), settings.get("SETTINGS_LANG", "en"),
-                  settings.get_int("SETTINGS_SESSION_MINUTES", 60))  # fmt: skip
+                  settings.get_int("SETTINGS_SESSION_MINUTES", 60), hosts=hosts)  # fmt: skip
     port = settings.get_int("SETTINGS_PORT", 8090)
     logging.getLogger("service_settings").info("settings page on port %d", port)
     web.serve(app, settings.get("SETTINGS_HOST", "127.0.0.1"), port).serve_forever()

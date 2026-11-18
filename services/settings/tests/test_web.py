@@ -68,8 +68,16 @@ def call(port, method, path, form=None, cookie=None):
     return r.status, dict(r.getheaders()), r.read().decode()
 
 
+def login_form(port):
+    """The sign-in form's CSRF token and its cookie, as a browser gets them."""
+    _, headers, body = call(port, "GET", "/")
+    token = re.search(r'name="csrf" value="([^"]+)"', body).group(1)
+    return token, headers["Set-Cookie"].split(";")[0]
+
+
 def sign_in(port):
-    status, headers, _ = call(port, "POST", "/login", {"token": GOOD})
+    token, cookie = login_form(port)
+    status, headers, _ = call(port, "POST", "/login", {"token": GOOD, "csrf": token}, cookie)
     assert status == 303
     cookie = headers["Set-Cookie"].split(";")[0]
     _, _, body = call(port, "GET", "/", cookie=cookie)
@@ -79,8 +87,10 @@ def sign_in(port):
 
 def test_a_refused_token_gives_no_session(server):
     port, app, _, _ = server
-    status, headers, body = call(port, "POST", "/login", {"token": "wrong"})
-    assert status == 401 and "Set-Cookie" not in headers and not app.sessions
+    token, cookie = login_form(port)
+    status, headers, body = call(port, "POST", "/login", {"token": "wrong", "csrf": token}, cookie)
+    assert status == 401 and "hex703_settings=" not in headers.get("Set-Cookie", "")
+    assert not app.sessions
     assert "did not accept" in body
 
 
@@ -136,6 +146,11 @@ def test_large_bodies_are_refused(server):
     port, _, _, _ = server
     status, _, _ = call(port, "POST", "/login", {"token": "x" * (web.MAX_BODY + 1)})
     assert status == 413
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    c.putrequest("POST", "/login")
+    c.putheader("Content-Length", "-1")  # would read until the client hangs up
+    c.endheaders()
+    assert c.getresponse().status == 413
 
 
 def test_channel_names_from_the_environment():
@@ -164,3 +179,35 @@ def test_an_unexpected_failure_still_answers_with_an_error(server, monkeypatch):
     assert status == 303
     _, _, body = call(port, "GET", "/", cookie=cookie)
     assert 'class="err"' in body and "RuntimeError" in body
+
+
+def test_a_sign_in_posted_from_another_site_is_refused(server):
+    port, app, log, _ = server
+    status, _, _ = call(port, "POST", "/login", {"token": GOOD})  # no form token, no cookie
+    assert status == 403 and not app.sessions and not log
+
+
+def test_requests_for_another_host_name_are_refused(server):
+    port, _, _, _ = server
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    c.request("GET", "/", headers={"Host": "evil.example"})
+    assert c.getresponse().status == 421
+
+
+def test_expired_sessions_are_swept_on_any_request(server):
+    port, app, _, clock = server
+    sign_in(port)
+    assert len(app.sessions) == 1
+    clock.now += 3601
+    call(port, "GET", "/")  # someone else's request, without that cookie
+    assert app.sessions == {}  # the expired session and its token are gone
+
+
+def test_an_object_not_on_the_watchlist_cannot_be_edited(server):
+    port, _, log, _ = server
+    cookie, csrf, _ = sign_in(port)
+    call(port, "POST", "/term", {"csrf": csrf, "id": "some-other-object", "severity": ["high"]},
+         cookie)  # fmt: skip
+    assert not [n for _, n, _ in log if n in ("SettingsRefAdd", "SettingsRefDelete")]
+    _, _, body = call(port, "GET", "/", cookie=cookie)
+    assert "not on the watchlist" in body

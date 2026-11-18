@@ -10,6 +10,7 @@ form carries the session's CSRF token. The page is published on 127.0.0.1 only (
 import html
 import logging
 import secrets
+import threading
 import time
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,7 +23,9 @@ from service_settings import opencti, rules
 log = logging.getLogger("service_settings")
 
 MAX_BODY = 64 * 1024
+TIMEOUT = 30  # seconds a connection may stay idle: a slow client cannot hold a thread for long
 COOKIE = "hex703_settings"
+LOGIN_COOKIE = "hex703_login"  # the sign-in form's own CSRF token (double submit)
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
     "form-action 'self'; frame-ancestors 'none'",
@@ -36,26 +39,39 @@ class App:
     """State shared by the request handlers: sessions and settings."""
 
     def __init__(self, make_api, channels: list[str], lang: str, session_minutes: int,
-                 clock=time.monotonic):  # fmt: skip
+                 clock=time.monotonic, hosts=("127.0.0.1", "localhost")):  # fmt: skip
         self.make_api, self.channels, self.lang = make_api, sorted(channels), lang
-        self.ttl, self.clock = session_minutes * 60, clock
+        self.ttl, self.clock, self.hosts = session_minutes * 60, clock, set(hosts)
         self.sessions = {}  # sid -> {api, name, csrf, until, flash}
+        self.lock = threading.Lock()
 
     def session(self, sid: str | None) -> dict | None:
-        s = self.sessions.get(sid or "")
-        if s and s["until"] > self.clock():
-            return s
-        self.sessions.pop(sid or "", None)
-        return None
+        """The live session for this cookie. Expired ones (each holds a user's token in its
+        client) are dropped on every call, not only when their own cookie comes back."""
+        now = self.clock()
+        with self.lock:
+            for old in [k for k, v in self.sessions.items() if v["until"] <= now]:
+                del self.sessions[old]
+            return self.sessions.get(sid or "")
+
+    def end(self, sid: str | None) -> None:
+        with self.lock:
+            self.sessions.pop(sid or "", None)
 
     def sign_in(self, token: str) -> tuple[str, dict]:
         api = self.make_api(token)
         user = opencti.me(api)  # raises when OpenCTI refuses the token
         sid = secrets.token_urlsafe(32)
-        self.sessions[sid] = {"api": api, "name": user.get("name") or user.get("user_email"),
-                              "csrf": secrets.token_urlsafe(32), "until": self.clock() + self.ttl,
-                              "flash": None}  # fmt: skip
-        return sid, self.sessions[sid]
+        s = {
+            "api": api,
+            "name": user.get("name") or user.get("user_email"),
+            "csrf": secrets.token_urlsafe(32),
+            "until": self.clock() + self.ttl,
+            "flash": None,
+        }
+        with self.lock:
+            self.sessions[sid] = s
+        return sid, s
 
 
 def _e(value) -> str:
@@ -84,14 +100,16 @@ td,th{{border-color:#333}} .msg{{background:#223}} .err{{background:#422}}}}
 {body}</body></html>"""
 
 
-def login_page(lang: str, error: str = "") -> str:
+def login_page(lang: str, login_csrf: str, error: str = "") -> str:
     err = f'<p class="err">{_e(error)}</p>' if error else ""
     return page(
         lang,
         t("settings.title", lang),
         f"""{err}
 <p>{_e(t("settings.login.help", lang))}</p>
-<form method="post" action="/login"><label>{_e(t("settings.login.token", lang))}
+<form method="post" action="/login">
+<input type="hidden" name="csrf" value="{_e(login_csrf)}">
+<label>{_e(t("settings.login.token", lang))}
 <input type="password" name="token" autocomplete="off" required></label>
 <button>{_e(t("settings.login.submit", lang))}</button></form>""",
     )
@@ -150,6 +168,7 @@ value="{_e(score)}"></label> <button>{_e(t("settings.save", lang))}</button></fo
 def handler(app: App):
     class Handler(BaseHTTPRequestHandler):
         server_version = "hex703-settings"
+        timeout = TIMEOUT
 
         def log_message(self, fmt, *args):  # no query strings or bodies in the log
             log.info(
@@ -180,19 +199,31 @@ def handler(app: App):
             self._send(303, headers={"Location": "/", **(extra or {})})
 
         def _form(self) -> dict[str, list[str]] | None:
-            size = int(self.headers.get("Content-Length") or 0)
-            if size > MAX_BODY:
+            raw = self.headers.get("Content-Length") or "0"
+            if not raw.isdigit() or int(raw) > MAX_BODY:  # no negative, no text, no huge body
                 return None
-            return parse_qs(self.rfile.read(size).decode("utf-8", "replace"))
+            return parse_qs(self.rfile.read(int(raw)).decode("utf-8", "replace"))
+
+        def _host_ok(self) -> bool:
+            """Only requests addressed to this page (DNS rebinding: another name pointing here)."""
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
+            return host in app.hosts
+
+        def _login(self, lang: str, status: int = 200, error: str = "") -> None:
+            token = secrets.token_urlsafe(32)  # the sign-in form's CSRF token, also as a cookie
+            cookie = f"{LOGIN_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict"
+            self._send(status, login_page(lang, token, error), {"Set-Cookie": cookie})
 
         def do_GET(self):
             lang = self._lang()
+            if not self._host_ok():
+                return self._send(421, page(lang, "421", "<p>421</p>"))
             set_lang = {"Set-Cookie": f"hex703_lang={lang}; Path=/; SameSite=Strict"}
             if urlparse(self.path).path != "/":
                 return self._send(404, page(lang, "404", "<p>404</p>"))
             s = app.session(self._cookie(COOKIE))
             if not s:
-                return self._send(200, login_page(lang), set_lang)
+                return self._login(lang)
             try:
                 terms = opencti.terms(s["api"])
             except Exception as e:
@@ -202,14 +233,20 @@ def handler(app: App):
 
         def do_POST(self):
             lang, path = self._lang(), urlparse(self.path).path
+            if not self._host_ok():
+                return self._send(421, page(lang, "421", "<p>421</p>"))
             form = self._form()
             if form is None:
                 return self._send(413, page(lang, "413", "<p>413</p>"))
             if path == "/login":
+                expected = self._cookie(LOGIN_COOKIE) or ""
+                given = (form.get("csrf") or [""])[0]
+                if not expected or not secrets.compare_digest(given, expected):
+                    return self._login(lang, 403)  # a sign-in posted from another site
                 try:
                     sid, _ = app.sign_in((form.get("token") or [""])[0].strip())
                 except Exception:
-                    return self._send(401, login_page(lang, t("settings.login.failed", lang)))
+                    return self._login(lang, 401, t("settings.login.failed", lang))
                 return self._redirect(
                     {"Set-Cookie": f"{COOKIE}={sid}; Path=/; HttpOnly; SameSite=Strict"}
                 )
@@ -220,7 +257,7 @@ def handler(app: App):
             if not secrets.compare_digest((form.get("csrf") or [""])[0], s["csrf"]):
                 return self._send(403, page(lang, "403", "<p>403</p>"))
             if path == "/logout":
-                app.sessions.pop(sid, None)
+                app.end(sid)
                 return self._redirect({"Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0"})
             try:
                 s["flash"] = ("msg", self._act(path, form, s, lang))
