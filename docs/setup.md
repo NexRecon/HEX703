@@ -96,15 +96,17 @@ Consumers column shows it ([services/alerting/README.md](../services/alerting/RE
 
 ## 8. Who gets alerts, and the alert bot
 
-The bot token file must exist before the first start (settings, alerting and monitor mount
-it). It may stay empty while no `telegram:` destination is set.
+The bot token file must exist before `alerting`, `monitor` or `settings` is in
+`COMPOSE_PROFILES` (they mount it). It may stay empty while no `telegram:` destination is set.
 
 ```bash
 install -m 600 /dev/null deploy/secrets/telegram_alerting_bot_token
 cp deploy/alert-channels.env.example deploy/alerts/alert-channels.env
 ```
 
-Then, as an OpenCTI admin, in the settings page's **Setup** tab: add channels, replace the
+Add `alerting` and `settings` to `COMPOSE_PROFILES` and run
+`sudo docker compose -f deploy/docker-compose.yml up -d`; the settings page is on
+<http://127.0.0.1:8090>. Then, as an OpenCTI admin, in its **Setup** tab: add channels, replace the
 bot token (from @BotFather), send a test, restart alerting and monitor
 ([services/settings/README.md](../services/settings/README.md)).
 
