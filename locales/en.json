@@ -67,7 +67,7 @@
   "settings.login.token": "OpenCTI API token",
   "settings.login.submit": "Sign in",
   "settings.login.failed": "OpenCTI did not accept this token.",
-  "settings.help": "Watchlist terms and their alert rules. Changes are written as labels in OpenCTI, exactly as if edited there.",
+  "settings.help": "Watchlist terms and their alert rules. Changes are saved as labels in OpenCTI.",
   "settings.add.title": "Add a term to the watchlist",
   "settings.add.value": "domain, name or keyword",
   "settings.add.submit": "Add",

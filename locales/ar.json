@@ -67,7 +67,7 @@
   "settings.login.token": "رمز API في OpenCTI",
   "settings.login.submit": "دخول",
   "settings.login.failed": "لم يقبل OpenCTI هذا الرمز.",
-  "settings.help": "مصطلحات قائمة المراقبة وقواعد تنبيهها. تُكتب التغييرات كوسوم في OpenCTI، تماماً كما لو عُدّلت هناك.",
+  "settings.help": "مصطلحات قائمة المراقبة وقواعد تنبيهها. تُحفظ التغييرات كوسوم في OpenCTI.",
   "settings.add.title": "إضافة مصطلح إلى قائمة المراقبة",
   "settings.add.value": "نطاق أو اسم أو كلمة مفتاحية",
   "settings.add.submit": "إضافة",
