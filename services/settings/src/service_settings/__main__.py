@@ -38,7 +38,8 @@ def main() -> None:
         h.strip().lower() for h in settings.get("SETTINGS_HOSTS", "127.0.0.1,localhost").split(",")
     ]
     app = web.App(make_api, channel_names(), settings.get("SETTINGS_LANG", "en"),
-                  settings.get_int("SETTINGS_SESSION_MINUTES", 60), hosts=hosts)  # fmt: skip
+                  settings.get_int("SETTINGS_SESSION_MINUTES", 60), hosts=hosts,
+                  health_file=settings.get("SETTINGS_HEALTH_FILE", "") or None)  # fmt: skip
     port = settings.get_int("SETTINGS_PORT", 8090)
     logging.getLogger("service_settings").info("settings page on port %d", port)
     web.serve(app, settings.get("SETTINGS_HOST", "127.0.0.1"), port).serve_forever()

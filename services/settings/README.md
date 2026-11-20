@@ -12,6 +12,13 @@ up here at once.
 - **Alert rules per term:** a toggle per alert channel (`alert:<channel>`, the names from
   `deploy/alert-channels.env`), severity (`severity:<level>`, #17) and minimum score
   (`min-score:N`). Only these rule labels are changed; other labels are left as they are.
+- **Health** tab (#116), for everyone signed in: what the stack monitor (`monitor`, see
+  `services/alerting/README.md`) saw at its last check. One card per check group (containers,
+  connectors, queues, Elasticsearch, disk): OK, problems, or cannot check; the open problems with
+  their severity, alert code (e.g. `H-S2`, once alerted) and start time; the last recoveries.
+  When the last check is older than 3 check intervals, the page says the monitor may have
+  stopped. It reads the monitor's `health.json` from its volume, mounted read-only; with the
+  `monitor` profile off it says the monitor has not reported.
 - English and Arabic (right to left), switch at the top.
 
 ## Sign-in: your own OpenCTI account

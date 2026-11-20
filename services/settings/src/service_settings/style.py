@@ -71,6 +71,21 @@ border-color:var(--accent);color:var(--text)}
 .small{padding:5px 12px;font-size:13px}
 .empty{text-align:center;color:var(--muted);padding:40px 16px}
 .hint{font-size:13px;color:var(--muted)}
+.tabs{display:flex;gap:4px;margin-inline-end:auto;margin-inline-start:24px}
+.tabs a{color:var(--muted);padding:8px 14px;border-radius:8px;font-weight:600;font-size:14px}
+.tabs a:hover{color:var(--text);background:var(--surface2);text-decoration:none}
+.tabs a.on{color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.statuses{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:16px}
+.status{display:flex;align-items:center;gap:12px;padding:16px}
+.status .dot{width:12px;height:12px;border-radius:50%;flex:none;background:var(--muted)}
+.status.good .dot{background:var(--ok)} .status.bad .dot{background:var(--danger)}
+.status.bad{border-color:color-mix(in srgb,var(--danger) 50%,var(--border))}
+.status-name{font-weight:700} .status-text{font-size:13px;color:var(--muted)}
+.statuses+.card,section.card+section.card{margin-top:16px}
+.events{list-style:none;margin:0;padding:0}
+.events li{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--border)}
+.events li:first-child{border-top:0}
+.code{font-family:ui-monospace,monospace;font-weight:700} .what{flex:1;min-width:200px}
 """
 
 LOGO = """<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3 42 13.5v21L24 45 6 34.5v-21Z"
