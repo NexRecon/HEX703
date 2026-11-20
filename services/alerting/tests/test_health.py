@@ -171,6 +171,7 @@ def test_main_starts_even_when_opencti_is_down(monkeypatch, tmp_path):
                  "MONITOR_FAILS_BEFORE_ALERT": "3", "MONITOR_DOCKER_URL": "http://d",
                  "MONITOR_ES_URL": "http://es", "MONITOR_PROJECT": "hex703"}.items():  # fmt: skip
         monkeypatch.setenv(k, v)
+    monkeypatch.setenv("MONITOR_HEALTH_FILE", str(tmp_path / "health.json"))
     try:
         health.main()
     except Stop:
