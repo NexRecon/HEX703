@@ -413,7 +413,7 @@ def handler(app: App):
             if not s:
                 return self._login(lang)
             if path == "/setup":
-                if not (app.setup and s.get("admin")):  # not shown, not there
+                if not (app.setup and self._still_admin(s)):  # not shown, not there
                     return self._send(404, page(lang, "404", "<p>404</p>"))
                 return self._send(200, setup_page(app, s, lang), set_lang)
             if path == "/health":
@@ -490,15 +490,18 @@ def handler(app: App):
                 return t("settings.done.unwatched", lang, value=term["value"])
             raise rules.FormError("settings.error.unknown")
 
+        def _still_admin(self, s: dict) -> bool:
+            """Asked of OpenCTI each time: an admin right taken away mid-session counts at once."""
+            try:
+                s["admin"] = opencti.is_admin(opencti.me(s["api"]))
+            except opencti.OpenCTIError:
+                s["admin"] = False
+            return s["admin"]
+
         def _setup(self, path: str, form: dict, s: dict, lang: str) -> None:
             """A Setup action: admins only, asked of OpenCTI again for each one (rights can
             change during a session). Each change is logged with who did it, never a token."""
-            try:
-                admin = bool(app.setup) and opencti.is_admin(opencti.me(s["api"]))
-            except opencti.OpenCTIError:
-                admin = False
-            s["admin"] = admin
-            if not admin:
+            if not (app.setup and self._still_admin(s)):
                 log.warning("SETUP refused for %s: %s (not an OpenCTI admin)", s["name"], path)
                 return self._send(403, page(lang, "403", "<p>403</p>"))
             try:

@@ -94,3 +94,19 @@ def test_the_first_channel_creates_the_file(tmp_path):
     setup.save_channel(str(f), "owner", "log:owner")
     assert setup.configured(str(f)) == {"owner": "log:owner"}
     assert f.read_text().startswith("# Who gets alerts")
+
+
+def test_concurrent_saves_all_land_and_the_file_stays_clean(tmp_path):
+    import threading
+
+    f = tmp_path / "alert-channels.env"
+    f.write_text("# who\n")
+    names = [f"c{i}" for i in range(20)]
+    threads = [threading.Thread(target=setup.save_channel,
+                                args=(str(f), n, "log:" + n * (i % 3 + 1)))
+               for i, n in enumerate(names)]  # fmt: skip
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    assert sorted(setup.configured(str(f))) == sorted(names) and "\0" not in f.read_text()

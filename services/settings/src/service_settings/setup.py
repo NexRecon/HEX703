@@ -7,6 +7,7 @@ containers cannot be reached from here.
 
 import os
 import re
+import threading
 from pathlib import Path
 
 import requests
@@ -25,6 +26,7 @@ ADDRESS = {
     "slack": re.compile(r"[A-Za-z0-9#_.-]{1,80}"),
 }
 HEADER = "# Who gets alerts (services/alerting); edited in the settings page's Setup tab (#117).\n"
+LOCK = threading.Lock()  # one write at a time: the page serves requests in threads
 BOT = re.compile(r"[0-9]{5,15}:[A-Za-z0-9_-]{30,60}")  # Telegram's bot token shape
 
 
@@ -76,13 +78,18 @@ def write_in_place(path: str, text: str) -> None:
     and a container that mounts the single file (compose secrets) sees the new content. A file
     not made yet is created 600."""
     with os.fdopen(os.open(path, os.O_RDWR | os.O_CREAT, 0o600), "r+", encoding="utf-8") as f:
+        f.truncate(0)
         f.write(text)
-        f.truncate()
         f.flush()
         os.fsync(f.fileno())
 
 
 def save_channel(path: str, name: str, value: str | None) -> None:
+    with LOCK:  # read, change, write as one step: two admins saving at once both count
+        _save_channel(path, name, value)
+
+
+def _save_channel(path: str, name: str, value: str | None) -> None:
     try:
         old = Path(path).read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -104,7 +111,8 @@ def replace_bot(path: str, value: str) -> None:
     value = value.strip()
     if not BOT.fullmatch(value):
         raise FormError("settings.setup.error.bot")
-    write_in_place(path, value + "\n")
+    with LOCK:
+        write_in_place(path, value + "\n")
 
 
 def send_test(channels_path: str, bot_path: str, lang: str) -> tuple[int, int]:
