@@ -354,10 +354,8 @@ services:
     logging: *logging
     restart: always
     secrets: [connector_alerting_token, telegram_alerting_bot_token] # own user; alert bot (#17)
-    env_file:
-      - path: alert-channels.env # who gets alerts: ALERT_CHANNEL_<NAME>=... (see .example)
-        required: false
     environment:
+      - ALERT_CHANNELS_FILE=/alerts/alert-channels.env # read at start; Setup tab edits it (#117)
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN_FILE=/run/secrets/connector_alerting_token
       - ALERT_OPENCTI_BASE_URL=${OPENCTI_BASE_URL:?} # links in alerts point at the UI
@@ -370,6 +368,11 @@ services:
       - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI if it moves to https (pycti default off, warns)
     volumes:
       - alertingstate:/state # last stream event and alerts already sent: each alert once
+      - type: bind # who gets alerts: ALERT_CHANNEL_<NAME>=... (see alert-channels.env.example);
+        source: ./alerts # its folder, not the file: an edit that replaces the file is seen too
+        target: /alerts
+        read_only: true
+        bind: { create_host_path: false } # missing: compose stops and says so
     depends_on:
       opencti:
         condition: service_healthy
@@ -396,10 +399,8 @@ services:
     logging: *logging
     restart: always
     secrets: [connector_monitor_token, telegram_alerting_bot_token] # own user; alert bot (#17)
-    env_file:
-      - path: alert-channels.env # ALERT_CHANNEL_<NAME>=..., shared with alerting
-        required: false
     environment:
+      - ALERT_CHANNELS_FILE=/alerts/alert-channels.env # shared with alerting
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN_FILE=/run/secrets/connector_monitor_token
       - OPENCTI_TLS_REJECT_UNAUTHORIZED=true
@@ -416,6 +417,11 @@ services:
       - ALERT_MAX_PER_MINUTE=${ALERT_MAX_PER_MINUTE:?}
     volumes:
       - monitorstate:/state # its alert code numbers (#17), so a restart never reuses one; health.json for the settings page (#116)
+      - type: bind # who gets alerts: ALERT_CHANNEL_<NAME>=... (see alert-channels.env.example);
+        source: ./alerts # its folder, not the file: an edit that replaces the file is seen too
+        target: /alerts
+        read_only: true
+        bind: { create_host_path: false } # missing: compose stops and says so
     networks: [default, dockerapi]
     depends_on: [docker-proxy] # not on opencti: an OpenCTI that is down must be reported
 
@@ -428,11 +434,14 @@ services:
     profiles: [settings]
     logging: *logging
     restart: always
-    # no secret: each person signs in with their own OpenCTI API token (README.md)
-    env_file:
-      - path: alert-channels.env # only the channel names are used, for the toggles
-        required: false
+    # no OpenCTI token: each person signs in with their own (README.md). The Setup tab (#117,
+    # OpenCTI admins only) may write the channels file and the alert bot token, nothing else.
     environment:
+      - ALERT_CHANNELS_FILE=/alerts/alert-channels.env
+      - SETTINGS_BOT_FILE=/bot/telegram_alerting_bot_token
+      - SETTINGS_RESTART_URL=http://restart-proxy:2375
+      - SETTINGS_PROJECT=hex703 # the compose project name: containers hex703-alerting-1, -monitor-1
+      - ALERT_LANG=${ALERT_LANG:?} # the test message's languages, as alerts are sent
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TLS_REJECT_UNAUTHORIZED=true
       - SETTINGS_LANG=${SETTINGS_LANG:?}
@@ -440,11 +449,32 @@ services:
       - SETTINGS_HEALTH_FILE=/monitor/health.json # written by monitor after each check (#116)
     volumes:
       - monitorstate:/monitor:ro # the Health tab only reads it
+      - type: bind
+        source: ./alerts
+        target: /alerts
+        bind: { create_host_path: false }
+      - type: bind # written in place, so the file stays 600 and alerting's secret mount sees it
+        source: ./secrets/telegram_alerting_bot_token
+        target: /bot/telegram_alerting_bot_token
+        bind: { create_host_path: false }
+    networks: [default, restartapi]
     ports:
       - "${OPENCTI_BIND:?}:${SETTINGS_PORT:?}:8090" # same exposure as the OpenCTI UI
     depends_on:
       opencti:
         condition: service_healthy
+      restart-proxy:
+        condition: service_started
+
+  restart-proxy: # Docker API for the settings page (#117): restart alerting or monitor, nothing else
+    image: tecnativa/docker-socket-proxy:v0.5.0
+    profiles: [settings]
+    logging: *logging
+    restart: always
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./restart-proxy.cfg:/usr/local/etc/haproxy/haproxy.cfg.template:ro
+    networks: [restartapi] # only the settings page can reach it
 
   reporting: # our service (services/reporting): PDF reports, run on demand (#18):
     #   sudo docker compose -f deploy/docker-compose.yml run --rm reporting vulnerabilities
@@ -508,3 +538,5 @@ networks:
   default: {}
   dockerapi:
     internal: true # no route out; holds only the Docker proxy and the monitor
+  restartapi:
+    internal: true # holds only the restart proxy and the settings page

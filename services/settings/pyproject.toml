@@ -1,12 +1,13 @@
 [project]
 name = "service-settings"
 version = "0.0.0"
-description = "HEX703 service: settings page for the watchlist and alert rules, as OpenCTI labels (#34)"
+description = "HEX703 service: settings page: watchlist and alert rules as OpenCTI labels (#34), health (#116), setup (#117)"
 requires-python = "==3.12.*"
-dependencies = ["hex-common", "pycti==7.261109.0"]
+dependencies = ["hex-common", "service-alerting", "pycti==7.261109.0", "requests==2.33.1"]
 
 [tool.uv.sources]
 hex-common = { workspace = true }
+service-alerting = { workspace = true }
 
 [build-system]
 requires = ["uv_build==0.13.7"]

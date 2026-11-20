@@ -1,4 +1,7 @@
-"""Who gets an alert: named channels from the environment (deploy/alert-channels.env).
+"""Who gets an alert: named channels from deploy/alerts/alert-channels.env.
+
+The file is read at start from ALERT_CHANNELS_FILE (compose mounts its folder; the settings
+page edits it, #117, and a restart applies it); without that setting, from the environment.
 
 A watchlist term labelled `alert:<name>` (in OpenCTI, D9) sends its alerts to channel <name>.
 Each channel is one setting listing its destinations:
@@ -12,6 +15,7 @@ slack and email are logged until #106.
 
 import os
 import re
+from pathlib import Path
 
 KINDS = {"telegram", "slack", "email", "log"}
 _PREFIX = "ALERT_CHANNEL_"
@@ -21,8 +25,26 @@ class ChannelError(ValueError):
     """A channel setting that cannot be used; the service must not start with it."""
 
 
+def lines(text: str) -> dict[str, str]:
+    """KEY=value lines of an env file; comments and blank lines skipped."""
+    out = {}
+    for line in text.splitlines():
+        key, sep, value = line.strip().partition("=")
+        if sep and not key.startswith("#"):
+            out[key.strip()] = value.strip()
+    return out
+
+
 def read(environ=os.environ) -> dict[str, list[tuple[str, str]]]:
     """channel name (lower case) -> [(kind, address)]."""
+    path = environ.get("ALERT_CHANNELS_FILE")
+    if path:
+        try:
+            environ = lines(Path(path).read_text(encoding="utf-8"))
+        except FileNotFoundError:  # not made yet: no channels, as before (#117)
+            environ = {}
+        except OSError as e:
+            raise ChannelError(f"ALERT_CHANNELS_FILE: cannot read {path} ({e.strerror})") from None
     channels = {}
     for key, raw in environ.items():
         if not key.startswith(_PREFIX):

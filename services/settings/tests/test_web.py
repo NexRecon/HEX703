@@ -12,6 +12,7 @@ from service_settings.__main__ import channel_names
 
 ROOT = Path(__file__).resolve().parents[3]
 GOOD = "good-token"
+ADMIN = "admin-token"
 
 
 class Api:
@@ -21,8 +22,10 @@ class Api:
 
     def query(self, q, v):
         self.log.append((self.token, q.split()[1].split("(")[0], v))
-        if self.token != GOOD:
+        if self.token not in (GOOD, ADMIN):
             return {"errors": [{"message": "auth"}]}
+        if self.token == ADMIN and q.split()[1] == "Me":
+            return {"data": {"me": {"name": "boss", "capabilities": [{"name": "BYPASS"}]}}}
         if "SettingsTerms" in q:
             node = {"id": "t-1", "entity_type": "Text", "representative": {"main": "<b>acme</b>"},
                     "objectLabel": [{"id": "l-w", "value": "hex-watch"},
@@ -75,9 +78,9 @@ def login_form(port):
     return token, headers["Set-Cookie"].split(";")[0]
 
 
-def sign_in(port):
+def sign_in(port, user=GOOD):
     token, cookie = login_form(port)
-    status, headers, _ = call(port, "POST", "/login", {"token": GOOD, "csrf": token}, cookie)
+    status, headers, _ = call(port, "POST", "/login", {"token": user, "csrf": token}, cookie)
     assert status == 303
     cookie = headers["Set-Cookie"].split(";")[0]
     _, _, body = call(port, "GET", "/", cookie=cookie)
@@ -297,3 +300,90 @@ def test_a_health_file_of_another_shape_does_not_break_the_page(tmp_path):
     finally:
         srv.shutdown()
     assert status == 200 and "has not reported yet" in body
+
+
+BOT = "123456789:" + "B" * 35
+
+
+@pytest.fixture
+def setup_server(tmp_path, monkeypatch):
+    chans, bot = tmp_path / "alert-channels.env", tmp_path / "bot"
+    chans.write_text("# who gets alerts\nALERT_CHANNEL_OWNER=log:owner\n")
+    bot.write_text("CHANGE_ME\n")
+    restarted = []
+    monkeypatch.setattr(web.setup, "restart", lambda url, name: restarted.append((url, name)))
+    cfg = {"channels": str(chans), "bot": str(bot), "restart_url": "http://proxy",
+           "containers": {"alerting": "hex703-alerting-1", "monitor": "hex703-monitor-1"},
+           "alert_lang": "en"}  # fmt: skip
+    app = web.App(lambda token: Api(token, []), [], "en", 60, setup=cfg)
+    srv = web.serve(app, "127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield srv.server_address[1], chans, bot, restarted
+    srv.shutdown()
+
+
+def test_only_admins_see_and_use_setup(setup_server):
+    port, chans, bot, restarted = setup_server
+    cookie, csrf, _ = sign_in(port)  # an analyst, no BYPASS
+    _, _, home = call(port, "GET", "/", cookie=cookie)
+    assert 'href="/setup"' not in home
+    assert call(port, "GET", "/setup", cookie=cookie)[0] == 404
+    for path, form in [
+        ("/setup/channel", {"name": "soc", "destinations": "log:x"}),
+        ("/setup/bot", {"bot": BOT}),
+        ("/setup/restart", {"service": "alerting"}),
+    ]:
+        assert call(port, "POST", path, {"csrf": csrf, **form}, cookie)[0] == 403
+    assert "soc" not in chans.read_text() and "CHANGE_ME" in bot.read_text() and not restarted
+
+
+def test_an_admin_sets_channels_replaces_the_bot_and_restarts(setup_server, caplog):
+    port, chans, bot, restarted = setup_server
+    cookie, _, _ = sign_in(port, ADMIN)
+    _, _, home = call(port, "GET", "/", cookie=cookie)
+    csrf = re.search(r'name="csrf" value="([^"]+)"', home).group(1)
+    assert 'href="/setup"' in home and "owner" in home  # channel toggles come from the file
+
+    def post(path, **form):
+        status, headers, _ = call(port, "POST", path, {"csrf": csrf, **form}, cookie)
+        assert status == 303 and headers["Location"] == "/setup"
+        return call(port, "GET", "/setup", cookie=cookie)[2]
+
+    page = post("/setup/channel", name="SOC", destinations="telegram:-100123, log:soc", op="save")
+    assert "Channel soc saved" in page
+    assert "ALERT_CHANNEL_SOC=telegram:-100123,log:soc" in chans.read_text()
+    assert "# who gets alerts" in chans.read_text()
+    page = post("/setup/channel", name="soc", destinations="telegram:1\nX=2", op="save")
+    assert "Destinations are kind:address" in page and "X=2" not in chans.read_text()
+    page = post("/setup/channel", name="owner", op="delete")
+    assert "ALERT_CHANNEL_OWNER" not in chans.read_text()
+    assert "No token" in page
+    with caplog.at_level("INFO"):
+        page = post("/setup/bot", bot=BOT)
+    assert bot.read_text() == BOT + "\n" and "Token set" in page
+    assert BOT not in page and BOT not in caplog.text  # never shown, never logged
+    assert "SETUP by boss: alert bot token replaced" in caplog.text
+    post("/setup/restart", service="monitor")
+    assert restarted == [("http://proxy", "hex703-monitor-1")]
+    page = post("/setup/restart", service="opencti")  # not one of the two
+    assert len(restarted) == 1
+
+
+def test_setup_forms_need_the_csrf_token(setup_server):
+    port, chans, _, _ = setup_server
+    cookie, _, _ = sign_in(port, ADMIN)
+    status, _, _ = call(port, "POST", "/setup/channel", {"name": "soc", "destinations": "log:x",
+                                                         "csrf": "wrong"}, cookie)  # fmt: skip
+    assert status == 403 and "soc" not in chans.read_text()
+
+
+def test_a_broken_channels_file_is_reported_not_overwritten(setup_server):
+    port, chans, _, _ = setup_server
+    chans.write_text("ALERT_CHANNEL_SOC=sms:1\n")
+    cookie, _, _ = sign_in(port, ADMIN)
+    page = call(port, "GET", "/setup", cookie=cookie)[2]
+    assert "The channels file cannot be used" in page
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    call(port, "POST", "/setup/channel", {"csrf": csrf, "name": "own", "destinations": "log:x",
+                                          "op": "save"}, cookie)  # fmt: skip
+    assert chans.read_text() == "ALERT_CHANNEL_SOC=sms:1\n"
