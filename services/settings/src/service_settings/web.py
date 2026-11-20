@@ -247,8 +247,8 @@ def health_page(s: dict, lang: str, state: dict | None, now: float) -> str:
         n = sum(k.startswith(prefix) for k in keys)
         if n:
             cls, text = "bad", t("settings.health.problems", lang, n=n)
-        elif down in keys:
-            cls, text = "unknown", t("settings.health.unknown", lang)
+        elif down in keys:  # Docker, OpenCTI or Elasticsearch not answering: red, not unknown
+            cls, text = "bad", t("settings.health.unreachable", lang)
         else:
             cls, text = "good", t("settings.health.ok", lang)
         cards.append(f'<div class="card status {cls}"><span class="dot"></span><div>'
@@ -339,8 +339,12 @@ def handler(app: App):
             if not s:
                 return self._login(lang)
             if path == "/health":
-                state = read_health(app.health_file)
-                return self._send(200, health_page(s, lang, state, app.wall()), set_lang)
+                try:
+                    body = health_page(s, lang, read_health(app.health_file), app.wall())
+                except Exception as e:  # a file of another shape: say "not reported", not 500
+                    log.error("health file not readable: %s", type(e).__name__)
+                    body = health_page(s, lang, None, app.wall())
+                return self._send(200, body, set_lang)
             try:
                 terms = opencti.terms(s["api"])
             except Exception as e:

@@ -253,9 +253,9 @@ def test_health_tab_shows_groups_problems_codes_and_recoveries(tmp_path):
     assert "C-S1" in body and "Elasticsearch data disk is \u206891\u2069% full" in body
     cards = re.findall(r'class="card status (\w+)".*?status-name">([^<]+)<', body)
     assert dict((n, c) for c, n in cards) == {
-        "Containers": "good", "Connectors": "bad", "Queues": "unknown",  # OpenCTI not reached
+        "Containers": "good", "Connectors": "bad", "Queues": "bad",  # OpenCTI not answering
         "Elasticsearch": "good", "Disk": "good"}  # fmt: skip
-    assert "Problems: 1" in body
+    assert "Problems: 1" in body and "Not answering" in body
     assert "may have stopped" not in body
 
 
@@ -286,3 +286,14 @@ def test_health_tab_needs_a_sign_in(tmp_path):
     finally:
         srv.shutdown()
     assert 'name="token"' in body and "Containers" not in body
+
+
+def test_a_health_file_of_another_shape_does_not_break_the_page(tmp_path):
+    srv = health_server(tmp_path, {"checked": "x", "problems": [{"no": "key"}]})
+    port = srv.server_address[1]
+    try:
+        cookie, _, _ = sign_in(port)
+        status, _, body = call(port, "GET", "/health", cookie=cookie)
+    finally:
+        srv.shutdown()
+    assert status == 200 and "has not reported yet" in body

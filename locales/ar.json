@@ -108,12 +108,12 @@
   "settings.health.group.disk": "القرص",
   "settings.health.ok": "سليم",
   "settings.health.problems": "المشكلات: {n}",
-  "settings.health.unknown": "تعذّر الفحص",
   "settings.health.open": "المشكلات القائمة",
   "settings.health.none_open": "لا توجد مشكلات قائمة.",
   "settings.health.pending": "لم يُرسَل تنبيه بعد",
   "settings.health.since": "منذ {time}",
   "settings.health.recovered": "آخر حالات التعافي",
   "settings.health.recovered_at": "تعافى {time}",
-  "settings.health.none_recovered": "لا شيء بعد."
+  "settings.health.none_recovered": "لا شيء بعد.",
+  "settings.health.unreachable": "لا يستجيب"
 }

@@ -108,12 +108,12 @@
   "settings.health.group.disk": "Disk",
   "settings.health.ok": "OK",
   "settings.health.problems": "Problems: {n}",
-  "settings.health.unknown": "Cannot check",
   "settings.health.open": "Open problems",
   "settings.health.none_open": "No open problems.",
   "settings.health.pending": "not alerted yet",
   "settings.health.since": "since {time}",
   "settings.health.recovered": "Recent recoveries",
   "settings.health.recovered_at": "recovered {time}",
-  "settings.health.none_recovered": "None yet."
+  "settings.health.none_recovered": "None yet.",
+  "settings.health.unreachable": "Not answering"
 }
