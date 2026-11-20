@@ -86,6 +86,13 @@ border-color:var(--accent);color:var(--text)}
 .events li{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--border)}
 .events li:first-child{border-top:0}
 .code{font-family:ui-monospace,monospace;font-weight:700} .what{flex:1;min-width:200px}
+.chan{display:grid;grid-template-columns:180px 1fr auto auto;gap:10px;align-items:center}
+.status-pill{display:inline-block;font-size:13px;font-weight:600;padding:4px 12px;border-radius:999px;border:1px solid}
+.status-pill.good{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 50%,transparent)}
+.status-pill.bad{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 50%,transparent)}
+.row{display:flex;gap:10px;flex-wrap:wrap} .row form{margin:0}
+.add .wide{grid-column:span 2}
+@media (max-width:700px){.chan{grid-template-columns:1fr}}
 """
 
 LOGO = """<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3 42 13.5v21L24 45 6 34.5v-21Z"

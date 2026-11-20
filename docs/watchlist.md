@@ -34,7 +34,7 @@ label: open it, edit **Labels**, add `hex-watch`.
 
 | Label | Meaning |
 |---|---|
-| `alert:<channel>` | send alerts for this term to that channel, e.g. `alert:soc` (several allowed); who a channel reaches is set in `deploy/alert-channels.env` (`services/alerting/README.md`) |
+| `alert:<channel>` | send alerts for this term to that channel, e.g. `alert:soc` (several allowed); who a channel reaches is set in `deploy/alerts/alert-channels.env` (`services/alerting/README.md`) |
 | `min-score:<0-100>` | alert only on matches scoring at least this, e.g. `min-score:70`; with several, the lowest wins |
 | `severity:<critical\|high\|medium>` | the alert's severity and code letter (`C-17`, `H-18`, `M-19`, #17); default `medium`; with several, the highest wins; a ransomware victim post naming the term is always critical (#70) |
 

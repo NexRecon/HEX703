@@ -943,12 +943,16 @@ source = { editable = "services/settings" }
 dependencies = [
     { name = "hex-common" },
     { name = "pycti" },
+    { name = "requests" },
+    { name = "service-alerting" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "hex-common", editable = "libs/hex_common" },
     { name = "pycti", specifier = "==7.261109.0" },
+    { name = "requests", specifier = "==2.33.1" },
+    { name = "service-alerting", editable = "services/alerting" },
 ]
 
 [[package]]

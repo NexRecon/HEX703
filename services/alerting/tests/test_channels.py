@@ -25,3 +25,13 @@ def test_unknown_kind_or_missing_address_is_refused(bad):
 def test_bad_channel_name_is_refused():
     with pytest.raises(channels.ChannelError):
         channels.read({"ALERT_CHANNEL_SO-C": "log:x"})
+
+
+def test_channels_from_the_file_named_by_alert_channels_file(tmp_path):
+    f = tmp_path / "alert-channels.env"
+    f.write_text("# who gets alerts\n\nALERT_CHANNEL_OWNER=telegram:-100123, log:owner\nOTHER=x\n")
+    env = {"ALERT_CHANNELS_FILE": str(f), "ALERT_CHANNEL_SOC": "log:ignored"}  # the file wins
+    assert channels.read(env) == {"owner": [("telegram", "-100123"), ("log", "owner")]}
+    assert channels.read({"ALERT_CHANNELS_FILE": str(tmp_path / "missing.env")}) == {}
+    with pytest.raises(channels.ChannelError, match="cannot read"):
+        channels.read({"ALERT_CHANNELS_FILE": str(tmp_path)})  # a folder

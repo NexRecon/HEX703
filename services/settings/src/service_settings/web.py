@@ -21,7 +21,8 @@ from urllib.parse import parse_qs, urlparse
 
 from hex_common.i18n import LANGS, t
 from hex_common.watchlist import KINDS, SEVERITIES, WATCH_LABEL
-from service_settings import opencti, rules
+from service_alerting.channels import ChannelError
+from service_settings import opencti, rules, setup
 from service_settings.style import CSS, LOGO
 
 log = logging.getLogger("service_settings")
@@ -44,12 +45,27 @@ class App:
 
     def __init__(self, make_api, channels: list[str], lang: str, session_minutes: int,
                  clock=time.monotonic, hosts=("127.0.0.1", "localhost"),
-                 health_file: str | None = None, wall=time.time):  # fmt: skip
-        self.make_api, self.channels, self.lang = make_api, sorted(channels), lang
+                 health_file: str | None = None, wall=time.time,
+                 setup: dict | None = None):  # fmt: skip
+        self.make_api, self._channels, self.lang = make_api, sorted(channels), lang
         self.ttl, self.clock, self.hosts = session_minutes * 60, clock, set(hosts)
         self.health_file, self.wall = health_file, wall
-        self.sessions = {}  # sid -> {api, name, csrf, until, flash}
+        # Setup tab (#117): {"channels": file, "bot": file, "restart_url": url,
+        # "containers": {service: container}, "alert_lang": ALERT_LANG}; None: no Setup tab
+        self.setup = setup
+        self.sessions = {}  # sid -> {api, name, admin, csrf, until, flash}
         self.lock = threading.Lock()
+
+    @property
+    def channels(self) -> list[str]:
+        """Channel names for the alert toggles: from the channels file when there is one, so a
+        channel added in Setup shows at once."""
+        if not (self.setup and self.setup.get("channels")):
+            return self._channels
+        try:
+            return sorted(setup.configured(self.setup["channels"]))
+        except ChannelError:
+            return []
 
     def session(self, sid: str | None) -> dict | None:
         """The live session for this cookie. Expired ones (each holds a user's token in its
@@ -71,6 +87,7 @@ class App:
         s = {
             "api": api,
             "name": user.get("name") or user.get("user_email"),
+            "admin": opencti.is_admin(user),
             "csrf": secrets.token_urlsafe(32),
             "until": self.clock() + self.ttl,
             "flash": None,
@@ -85,21 +102,21 @@ def _e(value) -> str:
 
 
 TABS = (("/", "settings.watchlist"), ("/health", "settings.tab.health"))
+ADMIN_TABS = (("/setup", "settings.tab.setup"),)
 
 
-def page(lang: str, title: str, body: str, user: str | None = None, csrf: str = "",
-         tab: str = "") -> str:  # fmt: skip
+def page(lang: str, title: str, body: str, s: dict | None = None, tab: str = "") -> str:
     rtl = lang == "ar"
     other = "en" if rtl else "ar"
     side = f'<a href="?lang={other}">{_e(t("settings.lang_other", lang))}</a>'
     nav = ""
-    if user:
+    if s:
+        tabs = TABS + (ADMIN_TABS if s.get("admin") else ())
         nav = '<nav class="tabs">' + "".join(
             f'<a href="{p}"{' class="on" aria-current="page"' if p == tab else ""}>'
-            f"{_e(t(key, lang))}</a>" for p, key in TABS) + "</nav>"  # fmt: skip
-    if user:
-        side += (f'<span>{_e(user)}</span><form method="post" action="/logout">'
-                 f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
+            f"{_e(t(key, lang))}</a>" for p, key in tabs) + "</nav>"  # fmt: skip
+        side += (f'<span>{_e(s["name"])}</span><form method="post" action="/logout">'
+                 f'<input type="hidden" name="csrf" value="{_e(s["csrf"])}">'
                  f'<button class="btn-ghost">{_e(t("settings.sign_out", lang))}</button>'
                  "</form>")  # fmt: skip
     return f"""<!doctype html><html lang="{lang}" dir="{"rtl" if rtl else "ltr"}"><head>
@@ -123,13 +140,18 @@ def login_page(lang: str, login_csrf: str, error: str = "") -> str:
     return page(lang, t("settings.title", lang), body)
 
 
+def _flash(s: dict) -> str:
+    """The message of the last action, shown once."""
+    flash, s["flash"] = s["flash"], None
+    if not flash:
+        return ""
+    kind, text = flash
+    return f'<p class="{"err" if kind == "err" else "msg"}" role="status">{_e(text)}</p>'
+
+
 def terms_page(app: App, s: dict, lang: str, terms: list[dict]) -> str:
     csrf = _e(s["csrf"])
-    flash, s["flash"] = s["flash"], None
-    msg = ""
-    if flash:
-        kind, text = flash
-        msg = f'<p class="{"err" if kind == "err" else "msg"}">{_e(text)}</p>'
+    msg = _flash(s)
     kinds = "".join(f'<option value="{k}">{_e(t("report.kind." + k, lang))}</option>'
                     for k in KINDS.values())  # fmt: skip
     add = f"""<section class="card"><h2>{_e(t("settings.add.title", lang))}</h2>
@@ -187,7 +209,7 @@ placeholder="0-100"></div>
 <p class="lead">{_e(t("settings.help", lang))}</p>{add}
 <div class="list-head"><h2>{_e(t("settings.list.title", lang, n=len(terms)))}</h2></div>
 {listing}</main>"""
-    return page(lang, t("settings.title", lang), body, s["name"], s["csrf"], "/")
+    return page(lang, t("settings.title", lang), body, s, "/")
 
 
 # check group -> (key of "could not check", key prefix of its problems); keys from health.py
@@ -232,8 +254,7 @@ def health_page(s: dict, lang: str, state: dict | None, now: float) -> str:
 
     if not state:
         content = f'<div class="card empty">{_e(t("settings.health.none", lang))}</div>'
-        return page(lang, t("settings.title", lang), body_of(content), s["name"], s["csrf"],
-                    "/health")  # fmt: skip
+        return page(lang, t("settings.title", lang), body_of(content), s, "/health")
     interval = state.get("interval") or 60
     checked = state.get("checked") or 0
     problems = state.get("problems") or []
@@ -274,8 +295,61 @@ def health_page(s: dict, lang: str, state: dict | None, now: float) -> str:
 {'<ul class="events">' + "".join(rows) + "</ul>" if rows else none_open}</section>
 <section class="card"><h2>{_e(t("settings.health.recovered", lang))}</h2>
 {'<ul class="events">' + "".join(gone) + "</ul>" if gone else none_gone}</section>"""
-    return page(lang, t("settings.title", lang), body_of(content), s["name"], s["csrf"],
-                "/health")  # fmt: skip
+    return page(lang, t("settings.title", lang), body_of(content), s, "/health")
+
+
+def setup_page(app: App, s: dict, lang: str) -> str:
+    cfg, csrf = app.setup, _e(s["csrf"])
+    msg = _flash(s)
+    hidden = f'<input type="hidden" name="csrf" value="{csrf}">'
+
+    def tx(key: str, **kw) -> str:
+        return _e(t(key, lang, **kw))
+
+    try:
+        current, problem = setup.configured(cfg["channels"]), ""
+    except ChannelError as e:  # a hand edit alerting would refuse too: say so, edit nothing
+        current, problem = {}, f'<p class="err">{tx("settings.setup.error.file", error=e)}</p>'
+    rows = "".join(f"""<form method="post" action="/setup/channel" class="chan">{hidden}
+<input type="hidden" name="name" value="{_e(n)}"><span class="term-value">{_e(n)}</span>
+<input type="text" name="destinations" dir="ltr" value="{_e(d)}"
+aria-label="{tx("settings.setup.col.dest")}">
+<button class="btn" name="op" value="save">{tx("settings.save")}</button>
+<button class="btn-danger" name="op" value="delete">{tx("settings.setup.delete")}</button>
+</form>""" for n, d in sorted(current.items()))  # fmt: skip
+    rows = rows or f'<p class="hint">{tx("settings.setup.none")}</p>'
+    bot = ("good", "settings.setup.bot_set") if setup.bot_is_set(cfg["bot"]) else (
+        "bad", "settings.setup.bot_unset")  # fmt: skip
+    restarts = "".join(f"""<form method="post" action="/setup/restart">{hidden}
+<input type="hidden" name="service" value="{_e(name)}">
+<button class="btn-ghost">{tx("settings.setup.restart_one", name=name)}</button></form>"""
+                       for name in sorted(cfg["containers"]))  # fmt: skip
+    body = f"""<main>{msg}<h1>{tx("settings.setup.title")}</h1>
+<p class="lead">{tx("settings.setup.help")}</p>
+<section class="card"><h2>{tx("settings.setup.channels")}</h2>
+<p class="hint">{tx("settings.setup.channels_help")}</p>{problem}<div class="stack">{rows}</div>
+<form method="post" action="/setup/channel" class="add">{hidden}
+<div><label class="field" for="new-name">{tx("settings.setup.col.name")}</label>
+<input id="new-name" type="text" name="name" dir="ltr" maxlength="32" required></div>
+<div><label class="field" for="new-dest">{tx("settings.setup.col.dest")}</label>
+<input id="new-dest" type="text" name="destinations" dir="ltr" required
+placeholder="telegram:-1001234567890, log:owner"></div>
+<button class="btn" name="op" value="save">{tx("settings.setup.add")}</button></form></section>
+<section class="card"><h2>{tx("settings.setup.bot")}</h2>
+<p class="hint">{tx("settings.setup.bot_help")}</p>
+<p><span class="status-pill {bot[0]}">{tx(bot[1])}</span></p>
+<form method="post" action="/setup/bot" class="add">{hidden}
+<div class="wide"><label class="field" for="bot">{tx("settings.setup.bot_new")}</label>
+<input id="bot" type="password" name="bot" autocomplete="off" required></div>
+<button class="btn">{tx("settings.setup.bot_replace")}</button></form></section>
+<section class="card"><h2>{tx("settings.setup.test")}</h2>
+<p class="hint">{tx("settings.setup.test_help")}</p>
+<form method="post" action="/setup/test">{hidden}
+<button class="btn">{tx("settings.setup.test_send")}</button></form></section>
+<section class="card"><h2>{tx("settings.setup.restart")}</h2>
+<p class="hint">{tx("settings.setup.restart_help")}</p><div class="row">{restarts}</div></section>
+</main>"""
+    return page(lang, t("settings.title", lang), body, s, "/setup")
 
 
 def handler(app: App):
@@ -308,8 +382,8 @@ def handler(app: App):
             self.end_headers()
             self.wfile.write(data)
 
-        def _redirect(self, extra: dict | None = None) -> None:
-            self._send(303, headers={"Location": "/", **(extra or {})})
+        def _redirect(self, extra: dict | None = None, to: str = "/") -> None:
+            self._send(303, headers={"Location": to, **(extra or {})})
 
         def _form(self) -> dict[str, list[str]] | None:
             raw = self.headers.get("Content-Length") or "0"
@@ -333,11 +407,15 @@ def handler(app: App):
                 return self._send(421, page(lang, "421", "<p>421</p>"))
             set_lang = {"Set-Cookie": f"hex703_lang={lang}; Path=/; SameSite=Strict"}
             path = urlparse(self.path).path
-            if path not in ("/", "/health"):
+            if path not in ("/", "/health", "/setup"):
                 return self._send(404, page(lang, "404", "<p>404</p>"))
             s = app.session(self._cookie(COOKIE))
             if not s:
                 return self._login(lang)
+            if path == "/setup":
+                if not (app.setup and self._still_admin(s)):  # not shown, not there
+                    return self._send(404, page(lang, "404", "<p>404</p>"))
+                return self._send(200, setup_page(app, s, lang), set_lang)
             if path == "/health":
                 try:
                     body = health_page(s, lang, read_health(app.health_file), app.wall())
@@ -380,6 +458,8 @@ def handler(app: App):
             if path == "/logout":
                 app.end(sid)
                 return self._redirect({"Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0"})
+            if path.startswith("/setup/"):
+                return self._setup(path, form, s, lang)
             try:
                 s["flash"] = ("msg", self._act(path, form, s, lang))
             except rules.FormError as e:
@@ -408,6 +488,65 @@ def handler(app: App):
             if path == "/unwatch":
                 opencti.unwatch(api, term_id, term["labels"])
                 return t("settings.done.unwatched", lang, value=term["value"])
+            raise rules.FormError("settings.error.unknown")
+
+        def _still_admin(self, s: dict) -> bool:
+            """Asked of OpenCTI each time: an admin right taken away mid-session counts at once."""
+            try:
+                s["admin"] = opencti.is_admin(opencti.me(s["api"]))
+            except opencti.OpenCTIError:
+                s["admin"] = False
+            return s["admin"]
+
+        def _setup(self, path: str, form: dict, s: dict, lang: str) -> None:
+            """A Setup action: admins only, asked of OpenCTI again for each one (rights can
+            change during a session). Each change is logged with who did it, never a token."""
+            if not (app.setup and self._still_admin(s)):
+                log.warning("SETUP refused for %s: %s (not an OpenCTI admin)", s["name"], path)
+                return self._send(403, page(lang, "403", "<p>403</p>"))
+            try:
+                done, what = self._setup_act(path, form, lang)
+                log.warning("SETUP by %s: %s", s["name"], what)
+                s["flash"] = ("msg", done)
+            except rules.FormError as e:
+                s["flash"] = ("err", t(str(e), lang))
+            except ChannelError as e:
+                s["flash"] = ("err", t("settings.setup.error.file", lang, error=e))
+            except Exception as e:  # never the message: it could hold a path or a URL
+                log.error("SETUP %s failed: %s", path, type(e).__name__)
+                s["flash"] = ("err", t("settings.setup.error.failed", lang, error=type(e).__name__))
+            self._redirect(to="/setup")
+
+        def _setup_act(self, path: str, form: dict, lang: str) -> tuple[str, str]:
+            """-> (message for the page, line for the log)."""
+            cfg = app.setup
+
+            def one(key: str) -> str:
+                return (form.get(key) or [""])[0]
+
+            if path == "/setup/channel":
+                name = setup.channel_name(one("name"))
+                if one("op") == "delete":
+                    setup.save_channel(cfg["channels"], name, None)
+                    return t(
+                        "settings.setup.done.deleted", lang, name=name
+                    ), f"channel {name} deleted"
+                value = setup.destinations(one("destinations"))
+                setup.save_channel(cfg["channels"], name, value)
+                return t("settings.setup.done.saved", lang, name=name), f"channel {name} = {value}"
+            if path == "/setup/bot":
+                setup.replace_bot(cfg["bot"], one("bot"))
+                return t("settings.setup.done.bot", lang), "alert bot token replaced"
+            if path == "/setup/test":
+                n, failed = setup.send_test(cfg["channels"], cfg["bot"], cfg["alert_lang"])
+                return (t("settings.setup.done.test", lang, n=n, failed=failed),
+                        f"test message to {n} destinations, {failed} failed")  # fmt: skip
+            if path == "/setup/restart":
+                service = one("service")
+                if service not in cfg["containers"]:
+                    raise rules.FormError("settings.error.unknown")
+                setup.restart(cfg["restart_url"], cfg["containers"][service])
+                return t("settings.setup.done.restart", lang, name=service), f"restarted {service}"
             raise rules.FormError("settings.error.unknown")
 
     return Handler

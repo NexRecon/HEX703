@@ -10,7 +10,7 @@ up here at once.
   exists) and labels it `hex-watch`. **Remove from watchlist** takes off `hex-watch` and the
   term's rule labels; the object itself stays in OpenCTI.
 - **Alert rules per term:** a toggle per alert channel (`alert:<channel>`, the names from
-  `deploy/alert-channels.env`), severity (`severity:<level>`, #17) and minimum score
+  `deploy/alerts/alert-channels.env`), severity (`severity:<level>`, #17) and minimum score
   (`min-score:N`). Only these rule labels are changed; other labels are left as they are.
 - **Health** tab (#116), for everyone signed in: what the stack monitor (`monitor`, see
   `services/alerting/README.md`) saw at its last check. One card per check group (containers,
@@ -19,6 +19,8 @@ up here at once.
   When the last check is older than 3 check intervals, the page says the monitor may have
   stopped. It reads the monitor's `health.json` from its volume, mounted read-only; with the
   `monitor` profile off it says the monitor has not reported.
+- **Setup** tab (#117), for OpenCTI administrators only (users with `BYPASS`; the tab is not
+  shown to anyone else, and each action asks OpenCTI again). See "Setup tab" below.
 - English and Arabic (right to left), switch at the top.
 
 ## Sign-in: your own OpenCTI account
@@ -34,6 +36,32 @@ your password so the password never passes through our code.
 Creating a **new** label (e.g. the first `min-score:55`) needs "Manage labels" in OpenCTI; without
 it the page shows OpenCTI's refusal. An admin creates the label once (or sets the rule once in
 OpenCTI), after which anyone with edit rights can use it.
+
+## Setup tab (#117)
+
+What it can do, and nothing more:
+
+- **Alert channels:** add, change or delete a channel and its destinations
+  (`telegram:<chat id>`, `log:<name>`, `email:<address>`, `slack:<channel>`). Each address is
+  checked by kind, so no line break or other setting can be written. It edits only the
+  `ALERT_CHANNEL_*` lines of `deploy/alerts/alert-channels.env`; comments and other lines stay.
+- **Alert bot:** replace the Telegram bot token (`deploy/secrets/telegram_alerting_bot_token`).
+  The page shows only whether a token is set; it never reads the token back to the browser and
+  never logs it. The file is rewritten in place and stays 600.
+- **Test message:** sends the test message to every destination, in the `ALERT_LANG`
+  languages, with the saved channels and token. The result per destination is in the settings
+  service log.
+- **Restart** alerting or monitor, which read the channels and the token when they start. This
+  goes through its own Docker API proxy (`restart-proxy`, `deploy/restart-proxy.cfg`) that
+  answers exactly two requests, `POST /containers/hex703-alerting-1/restart` and the same for
+  `hex703-monitor-1`, on an internal network only the settings page joins. Anything else gets
+  403.
+
+Every action is logged with who did it:
+`sudo docker compose -f deploy/docker-compose.yml logs settings | grep SETUP`.
+It cannot touch `.env`, other secrets or other containers. Everything else (connector users,
+the live stream, the OpenCTI notification trigger, `.env`) stays a step done by hand, explained
+in the Guide tab (#118).
 
 ## Setup
 

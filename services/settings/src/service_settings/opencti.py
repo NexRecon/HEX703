@@ -6,7 +6,7 @@ applies that user's rights to every read and write.
 
 from hex_common.watchlist import KINDS, WATCH_LABEL
 
-_ME = "query Me { me { name user_email } }"
+_ME = "query Me { me { name user_email capabilities { name } } }"
 
 _TERMS = """query SettingsTerms($filters: FilterGroup, $after: ID) {
   stixCoreObjects(first: 500, after: $after, filters: $filters, orderBy: created_at,
@@ -64,6 +64,11 @@ def _q(api, query: str, variables: dict | None = None) -> dict:
 
 def me(api) -> dict:
     return _q(api, _ME)["me"]
+
+
+def is_admin(user: dict) -> bool:
+    """OpenCTI's administrators hold BYPASS (all rights); the Setup tab is theirs only."""
+    return any(c.get("name") == "BYPASS" for c in user.get("capabilities") or [])
 
 
 def terms(api) -> list[dict]:

@@ -7,8 +7,11 @@ that has alert rules (#16). What alerts and who gets it are both settings, not c
   `alert:<channel>` sends its alerts to that channel (several allowed), `min-score:<0-100>`
   only when the object scores at least that. A term without an `alert:` label is watched but
   raises nothing. Changes in OpenCTI apply within `ALERT_WATCHLIST_REFRESH_SECONDS`, no restart.
-- **Who:** each channel is one line in `deploy/alert-channels.env` (gitignored; start from
+- **Who:** each channel is one line in `deploy/alerts/alert-channels.env` (gitignored; start from
   `alert-channels.env.example`): `ALERT_CHANNEL_SOC=telegram:-1001234567890,email:soc@example.org`.
+  Its folder is mounted read-only and the file is read at start (`ALERT_CHANNELS_FILE`), so
+  restart alerting and monitor after a change; an admin can edit it and restart both from the
+  settings page's Setup tab (#117).
   A term labelled `alert:soc` alerts those destinations. Edit the file and restart the service.
 
 An object alerts when its text (name, description, value, aliases) names the term, matched like
@@ -77,7 +80,7 @@ messages wait per destination. The stack monitor below sends through the same bo
 2. Add the bot to the group (or open a private chat with it) and send it any message; then
    read the chat id (a group id starts with `-`):
    `printf 'url = "https://api.telegram.org/bot%s/getUpdates"\n' "$(cat deploy/secrets/telegram_alerting_bot_token)" | curl -sK - | jq '.result[].message.chat | {id, title}'`
-3. In `deploy/alert-channels.env`: `ALERT_CHANNEL_OWNER=telegram:<chat id>` (several
+3. In `deploy/alerts/alert-channels.env`: `ALERT_CHANNEL_OWNER=telegram:<chat id>` (several
    destinations comma-separated), then restart: `sudo docker compose -f deploy/docker-compose.yml up -d alerting monitor`.
 4. Test every configured destination, once per `ALERT_LANG` language:
    `sudo docker compose -f deploy/docker-compose.yml run --rm alerting python -m service_alerting.send --test`
@@ -98,7 +101,7 @@ it alerts when the stack itself breaks, so a stopped service is noticed within m
 
 A problem alerts after `MONITOR_FAILS_BEFORE_ALERT` checks in a row (a restart or a short
 blip is not an alert), once; when it clears, `HEALTH OK ... recovered` is logged. Alerts go to
-the channels named in `MONITOR_CHANNELS` (from `deploy/alert-channels.env`), sent like the
+the channels named in `MONITOR_CHANNELS` (from `deploy/alerts/alert-channels.env`), sent like the
 watchlist alerts (Delivery above), recoveries too, and logged:
 `sudo docker compose -f deploy/docker-compose.yml logs monitor | grep HEALTH`.
 Problems are kept in memory, so a restart of the monitor alerts again on what is still broken.
@@ -138,7 +141,8 @@ is covered here; Wazuh would be a separate decision about host security.
    user `connector-alerting`. The service finds the stream by that name; once it runs, the
    stream's Consumers column shows it.
 
-3. `cp deploy/alert-channels.env.example deploy/alert-channels.env` and set the channels.
+3. `cp deploy/alert-channels.env.example deploy/alerts/alert-channels.env` and set the channels
+   (or set them in the settings page's Setup tab, #117).
 
 4. For the stack monitor: `deploy/connector-user.sh monitor hex-alert sev:critical sev:high`
    (writes `deploy/secrets/connector_monitor_token`; its own role: `MODULES` for connector and
@@ -157,7 +161,7 @@ resumes from the last event it handled, kept with the alerts already sent in its
 |---|---|---|
 | `OPENCTI_URL` | `http://127.0.0.1:8080` | OpenCTI API |
 | `OPENCTI_TOKEN_FILE` | — | its own token (step 1) |
-| `ALERT_CHANNEL_<NAME>` | none | channel destinations (`deploy/alert-channels.env`); kinds `telegram`, `slack`, `email`, `log` |
+| `ALERT_CHANNEL_<NAME>` | none | channel destinations (`deploy/alerts/alert-channels.env`); kinds `telegram`, `slack`, `email`, `log` |
 | `ALERT_WATCHLIST_REFRESH_SECONDS` | `60` | how often the rules are re-read (`deploy/.env`) |
 | `ALERT_BACKFILL_DAYS` | `30` | how far back a newly added term looks (`deploy/.env`) |
 | `ALERT_BACKFILL_MAX` | `20` | most alerts sent for one newly added term (`deploy/.env`) |

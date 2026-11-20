@@ -200,6 +200,11 @@
       "used_by": "deploy/connector-user.sh",
       "query": "mutation($id: ID!, $c: Any) { userEdit(id: $id) { fieldPatch(input: [{key: \"user_confidence_level\", value: [$c]}]) { id } } }",
       "variables": {"id": "00000000-0000-0000-0000-000000000000", "c": {"max_confidence": 100, "overrides": []}}
+    },
+    {
+      "name": "settings page: who signed in, and whether they are an admin (BYPASS)",
+      "used_by": "services/settings/src/service_settings/opencti.py (sign-in; Setup tab, #117)",
+      "python": "service_settings.opencti:_ME"
     }
   ]
 }

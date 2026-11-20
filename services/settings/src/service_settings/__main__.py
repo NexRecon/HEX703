@@ -37,9 +37,18 @@ def main() -> None:
     hosts = [
         h.strip().lower() for h in settings.get("SETTINGS_HOSTS", "127.0.0.1,localhost").split(",")
     ]
+    setup = None
+    if settings.get("ALERT_CHANNELS_FILE", ""):  # the Setup tab (#117): compose sets these
+        project = settings.get("SETTINGS_PROJECT")
+        setup = {"channels": settings.get("ALERT_CHANNELS_FILE"),
+                 "bot": settings.get("SETTINGS_BOT_FILE"),
+                 "restart_url": settings.get("SETTINGS_RESTART_URL"),
+                 "containers": {s: f"{project}-{s}-1" for s in ("alerting", "monitor")},
+                 "alert_lang": settings.get("ALERT_LANG", "en")}  # fmt: skip
     app = web.App(make_api, channel_names(), settings.get("SETTINGS_LANG", "en"),
                   settings.get_int("SETTINGS_SESSION_MINUTES", 60), hosts=hosts,
-                  health_file=settings.get("SETTINGS_HEALTH_FILE", "") or None)  # fmt: skip
+                  health_file=settings.get("SETTINGS_HEALTH_FILE", "") or None,
+                  setup=setup)  # fmt: skip
     port = settings.get_int("SETTINGS_PORT", 8090)
     logging.getLogger("service_settings").info("settings page on port %d", port)
     web.serve(app, settings.get("SETTINGS_HOST", "127.0.0.1"), port).serve_forever()
