@@ -12,13 +12,17 @@ restart is not an alert), and once only; when it clears, that is logged too. Whi
 (Docker, OpenCTI, Elasticsearch) cannot be reached, that is the problem, and what was wrong
 inside it is kept, not reported as recovered. Alerts go to the channels named in
 MONITOR_CHANNELS (deploy/alert-channels.env), through send.Outbox (#17), and logged.
+After each round the current state is written to MONITOR_HEALTH_FILE, which the settings page
+shows in its Health tab (#116).
 
 OPENCTI_TOKEN_FILE=... uv run python -m service_alerting.health
 """
 
 import json
 import logging
+import os
 import time
+from pathlib import Path
 
 import pycti
 import requests
@@ -103,6 +107,27 @@ class Tracker:
         return [problems[k] for k in sorted(new)], recovered
 
 
+RECENT = 10  # recoveries kept in the health file
+
+
+def snapshot(tracker: Tracker, told: dict, since: dict, recent: list, now: float,
+             interval: int) -> dict:  # fmt: skip
+    """The state the Health tab shows: open problems (with their code once alerted), the last
+    recoveries, and when this was checked. Texts stay locale keys, shown in the reader's
+    language."""
+    problems = [{"key": k, "text": p[0], "values": p[1], "severity": severity(k),
+                 "code": told[k][1] if k in told else None, "since": since.get(k, now)}
+                for k, p in sorted(tracker.last.items())]  # fmt: skip
+    return {"checked": now, "interval": interval, "problems": problems, "recovered": recent}
+
+
+def save(path: Path, data: dict) -> None:
+    """Written whole, then renamed: a reader never sees half a file."""
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data))
+    os.replace(tmp, path)
+
+
 def check(api, session, docker_url: str, es_url: str, project: str, cfg) -> tuple[dict, set]:
     """One round of every check -> (problems, prefixes of the keys that could not be checked).
     A part that cannot be reached is itself a problem."""
@@ -157,6 +182,8 @@ def main() -> None:
     box_lang = box.langs
     codes = record.Codes(settings.get("ALERT_CODES_FILE", "monitor-codes.json"), prefix="S")
     told = {}  # key -> (problem, code) of what was alerted, for its recovery
+    since, recent = {}, []  # key -> first seen; the last recoveries (newest first)
+    health_file = Path(settings.get("MONITOR_HEALTH_FILE", "monitor-health.json"))
     log.info("watching project %s every %d s -> %s", project, interval, dests or "no destination")
     while True:
         tracker.update(*check(api, session, docker_url, es_url, project, cfg))
@@ -167,6 +194,14 @@ def main() -> None:
         for key in sorted(k for k in told if k not in tracker.alerted):
             problem, code = told.pop(key)
             tell(api, box, dests, key, problem, severity(key), code, box_lang, "alert.stack.ok")
+            recent = [{"key": key, "text": problem[0], "values": problem[1], "code": code,
+                       "since": since.get(key), "at": time.time()}, *recent][:RECENT]  # fmt: skip
+        now = time.time()
+        since = {k: since.get(k, now) for k in tracker.last}
+        try:
+            save(health_file, snapshot(tracker, told, since, recent, now, interval))
+        except OSError as e:  # the alerts matter more than the page
+            log.error("health file %s not written: %s", health_file, e)
         time.sleep(interval)
 
 

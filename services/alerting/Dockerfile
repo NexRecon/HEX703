@@ -16,5 +16,5 @@ ARG HEX_UID=1000
 RUN test "$HEX_UID" -gt 0 && useradd --uid "$HEX_UID" --create-home hex && mkdir /state && chown hex /state
 USER hex
 ENV PATH=/app/.venv/bin:$PATH ALERT_STATE_FILE=/state/alerting.json \
-    ALERT_OUTBOX_FILE=/state/outbox.json ALERT_CODES_FILE=/state/codes.json HEX_LOCALES_DIR=/app/locales
+    ALERT_OUTBOX_FILE=/state/outbox.json ALERT_CODES_FILE=/state/codes.json MONITOR_HEALTH_FILE=/state/health.json HEX_LOCALES_DIR=/app/locales
 CMD ["python", "-m", "service_alerting"]

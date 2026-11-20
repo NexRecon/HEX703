@@ -1,4 +1,5 @@
-"""The HEX703 settings page (#34): watchlist terms and their alert rules, as OpenCTI labels.
+"""The HEX703 settings page (#34): watchlist terms and their alert rules, as OpenCTI labels,
+and the stack's health as the monitor last saw it (#116).
 
 Sign-in: the user pastes their own OpenCTI API token (OpenCTI > profile > API access); the page
 checks it with OpenCTI and then acts as that user, with that user's rights. The token lives
@@ -8,12 +9,14 @@ form carries the session's CSRF token. The page is published on 127.0.0.1 only (
 """
 
 import html
+import json
 import logging
 import secrets
 import threading
 import time
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from hex_common.i18n import LANGS, t
@@ -40,9 +43,11 @@ class App:
     """State shared by the request handlers: sessions and settings."""
 
     def __init__(self, make_api, channels: list[str], lang: str, session_minutes: int,
-                 clock=time.monotonic, hosts=("127.0.0.1", "localhost")):  # fmt: skip
+                 clock=time.monotonic, hosts=("127.0.0.1", "localhost"),
+                 health_file: str | None = None, wall=time.time):  # fmt: skip
         self.make_api, self.channels, self.lang = make_api, sorted(channels), lang
         self.ttl, self.clock, self.hosts = session_minutes * 60, clock, set(hosts)
+        self.health_file, self.wall = health_file, wall
         self.sessions = {}  # sid -> {api, name, csrf, until, flash}
         self.lock = threading.Lock()
 
@@ -79,10 +84,19 @@ def _e(value) -> str:
     return html.escape(str(value), quote=True)
 
 
-def page(lang: str, title: str, body: str, user: str | None = None, csrf: str = "") -> str:
+TABS = (("/", "settings.watchlist"), ("/health", "settings.tab.health"))
+
+
+def page(lang: str, title: str, body: str, user: str | None = None, csrf: str = "",
+         tab: str = "") -> str:  # fmt: skip
     rtl = lang == "ar"
     other = "en" if rtl else "ar"
     side = f'<a href="?lang={other}">{_e(t("settings.lang_other", lang))}</a>'
+    nav = ""
+    if user:
+        nav = '<nav class="tabs">' + "".join(
+            f'<a href="{p}"{' class="on" aria-current="page"' if p == tab else ""}>'
+            f"{_e(t(key, lang))}</a>" for p, key in TABS) + "</nav>"  # fmt: skip
     if user:
         side += (f'<span>{_e(user)}</span><form method="post" action="/logout">'
                  f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
@@ -92,8 +106,8 @@ def page(lang: str, title: str, body: str, user: str | None = None, csrf: str = 
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light"><title>{_e(title)}</title><style>{CSS}</style>
 </head><body><header class="top"><div class="brand">{LOGO}<span>HEX703</span>
-<small>{_e(t("settings.subtitle", lang))}</small></div><div class="side">{side}</div></header>
-{body}</body></html>"""
+<small>{_e(t("settings.subtitle", lang))}</small></div>{nav}<div class="side">{side}</div>
+</header>{body}</body></html>"""
 
 
 def login_page(lang: str, login_csrf: str, error: str = "") -> str:
@@ -173,7 +187,95 @@ placeholder="0-100"></div>
 <p class="lead">{_e(t("settings.help", lang))}</p>{add}
 <div class="list-head"><h2>{_e(t("settings.list.title", lang, n=len(terms)))}</h2></div>
 {listing}</main>"""
-    return page(lang, t("settings.title", lang), body, s["name"], s["csrf"])
+    return page(lang, t("settings.title", lang), body, s["name"], s["csrf"], "/")
+
+
+# check group -> (key of "could not check", key prefix of its problems); keys from health.py
+GROUPS = {
+    "settings.health.group.containers": ("docker", "container:"),
+    "settings.health.group.connectors": ("opencti", "connector:"),
+    "settings.health.group.queues": ("opencti", "queue:"),
+    "settings.health.group.elastic": ("elastic", "elastic:status"),
+    "settings.health.group.disk": ("elastic", "elastic:disk"),
+}
+STALE_CHECKS = 3  # no check for this many intervals: the monitor may have stopped
+
+
+def read_health(path: str | None) -> dict | None:
+    """The monitor's last state (services/alerting health.py), or None when there is none."""
+    try:
+        return json.loads(Path(path).read_text()) if path else None
+    except (OSError, ValueError):
+        return None
+
+
+def _iso(value) -> str:
+    """Isolated from the text around it, so a Latin date or Docker status keeps its order in
+    Arabic (right to left)."""
+    return f"\u2068{value}\u2069"
+
+
+def _when(ts) -> str:
+    return _iso(time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(ts)) if ts else "?")
+
+
+def _say(item: dict, lang: str) -> str:
+    try:
+        return t(item["text"], lang, **{k: _iso(v) for k, v in item.get("values", {}).items()})
+    except (KeyError, TypeError, ValueError):  # a text this version does not know
+        return str(item.get("key", "?"))
+
+
+def health_page(s: dict, lang: str, state: dict | None, now: float) -> str:
+    def body_of(content: str) -> str:
+        return f"""<main><h1>{_e(t("settings.health.title", lang))}</h1>{content}</main>"""
+
+    if not state:
+        content = f'<div class="card empty">{_e(t("settings.health.none", lang))}</div>'
+        return page(lang, t("settings.title", lang), body_of(content), s["name"], s["csrf"],
+                    "/health")  # fmt: skip
+    interval = state.get("interval") or 60
+    checked = state.get("checked") or 0
+    problems = state.get("problems") or []
+    head = f'<p class="lead">{_e(t("settings.health.help", lang, n=interval))} '
+    head += f"{_e(t('settings.health.checked', lang, time=_when(checked)))}</p>"
+    if now - checked > STALE_CHECKS * interval:
+        head += f'<p class="err">{_e(t("settings.health.stale", lang, time=_when(checked)))}</p>'
+    keys = {p["key"] for p in problems}
+    cards = []
+    for name, (down, prefix) in GROUPS.items():
+        n = sum(k.startswith(prefix) for k in keys)
+        if n:
+            cls, text = "bad", t("settings.health.problems", lang, n=n)
+        elif down in keys:
+            cls, text = "unknown", t("settings.health.unknown", lang)
+        else:
+            cls, text = "good", t("settings.health.ok", lang)
+        cards.append(f'<div class="card status {cls}"><span class="dot"></span><div>'
+                     f'<div class="status-name">{_e(t(name, lang))}</div>'
+                     f'<div class="status-text">{_e(text)}</div></div></div>')  # fmt: skip
+    rows = []
+    for p in problems:
+        sev = p.get("severity") if p.get("severity") in SEVERITIES else "high"
+        pending = f'<span class="hint">{_e(t("settings.health.pending", lang))}</span>'
+        code = f'<span class="code">{_e(p["code"])}</span>' if p.get("code") else pending
+        since = t("settings.health.since", lang, time=_when(p.get("since")))
+        rows.append(f'<li><span class="badge sev sev-{sev}">{_e(t("alert.sev." + sev, lang))}'
+                    f'</span>{code}<span class="what">{_e(_say(p, lang))}</span>'
+                    f'<span class="hint">{_e(since)}</span></li>')  # fmt: skip
+    gone = [f'<li><span class="code">{_e(r.get("code") or "")}</span><span class="what">'
+            f'{_e(_say(r, lang))}</span><span class="hint">'
+            f'{_e(t("settings.health.recovered_at", lang, time=_when(r.get("at"))))}</span></li>'
+            for r in state.get("recovered") or []]  # fmt: skip
+    none_open = f'<p class="hint">{_e(t("settings.health.none_open", lang))}</p>'
+    none_gone = f'<p class="hint">{_e(t("settings.health.none_recovered", lang))}</p>'
+    content = f"""{head}<div class="statuses">{"".join(cards)}</div>
+<section class="card"><h2>{_e(t("settings.health.open", lang))}</h2>
+{'<ul class="events">' + "".join(rows) + "</ul>" if rows else none_open}</section>
+<section class="card"><h2>{_e(t("settings.health.recovered", lang))}</h2>
+{'<ul class="events">' + "".join(gone) + "</ul>" if gone else none_gone}</section>"""
+    return page(lang, t("settings.title", lang), body_of(content), s["name"], s["csrf"],
+                "/health")  # fmt: skip
 
 
 def handler(app: App):
@@ -230,11 +332,15 @@ def handler(app: App):
             if not self._host_ok():
                 return self._send(421, page(lang, "421", "<p>421</p>"))
             set_lang = {"Set-Cookie": f"hex703_lang={lang}; Path=/; SameSite=Strict"}
-            if urlparse(self.path).path != "/":
+            path = urlparse(self.path).path
+            if path not in ("/", "/health"):
                 return self._send(404, page(lang, "404", "<p>404</p>"))
             s = app.session(self._cookie(COOKIE))
             if not s:
                 return self._login(lang)
+            if path == "/health":
+                state = read_health(app.health_file)
+                return self._send(200, health_page(s, lang, state, app.wall()), set_lang)
             try:
                 terms = opencti.terms(s["api"])
             except Exception as e:

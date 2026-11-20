@@ -415,7 +415,7 @@ services:
       - ALERT_LANG=${ALERT_LANG:?}
       - ALERT_MAX_PER_MINUTE=${ALERT_MAX_PER_MINUTE:?}
     volumes:
-      - monitorstate:/state # its alert code numbers (#17), so a restart never reuses one
+      - monitorstate:/state # its alert code numbers (#17), so a restart never reuses one; health.json for the settings page (#116)
     networks: [default, dockerapi]
     depends_on: [docker-proxy] # not on opencti: an OpenCTI that is down must be reported
 
@@ -437,6 +437,9 @@ services:
       - OPENCTI_TLS_REJECT_UNAUTHORIZED=true
       - SETTINGS_LANG=${SETTINGS_LANG:?}
       - SETTINGS_SESSION_MINUTES=${SETTINGS_SESSION_MINUTES:?}
+      - SETTINGS_HEALTH_FILE=/monitor/health.json # written by monitor after each check (#116)
+    volumes:
+      - monitorstate:/monitor:ro # the Health tab only reads it
     ports:
       - "${OPENCTI_BIND:?}:${SETTINGS_PORT:?}:8090" # same exposure as the OpenCTI UI
     depends_on:

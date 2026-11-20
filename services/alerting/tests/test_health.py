@@ -1,3 +1,5 @@
+import json
+
 from service_alerting.health import Tracker, check, connectors, containers, elastic, say
 
 
@@ -174,3 +176,22 @@ def test_main_starts_even_when_opencti_is_down(monkeypatch, tmp_path):
     except Stop:
         pass
     assert made["perform_health_check"] is False
+
+
+def test_snapshot_gives_codes_once_alerted_and_start_times(tmp_path):
+    from service_alerting.health import save, snapshot
+
+    t = Tracker(2)
+    t.update({"connector:CVE": ("health.connector.inactive", {"name": "CVE"}),
+              "elastic:disk": ("health.elastic.disk", {"used": "90"})})  # fmt: skip
+    told = {"elastic:disk": (t.last["elastic:disk"], "C-S4")}
+    snap = snapshot(t, told, {"elastic:disk": 100.0}, [], 160.0, 60)
+    assert snap["checked"] == 160.0 and snap["interval"] == 60
+    assert [(p["key"], p["code"], p["severity"], p["since"]) for p in snap["problems"]] == [
+        ("connector:CVE", None, "high", 160.0),  # seen, not alerted yet
+        ("elastic:disk", "C-S4", "critical", 100.0),
+    ]
+    assert snap["problems"][0]["text"] == "health.connector.inactive"
+    path = tmp_path / "health.json"
+    save(path, snap)
+    assert json.loads(path.read_text()) == snap and not path.with_suffix(".tmp").exists()

@@ -219,3 +219,70 @@ def test_an_unknown_severity_label_set_by_hand_does_not_break_the_page():
             "labels": {"hex-watch": "a", "severity:low": "b"}}  # fmt: skip
     html = web.terms_page(app, {"csrf": "c", "name": "n", "flash": None}, "en", [term])
     assert "sev-medium" in html and 'for="sev-1"' in html
+
+
+def health_server(tmp_path, state, now=1000.0):
+    path = tmp_path / "health.json"
+    if state is not None:
+        path.write_text(json.dumps(state))
+    app = web.App(lambda token: Api(token, []), [], "en", 60, health_file=str(path),
+                  wall=lambda: now)  # fmt: skip
+    srv = web.serve(app, "127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def test_health_tab_shows_groups_problems_codes_and_recoveries(tmp_path):
+    state = {"checked": 990.0, "interval": 60, "problems": [
+        {"key": "connector:CVE", "text": "health.connector.inactive", "values": {"name": "<CVE>"},
+         "severity": "high", "code": "H-S2", "since": 900.0},
+        {"key": "opencti", "text": "health.unknown.text", "values": {}, "severity": "critical",
+         "code": None, "since": 990.0}],
+        "recovered": [{"key": "elastic:disk", "text": "health.elastic.disk",
+                       "values": {"used": "91"}, "code": "C-S1", "at": 500.0}]}  # fmt: skip
+    srv = health_server(tmp_path, state)
+    port = srv.server_address[1]
+    try:
+        cookie, _, _ = sign_in(port)
+        status, _, body = call(port, "GET", "/health", cookie=cookie)
+    finally:
+        srv.shutdown()
+    assert status == 200
+    assert "H-S2" in body and "connector \u2068&lt;CVE&gt;\u2069 is not active" in body  # escaped
+    assert "not alerted yet" in body and "opencti" in body  # unknown text: its key, no crash
+    assert "C-S1" in body and "Elasticsearch data disk is \u206891\u2069% full" in body
+    cards = re.findall(r'class="card status (\w+)".*?status-name">([^<]+)<', body)
+    assert dict((n, c) for c, n in cards) == {
+        "Containers": "good", "Connectors": "bad", "Queues": "unknown",  # OpenCTI not reached
+        "Elasticsearch": "good", "Disk": "good"}  # fmt: skip
+    assert "Problems: 1" in body
+    assert "may have stopped" not in body
+
+
+def test_health_tab_without_a_report_or_with_an_old_one(tmp_path):
+    srv = health_server(tmp_path, None)
+    port = srv.server_address[1]
+    try:
+        cookie, _, _ = sign_in(port)
+        assert "has not reported yet" in call(port, "GET", "/health", cookie=cookie)[2]
+    finally:
+        srv.shutdown()
+    old = {"checked": 100.0, "interval": 60, "problems": [], "recovered": []}
+    srv = health_server(tmp_path, old, now=100.0 + 4 * 60)
+    port = srv.server_address[1]
+    try:
+        cookie, _, _ = sign_in(port)
+        body = call(port, "GET", "/health", cookie=cookie)[2]
+    finally:
+        srv.shutdown()
+    assert "may have stopped" in body and "No open problems." in body
+    assert body.count('class="card status good"') == 5
+
+
+def test_health_tab_needs_a_sign_in(tmp_path):
+    srv = health_server(tmp_path, {"checked": 1, "interval": 60, "problems": [], "recovered": []})
+    try:
+        body = call(srv.server_address[1], "GET", "/health")[2]
+    finally:
+        srv.shutdown()
+    assert 'name="token"' in body and "Containers" not in body
