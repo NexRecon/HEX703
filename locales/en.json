@@ -63,7 +63,7 @@
   "settings.title": "HEX703 settings",
   "settings.lang_other": "العربية",
   "settings.sign_out": "Sign out",
-  "settings.login.help": "Sign in with your own OpenCTI API token (OpenCTI > your profile > API access). The page then acts as you, with your rights in OpenCTI. The token is kept only in memory for this session.",
+  "settings.login.help": "Use your own OpenCTI API token: OpenCTI > your profile (top right) > API access. The page then acts as you, with your rights in OpenCTI.",
   "settings.login.token": "OpenCTI API token",
   "settings.login.submit": "Sign in",
   "settings.login.failed": "OpenCTI did not accept this token.",
@@ -90,5 +90,9 @@
   "settings.error.min_score": "Minimum score must be a whole number from 0 to 100.",
   "settings.error.no_term": "That term is not on the watchlist (any more).",
   "settings.error.unknown": "Unknown action.",
-  "settings.error.opencti": "OpenCTI refused: {error}"
+  "settings.error.opencti": "OpenCTI refused: {error}",
+  "settings.subtitle": "Settings",
+  "settings.login.title": "Sign in to HEX703 settings",
+  "settings.login.note": "Your token stays only in this page's memory for the session. It is never stored or logged.",
+  "settings.watchlist": "Watchlist"
 }
