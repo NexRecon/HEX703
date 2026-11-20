@@ -11,6 +11,7 @@ plus our own add-ons — source connectors, asset scoring, alerting and reports.
 | [CONTRIBUTING.md](CONTRIBUTING.md) | setup and daily flow |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | the map: components, lanes, environments |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | why things are the way they are |
+| [docs/setup.md](docs/setup.md) | set up a new machine, every step done by hand, in order |
 | [docs/runbook.md](docs/runbook.md) | start, stop, log in, upgrade the stack |
 | [docs/watchlist.md](docs/watchlist.md) | add what HEX703 watches, and alert rules |
 | [docs/connectors.md](docs/connectors.md) | turn on the official connectors (MITRE, KEV, EPSS, CVE, OTX, VirusTotal) |
