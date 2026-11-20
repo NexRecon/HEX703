@@ -26,6 +26,16 @@ class Api:
             return {"errors": [{"message": "auth"}]}
         if self.token == ADMIN and q.split()[1] == "Me":
             return {"data": {"me": {"name": "boss", "capabilities": [{"name": "BYPASS"}]}}}
+        if q.split()[1].startswith("Guide"):  # connectors and live streams: admins only here
+            if self.token != ADMIN:
+                return {"errors": [{"message": "Forbidden"}]}
+            return {"data": {
+                "connectors": [{"name": "CVE", "active": False, "built_in": False},
+                               {"name": "KEV", "active": True, "built_in": False},
+                               {"name": "feed", "active": False, "built_in": True}],
+                "streamCollections": {"edges": [
+                    {"node": {"name": "hex703 alerting old", "stream_live": True}},
+                    {"node": {"name": "hex703 alerting", "stream_live": False}}]}}}  # fmt: skip
         if "SettingsTerms" in q:
             node = {"id": "t-1", "entity_type": "Text", "representative": {"main": "<b>acme</b>"},
                     "objectLabel": [{"id": "l-w", "value": "hex-watch"},
@@ -387,3 +397,39 @@ def test_a_broken_channels_file_is_reported_not_overwritten(setup_server):
     call(port, "POST", "/setup/channel", {"csrf": csrf, "name": "own", "destinations": "log:x",
                                           "op": "save"}, cookie)  # fmt: skip
     assert chans.read_text() == "ALERT_CHANNEL_SOC=sms:1\n"
+
+
+def test_guide_lists_every_step_with_commands_and_statuses(setup_server):
+    port, _, _, _ = setup_server
+    cookie, _, _ = sign_in(port, ADMIN)
+    status, _, body = call(port, "GET", "/guide", cookie=cookie)
+    assert status == 200 and 'href="/guide" class="on"' in body
+    for step, commands in web.guide.STEPS:
+        assert f'id="{step}"' in body
+        assert all(web._e(c) in body for c in commands)
+    assert "Not active: \u2068CVE\u2069" in body  # built-in feed skipped, KEV active
+    assert "Live stream \u2068hex703 alerting\u2069 is stopped" in body  # exact name only
+    assert "Channels: \u20681\u2069, no bot token" in body  # the bot file holds CHANGE_ME
+    assert "The monitor has not reported" in body
+
+
+def test_guide_for_an_analyst_says_what_their_account_cannot_check(setup_server):
+    port, _, _, _ = setup_server
+    cookie, _, _ = sign_in(port)
+    _, _, home = call(port, "GET", "/", cookie=cookie)
+    assert 'href="/guide"' in home  # every signed-in user, unlike Setup
+    _, _, body = call(port, "GET", "/guide?lang=ar", cookie=cookie)
+    no_right = web.t("settings.guide.status.no_right", "ar")
+    assert body.count(no_right) == 2 and 'dir="rtl"' in body
+    assert call(port, "GET", "/guide")[2].count('name="token"') == 1  # signed out: sign-in
+
+
+def test_guide_monitor_status_follows_the_health_file(tmp_path):
+    from service_settings import guide
+
+    assert guide.monitor({"checked": 1000, "interval": 60}, 1100, 3)[0] == "good"
+    assert guide.monitor({"checked": 1000, "interval": 60}, 1200, 3)[1].endswith("stale")
+    assert guide.alerts(None)[0] == "unknown"
+    bad = tmp_path / "c.env"
+    bad.write_text("ALERT_CHANNEL_X=pigeon:1\n")
+    assert guide.alerts({"channels": str(bad), "bot": str(tmp_path / "none")})[1].endswith("broken")

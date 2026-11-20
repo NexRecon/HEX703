@@ -92,6 +92,14 @@ border-color:var(--accent);color:var(--text)}
 .status-pill.bad{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 50%,transparent)}
 .row{display:flex;gap:10px;flex-wrap:wrap} .row form{margin:0}
 .add .wide{grid-column:span 2}
+.status-pill.unknown{color:var(--muted);border-color:var(--border)}
+.step-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.step-head h2{margin:0;flex:1} .step p{margin:0 0 10px}
+.num{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;flex:none;
+background:var(--accent);color:var(--accent-ink);font-weight:700}
+pre.cmd{margin:6px 0 0;padding:10px 12px;background:var(--surface2);border:1px solid var(--border);
+border-radius:8px;font:13px/1.5 ui-monospace,monospace;white-space:pre-wrap;word-break:break-all;
+text-align:left}
 @media (max-width:700px){.chan{grid-template-columns:1fr}}
 """
 

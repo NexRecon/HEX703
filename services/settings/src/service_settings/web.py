@@ -1,5 +1,6 @@
 """The HEX703 settings page (#34): watchlist terms and their alert rules, as OpenCTI labels,
-and the stack's health as the monitor last saw it (#116).
+the stack's health as the monitor last saw it (#116), admin setup (#117) and a setup guide
+(#118).
 
 Sign-in: the user pastes their own OpenCTI API token (OpenCTI > profile > API access); the page
 checks it with OpenCTI and then acts as that user, with that user's rights. The token lives
@@ -22,7 +23,7 @@ from urllib.parse import parse_qs, urlparse
 from hex_common.i18n import LANGS, t
 from hex_common.watchlist import KINDS, SEVERITIES, WATCH_LABEL
 from service_alerting.channels import ChannelError
-from service_settings import opencti, rules, setup
+from service_settings import guide, opencti, rules, setup
 from service_settings.style import CSS, LOGO
 
 log = logging.getLogger("service_settings")
@@ -101,7 +102,11 @@ def _e(value) -> str:
     return html.escape(str(value), quote=True)
 
 
-TABS = (("/", "settings.watchlist"), ("/health", "settings.tab.health"))
+TABS = (
+    ("/", "settings.watchlist"),
+    ("/health", "settings.tab.health"),
+    ("/guide", "settings.tab.guide"),
+)
 ADMIN_TABS = (("/setup", "settings.tab.setup"),)
 
 
@@ -352,6 +357,34 @@ placeholder="telegram:-1001234567890, log:owner"></div>
     return page(lang, t("settings.title", lang), body, s, "/setup")
 
 
+def guide_page(app: App, s: dict, lang: str) -> str:
+    """Each step by hand, in order, with its commands and, where it can be read, its status."""
+    statuses = {
+        "users": lambda: guide.connectors(s["api"]),
+        "stream": lambda: guide.stream(s["api"]),
+        "alerts": lambda: guide.alerts(app.setup),
+        "monitor": lambda: guide.monitor(read_health(app.health_file), app.wall(), STALE_CHECKS),
+    }
+    steps = []
+    for n, (step, commands) in enumerate(guide.STEPS, 1):
+        pill = ""
+        if step in statuses:
+            try:
+                cls, key, values = statuses[step]()
+            except Exception as e:  # a status is a help, never a reason for the page to fail
+                log.error("guide status %s: %s", step, type(e).__name__)
+                cls, key, values = "unknown", "settings.guide.status.error", {}
+            text = t(key, lang, **{k: _iso(v) for k, v in values.items()})
+            pill = f'<span class="status-pill {cls}">{_e(text)}</span>'
+        cmds = "".join(f'<pre class="cmd" dir="ltr">{_e(c)}</pre>' for c in commands)
+        steps.append(f"""<section class="card step" id="{step}"><div class="step-head">
+<span class="num">{n}</span><h2>{_e(t(f"settings.guide.{step}.title", lang))}</h2>{pill}</div>
+<p>{_e(t(f"settings.guide.{step}.body", lang))}</p>{cmds}</section>""")
+    body = f"""<main><h1>{_e(t("settings.guide.title", lang))}</h1>
+<p class="lead">{_e(t("settings.guide.help", lang))}</p>{"".join(steps)}</main>"""
+    return page(lang, t("settings.title", lang), body, s, "/guide")
+
+
 def handler(app: App):
     class Handler(BaseHTTPRequestHandler):
         server_version = "hex703-settings"
@@ -407,7 +440,7 @@ def handler(app: App):
                 return self._send(421, page(lang, "421", "<p>421</p>"))
             set_lang = {"Set-Cookie": f"hex703_lang={lang}; Path=/; SameSite=Strict"}
             path = urlparse(self.path).path
-            if path not in ("/", "/health", "/setup"):
+            if path not in ("/", "/health", "/setup", "/guide"):
                 return self._send(404, page(lang, "404", "<p>404</p>"))
             s = app.session(self._cookie(COOKIE))
             if not s:
@@ -416,6 +449,8 @@ def handler(app: App):
                 if not (app.setup and self._still_admin(s)):  # not shown, not there
                     return self._send(404, page(lang, "404", "<p>404</p>"))
                 return self._send(200, setup_page(app, s, lang), set_lang)
+            if path == "/guide":
+                return self._send(200, guide_page(app, s, lang), set_lang)
             if path == "/health":
                 try:
                     body = health_page(s, lang, read_health(app.health_file), app.wall())

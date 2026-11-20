@@ -205,6 +205,17 @@
       "name": "settings page: who signed in, and whether they are an admin (BYPASS)",
       "used_by": "services/settings/src/service_settings/opencti.py (sign-in; Setup tab, #117)",
       "python": "service_settings.opencti:_ME"
+    },
+    {
+      "name": "settings page Guide tab: connectors active",
+      "used_by": "services/settings/src/service_settings/guide.py (#118)",
+      "python": "service_settings.guide:_CONNECTORS"
+    },
+    {
+      "name": "settings page Guide tab: the alerting live stream exists and runs",
+      "used_by": "services/settings/src/service_settings/guide.py (#118)",
+      "python": "service_settings.guide:_STREAM",
+      "variables": {"search": "hex703 alerting"}
     }
   ]
 }

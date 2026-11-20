@@ -21,6 +21,15 @@ up here at once.
   `monitor` profile off it says the monitor has not reported.
 - **Setup** tab (#117), for OpenCTI administrators only (users with `BYPASS`; the tab is not
   shown to anyone else, and each action asks OpenCTI again). See "Setup tab" below.
+- **Guide** tab (#118), for everyone signed in: the setup steps the page cannot or must not do
+  (they need the server's shell, OpenCTI's admin screens, or a secret typed by hand), in order
+  for a new machine, each with its commands: the machine, first start, `deploy/.env`,
+  connector users, API keys, the Telegram collector login, the alerting live stream, alert
+  channels and bot, the stack monitor, and OpenCTI's bell trigger. Where it can be read
+  safely, a step shows whether it is done: connectors active and the `hex703 alerting` live
+  stream (read with your own token: without the right it says "cannot check"), channels and
+  bot token (from the Setup tab's files), the monitor reporting (its `health.json`). The steps
+  live in `src/service_settings/guide.py`; change them there when a setup step changes.
 - English and Arabic (right to left), switch at the top.
 
 ## Sign-in: your own OpenCTI account
@@ -61,7 +70,7 @@ Every action is logged with who did it:
 `sudo docker compose -f deploy/docker-compose.yml logs settings | grep SETUP`.
 It cannot touch `.env`, other secrets or other containers. Everything else (connector users,
 the live stream, the OpenCTI notification trigger, `.env`) stays a step done by hand, explained
-in the Guide tab (#118).
+in the Guide tab.
 
 ## Setup
 
