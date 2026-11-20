@@ -61,7 +61,7 @@ Every action is logged with who did it:
 `sudo docker compose -f deploy/docker-compose.yml logs settings | grep SETUP`.
 It cannot touch `.env`, other secrets or other containers. Everything else (connector users,
 the live stream, the OpenCTI notification trigger, `.env`) stays a step done by hand, explained
-in the Guide tab (#118).
+in `docs/setup.md` (#118).
 
 ## Setup
 

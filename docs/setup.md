@@ -1,0 +1,131 @@
+# Setup — a new machine, step by step
+
+Everything that is done by hand, in order: what the settings page cannot or must not do
+(it needs the server's shell, OpenCTI's admin screens, or a secret typed by hand). Bash, from
+the repo root, Ubuntu. Secrets are typed into their files on the server in an editor, never
+into chat, a browser, a command line or the settings page.
+
+Run only the steps for what you turn on. Details are in the linked docs.
+
+## 1. Prepare the machine (once)
+
+```bash
+sudo apt install -y docker.io docker-compose-v2 jq
+sysctl vm.max_map_count   # Elasticsearch needs 262144 or more; if lower:
+echo 'vm.max_map_count=262144' | sudo tee /etc/sysctl.d/99-elasticsearch.conf && sudo sysctl --system
+```
+
+Docker runs with `sudo`; do not add your user to the `docker` group (it is root-equivalent).
+
+## 2. First start
+
+```bash
+cp deploy/.env.example deploy/.env                      # on prod: the prod sizing column
+sed -i "s/^HEX_UID=.*/HEX_UID=$(id -u)/" deploy/.env    # our images run as you (#87)
+deploy/init-secrets.sh                                  # internal secrets (docs/SECRETS.md)
+sudo docker compose -f deploy/docker-compose.yml up -d --wait --wait-timeout 600
+grep APP__ADMIN__PASSWORD deploy/secrets/opencti.env    # admin password for the first sign-in
+```
+
+Sign in at <http://localhost:8080> with `OPENCTI_ADMIN_EMAIL` from `deploy/.env`
+([runbook](runbook.md)).
+
+## 3. Settings in `deploy/.env`
+
+Non-secret settings, each explained in the file: `COMPOSE_PROFILES` lists what runs (add one
+new connector at a time, after its user exists, step 4), sizing, first-import limits.
+After pulling an update, list the lines the example gained and your copy lacks (compose
+refuses to start until they are added):
+
+```bash
+diff <(grep -o '^[A-Z_]*=' deploy/.env.example | sort) <(grep -o '^[A-Z_]*=' deploy/.env | sort)
+sudo docker compose -f deploy/docker-compose.yml up -d   # apply
+```
+
+## 4. Connector users (before turning a connector on)
+
+Each connector gets its own OpenCTI user and token, never the admin token. Run its line before
+adding it to `COMPOSE_PROFILES`, or it starts without a token and restarts in a loop.
+Re-running is safe ([deploy/connector-user.sh](../deploy/connector-user.sh)).
+
+```bash
+for c in mitre kev epss cve otx virustotal ransomware datasets; do deploy/connector-user.sh --official $c; done
+deploy/connector-user.sh --confidence 100 nvd-kev exploit-public
+deploy/connector-user.sh --confidence 100 report-links
+deploy/connector-user.sh alerting hex-alert sev:critical sev:high sev:medium
+deploy/connector-user.sh monitor hex-alert sev:critical sev:high
+deploy/connector-user.sh telegram telegram asset-match
+deploy/connector-user.sh reporting && mkdir -p reports
+```
+
+## 5. API keys
+
+From each provider's account, only for the connectors you turn on
+([SECRETS.md](SECRETS.md), [connectors.md](connectors.md)):
+
+```bash
+(umask 077; nano deploy/secrets/cve.env)          # CVE_API_KEY=...
+(umask 077; nano deploy/secrets/otx.env)          # ALIENVAULT_API_KEY=...
+(umask 077; nano deploy/secrets/virustotal.env)   # VIRUSTOTAL_TOKEN=...
+(umask 077; sed -n 's/^CVE_API_KEY=//p' deploy/secrets/cve.env > deploy/secrets/nvd_api_key)   # nvd-kev: same key
+```
+
+## 6. Telegram collector login
+
+API id and hash of the company account: my.telegram.org > API development tools. The id goes
+in `TELEGRAM_API_ID` in `deploy/.env`; the hash is a secret:
+
+```bash
+printf 'CHANGE_ME' > deploy/secrets/telegram_api_hash && chmod 600 deploy/secrets/telegram_api_hash
+nano deploy/secrets/telegram_api_hash   # the hash replaces CHANGE_ME
+TELEGRAM_API_ID=<id> TELEGRAM_API_HASH_FILE=deploy/secrets/telegram_api_hash \
+TELEGRAM_SESSION_FILE=deploy/secrets/telegram_session \
+uv run python -m connector_telegram.login   # phone number, code, 2FA password
+```
+
+The session file is the account: whoever holds it can use it. Then list each chat in
+OpenCTI: Arsenal > Channels, labelled `hex-telegram`
+([connectors/telegram/README.md](../connectors/telegram/README.md)).
+
+## 7. Live stream for alerting
+
+In OpenCTI, as an admin: Data > Data sharing > Live streams > **Create Live Stream**. Name
+**`hex703 alerting`** (exactly), no filters, started; in **Authorized members** add the user
+`connector-alerting`. Alerting finds the stream by that name; once it runs, the stream's
+Consumers column shows it ([services/alerting/README.md](../services/alerting/README.md)).
+
+## 8. Who gets alerts, and the alert bot
+
+The bot token file must exist before `alerting`, `monitor` or `settings` is in
+`COMPOSE_PROFILES` (they mount it). It may stay empty while no `telegram:` destination is set.
+
+```bash
+install -m 600 /dev/null deploy/secrets/telegram_alerting_bot_token
+cp deploy/alert-channels.env.example deploy/alerts/alert-channels.env
+```
+
+Add `alerting` and `settings` to `COMPOSE_PROFILES` and run
+`sudo docker compose -f deploy/docker-compose.yml up -d`; the settings page is on
+<http://127.0.0.1:8090>. Then, as an OpenCTI admin, in its **Setup** tab: add channels, replace the
+bot token (from @BotFather), send a test, restart alerting and monitor
+([services/settings/README.md](../services/settings/README.md)).
+
+## 9. Stack monitor
+
+Set `MONITOR_CHANNELS` in `deploy/.env` (channel names from step 8) and add `monitor` to
+`COMPOSE_PROFILES`, then `sudo docker compose -f deploy/docker-compose.yml up -d`.
+Test: stop one connector; within about 3 minutes `HEALTH ALERT` shows in
+`sudo docker compose -f deploy/docker-compose.yml logs monitor` and in the settings page's
+Health tab.
+
+## 10. Alerts under OpenCTI's bell (each analyst, once)
+
+In OpenCTI: your profile (top right) > Notifications > Triggers > **Create a live trigger**:
+entity type **Note**, label **hex-alert**, event **creation**, notifier "User interface"
+(and "Default mailer" if OpenCTI's email is set up). New alerts then appear under the bell
+icon, with a link.
+
+## 11. Backups and maintenance
+
+Install the nightly backup and retention timers: [runbook.md](runbook.md), Backup, Alerts
+and Retention.
