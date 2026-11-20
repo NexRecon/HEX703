@@ -211,3 +211,11 @@ def test_an_object_not_on_the_watchlist_cannot_be_edited(server):
     assert not [n for _, n, _ in log if n in ("SettingsRefAdd", "SettingsRefDelete")]
     _, _, body = call(port, "GET", "/", cookie=cookie)
     assert "not on the watchlist" in body
+
+
+def test_an_unknown_severity_label_set_by_hand_does_not_break_the_page():
+    app = web.App(lambda t: None, ["soc"], "en", 60)
+    term = {"id": "1", "kind": "keyword", "value": "x",
+            "labels": {"hex-watch": "a", "severity:low": "b"}}  # fmt: skip
+    html = web.terms_page(app, {"csrf": "c", "name": "n", "flash": None}, "en", [term])
+    assert "sev-medium" in html and 'for="sev-1"' in html

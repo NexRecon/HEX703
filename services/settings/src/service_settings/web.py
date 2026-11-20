@@ -138,6 +138,7 @@ placeholder="{_e(t("settings.add.value", lang))}"></div>
             or f'<span class="hint">{_e(t("settings.no_channels", lang))}</span>'
         )
         sev = next((v.split(":", 1)[1] for v in labels if v.startswith("severity:")), "medium")
+        sev = sev if sev in SEVERITIES else "medium"  # a hand-set label we do not know
         sevs = "".join(f'<option value="{x}"{" selected" if x == sev else ""}>'
                        f'{_e(t("alert.sev." + x, lang))}</option>' for x in SEVERITIES)  # fmt: skip
         score = next((v.split(":", 1)[1] for v in labels if v.startswith("min-score:")), "")
@@ -157,12 +158,12 @@ placeholder="{_e(t("settings.add.value", lang))}"></div>
 <button class="btn-danger small">{_e(t("settings.unwatch", lang))}</button></form></div>
 <form method="post" action="/term" class="rules"><input type="hidden" name="csrf" value="{csrf}">
 <input type="hidden" name="id" value="{tid}">
-<div><label class="field">{_e(t("settings.col.rules", lang))}</label>
-<div class="chips">{chips}</div></div>
-<div><label class="field">{_e(t("settings.severity", lang))}</label>
-<select name="severity">{sevs}</select></div>
-<div><label class="field">{_e(t("settings.min_score", lang))}</label>
-<input type="number" name="min_score" min="0" max="100" value="{_e(score)}"
+<div role="group" aria-label="{_e(t("settings.col.rules", lang))}">
+<span class="field">{_e(t("settings.col.rules", lang))}</span><div class="chips">{chips}</div></div>
+<div><label class="field" for="sev-{tid}">{_e(t("settings.severity", lang))}</label>
+<select id="sev-{tid}" name="severity">{sevs}</select></div>
+<div><label class="field" for="score-{tid}">{_e(t("settings.min_score", lang))}</label>
+<input id="score-{tid}" type="number" name="min_score" min="0" max="100" value="{_e(score)}"
 placeholder="0-100"></div>
 <button class="btn">{_e(t("settings.save", lang))}</button></form>
 </article>""")

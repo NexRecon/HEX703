@@ -25,7 +25,7 @@ h1{font-size:22px;margin:0 0 4px} h2{font-size:16px;margin:0 0 12px}
 .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
 padding:20px;box-shadow:var(--shadow)}
 .stack>*+*{margin-top:12px}
-label.field{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+label.field,span.field{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
 input[type=text],input[type=password],input[type=number],select{width:100%;padding:10px 12px;
 background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:8px;
 font:inherit;outline:none}
@@ -50,7 +50,6 @@ border:1px solid transparent}
 .add{display:grid;grid-template-columns:180px 1fr auto;gap:10px;align-items:end}
 @media (max-width:640px){.add{grid-template-columns:1fr}}
 .list-head{display:flex;align-items:baseline;justify-content:space-between;margin:28px 0 12px}
-.count{color:var(--muted);font-size:14px}
 .term{display:grid;gap:14px}
 .term-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .term-value{font-weight:700;font-size:16px;word-break:break-all}
