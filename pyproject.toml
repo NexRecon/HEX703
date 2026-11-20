@@ -37,3 +37,6 @@ known-first-party = ["hex_common", "connector_leakradar", "connector_telegram", 
 [tool.pytest.ini_options]
 testpaths = ["libs", "connectors", "services", "compat"]
 addopts = "--import-mode=importlib"
+
+[tool.ruff.lint.per-file-ignores]
+"services/settings/src/service_settings/style.py" = ["E501"]  # one stylesheet, as written

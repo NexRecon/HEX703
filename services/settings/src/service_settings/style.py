@@ -1,0 +1,78 @@
+"""The settings page's look (#114): one inline stylesheet and the HEX703 mark, no assets."""
+
+# Colours follow OpenCTI's dark theme (navy surfaces, cyan accent), so the page sits next to it.
+CSS = """
+:root{--bg:#070d19;--surface:#0f1a2b;--surface2:#14223a;--border:#1f2f47;--text:#e6edf5;
+--muted:#8ea3bd;--accent:#0fbcff;--accent-ink:#04121f;--danger:#f2564b;--ok:#3ecf8e;
+--sev-critical:#f2564b;--sev-high:#ff9f43;--sev-medium:#0fbcff;--radius:10px;
+--shadow:0 8px 30px rgba(0,0,0,.35)}
+@media (prefers-color-scheme: light){:root{--bg:#eef2f7;--surface:#fff;--surface2:#f5f8fc;
+--border:#d8e0ea;--text:#0e1b2c;--muted:#5a6b80;--accent:#0b8fd1;--accent-ink:#fff;
+--shadow:0 8px 30px rgba(15,30,60,.08)}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);
+font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Naskh Arabic",sans-serif}
+a{color:var(--accent);text-decoration:none} a:hover{text-decoration:underline}
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 24px;
+background:var(--surface);border-bottom:1px solid var(--border)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.3px}
+.brand svg{width:28px;height:28px} .brand small{color:var(--muted);font-weight:500}
+.top .side{display:flex;align-items:center;gap:14px;color:var(--muted);font-size:14px}
+.top form{margin:0}
+main{max-width:1100px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:22px;margin:0 0 4px} h2{font-size:16px;margin:0 0 12px}
+.lead{color:var(--muted);margin:0 0 20px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+padding:20px;box-shadow:var(--shadow)}
+.stack>*+*{margin-top:12px}
+label.field,span.field{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+input[type=text],input[type=password],input[type=number],select{width:100%;padding:10px 12px;
+background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:8px;
+font:inherit;outline:none}
+input:focus-visible,select:focus-visible,button:focus-visible,.chip input:focus-visible+span{
+outline:2px solid var(--accent);outline-offset:2px}
+button{font:inherit;font-weight:600;border-radius:8px;padding:10px 16px;cursor:pointer;
+border:1px solid transparent}
+.btn{background:var(--accent);color:var(--accent-ink)} .btn:hover{filter:brightness(1.08)}
+.btn-ghost{background:transparent;color:var(--muted);border-color:var(--border);padding:6px 12px}
+.btn-ghost:hover{color:var(--text)}
+.btn-danger{background:transparent;color:var(--danger);border-color:color-mix(in srgb,var(--danger) 45%,transparent)}
+.btn-danger:hover{background:color-mix(in srgb,var(--danger) 12%,transparent)}
+.login{min-height:calc(100vh - 57px);display:grid;place-items:center;padding:24px 16px}
+.login .card{width:100%;max-width:440px}
+.login .mark{display:flex;justify-content:center;margin-bottom:8px} .login .mark svg{width:48px;height:48px}
+.login h1{text-align:center} .login .lead{text-align:center}
+.login button{width:100%;margin-top:16px}
+.note{font-size:12px;color:var(--muted);margin-top:14px;text-align:center}
+.msg,.err{padding:12px 14px;border-radius:8px;margin:0 0 16px;border:1px solid}
+.msg{background:color-mix(in srgb,var(--ok) 12%,transparent);border-color:color-mix(in srgb,var(--ok) 40%,transparent)}
+.err{background:color-mix(in srgb,var(--danger) 12%,transparent);border-color:color-mix(in srgb,var(--danger) 40%,transparent)}
+.add{display:grid;grid-template-columns:180px 1fr auto;gap:10px;align-items:end}
+@media (max-width:640px){.add{grid-template-columns:1fr}}
+.list-head{display:flex;align-items:baseline;justify-content:space-between;margin:28px 0 12px}
+.term{display:grid;gap:14px}
+.term-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.term-value{font-weight:700;font-size:16px;word-break:break-all}
+.badge{font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;border:1px solid var(--border);
+color:var(--muted);background:var(--surface2)}
+.sev{color:#fff;border:0} .sev-critical{background:var(--sev-critical)} .sev-high{background:var(--sev-high);color:#1b1206}
+.sev-medium{background:color-mix(in srgb,var(--sev-medium) 22%,transparent);color:var(--sev-medium)}
+.tags{display:flex;gap:6px;flex-wrap:wrap}
+.rules{display:grid;grid-template-columns:1fr 170px 130px auto;gap:12px;align-items:end}
+@media (max-width:800px){.rules{grid-template-columns:1fr 1fr}}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{position:relative} .chip input{position:absolute;opacity:0;width:1px;height:1px}
+.chip span{display:inline-block;padding:7px 14px;border-radius:999px;border:1px solid var(--border);
+background:var(--surface2);color:var(--muted);font-size:14px;cursor:pointer;user-select:none}
+.chip input:checked+span{background:color-mix(in srgb,var(--accent) 18%,transparent);
+border-color:var(--accent);color:var(--text)}
+.chip input:checked+span::before{content:"\\2713  ";color:var(--accent);font-weight:700}
+.unwatch{margin:0;margin-inline-start:auto}
+.small{padding:5px 12px;font-size:13px}
+.empty{text-align:center;color:var(--muted);padding:40px 16px}
+.hint{font-size:13px;color:var(--muted)}
+"""
+
+LOGO = """<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3 42 13.5v21L24 45 6 34.5v-21Z"
+fill="none" stroke="currentColor" stroke-width="3" style="color:var(--accent)"/><path d="M17 16v16M31 16v16M17 24h14"
+stroke="currentColor" stroke-width="3" stroke-linecap="round" style="color:var(--text)"/></svg>"""

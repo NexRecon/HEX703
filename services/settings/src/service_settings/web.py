@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, urlparse
 from hex_common.i18n import LANGS, t
 from hex_common.watchlist import KINDS, SEVERITIES, WATCH_LABEL
 from service_settings import opencti, rules
+from service_settings.style import CSS, LOGO
 
 log = logging.getLogger("service_settings")
 
@@ -81,38 +82,31 @@ def _e(value) -> str:
 def page(lang: str, title: str, body: str, user: str | None = None, csrf: str = "") -> str:
     rtl = lang == "ar"
     other = "en" if rtl else "ar"
-    top = f'<a href="?lang={other}">{_e(t("settings.lang_other", lang))}</a>'
+    side = f'<a href="?lang={other}">{_e(t("settings.lang_other", lang))}</a>'
     if user:
-        top += (f' · {_e(user)} <form method="post" action="/logout" class="inline">'
-                f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
-                f'<button>{_e(t("settings.sign_out", lang))}</button></form>')  # fmt: skip
+        side += (f'<span>{_e(user)}</span><form method="post" action="/logout">'
+                 f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
+                 f'<button class="btn-ghost">{_e(t("settings.sign_out", lang))}</button>'
+                 "</form>")  # fmt: skip
     return f"""<!doctype html><html lang="{lang}" dir="{"rtl" if rtl else "ltr"}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{_e(title)}</title><style>
-body{{font-family:system-ui,sans-serif;margin:16px;max-width:1100px;color:#111;background:#fff}}
-header{{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}}
-table{{border-collapse:collapse;width:100%}} td,th{{border-bottom:1px solid #ddd;padding:6px;
-text-align:start;vertical-align:top}} .inline{{display:inline}} .msg{{padding:8px;background:#eef}}
-.err{{padding:8px;background:#fee}} input[type=text],input[type=password],input[type=number]{{
-padding:4px}} @media (prefers-color-scheme: dark){{body{{color:#eee;background:#111}}
-td,th{{border-color:#333}} .msg{{background:#223}} .err{{background:#422}}}}
-</style></head><body><header><h1>{_e(t("settings.title", lang))}</h1><div>{top}</div></header>
+<meta name="color-scheme" content="dark light"><title>{_e(title)}</title><style>{CSS}</style>
+</head><body><header class="top"><div class="brand">{LOGO}<span>HEX703</span>
+<small>{_e(t("settings.subtitle", lang))}</small></div><div class="side">{side}</div></header>
 {body}</body></html>"""
 
 
 def login_page(lang: str, login_csrf: str, error: str = "") -> str:
     err = f'<p class="err">{_e(error)}</p>' if error else ""
-    return page(
-        lang,
-        t("settings.title", lang),
-        f"""{err}
-<p>{_e(t("settings.login.help", lang))}</p>
-<form method="post" action="/login">
-<input type="hidden" name="csrf" value="{_e(login_csrf)}">
-<label>{_e(t("settings.login.token", lang))}
-<input type="password" name="token" autocomplete="off" required></label>
-<button>{_e(t("settings.login.submit", lang))}</button></form>""",
-    )
+    body = f"""<div class="login"><div class="card"><div class="mark">{LOGO}</div>
+<h1>{_e(t("settings.login.title", lang))}</h1>
+<p class="lead">{_e(t("settings.login.help", lang))}</p>
+{err}<form method="post" action="/login"><input type="hidden" name="csrf" value="{_e(login_csrf)}">
+<label class="field" for="token">{_e(t("settings.login.token", lang))}</label>
+<input id="token" type="password" name="token" autocomplete="off" required>
+<button class="btn">{_e(t("settings.login.submit", lang))}</button></form>
+<p class="note">{_e(t("settings.login.note", lang))}</p></div></div>"""
+    return page(lang, t("settings.title", lang), body)
 
 
 def terms_page(app: App, s: dict, lang: str, terms: list[dict]) -> str:
@@ -124,44 +118,61 @@ def terms_page(app: App, s: dict, lang: str, terms: list[dict]) -> str:
         msg = f'<p class="{"err" if kind == "err" else "msg"}">{_e(text)}</p>'
     kinds = "".join(f'<option value="{k}">{_e(t("report.kind." + k, lang))}</option>'
                     for k in KINDS.values())  # fmt: skip
-    add = f"""<h2>{_e(t("settings.add.title", lang))}</h2>
-<form method="post" action="/add"><input type="hidden" name="csrf" value="{csrf}">
-<select name="kind">{kinds}</select> <input type="text" name="value" maxlength="{rules.MAX_VALUE}"
-required placeholder="{_e(t("settings.add.value", lang))}">
-<button>{_e(t("settings.add.submit", lang))}</button>
-</form>"""
-    rows = []
+    add = f"""<section class="card"><h2>{_e(t("settings.add.title", lang))}</h2>
+<form method="post" action="/add" class="add"><input type="hidden" name="csrf" value="{csrf}">
+<div><label class="field" for="kind">{_e(t("settings.col.kind", lang))}</label>
+<select id="kind" name="kind">{kinds}</select></div>
+<div><label class="field" for="value">{_e(t("settings.col.term", lang))}</label>
+<input id="value" type="text" name="value" maxlength="{rules.MAX_VALUE}" required
+placeholder="{_e(t("settings.add.value", lang))}"></div>
+<button class="btn">{_e(t("settings.add.submit", lang))}</button></form></section>"""
+    cards = []
     for term in terms:
         labels = {v.lower() for v in term["labels"]}
-        boxes = " ".join(
-            f'<label><input type="checkbox" name="alert" value="{_e(c)}"'
-            f"{' checked' if f'alert:{c}' in labels else ''}> {_e(c)}</label>"
-            for c in app.channels
-        ) or _e(t("settings.no_channels", lang))
+        chips = (
+            "".join(
+                f'<label class="chip"><input type="checkbox" name="alert" value="{_e(c)}"'
+                f"{' checked' if f'alert:{c}' in labels else ''}><span>{_e(c)}</span></label>"
+                for c in app.channels
+            )
+            or f'<span class="hint">{_e(t("settings.no_channels", lang))}</span>'
+        )
         sev = next((v.split(":", 1)[1] for v in labels if v.startswith("severity:")), "medium")
+        sev = sev if sev in SEVERITIES else "medium"  # a hand-set label we do not know
         sevs = "".join(f'<option value="{x}"{" selected" if x == sev else ""}>'
                        f'{_e(t("alert.sev." + x, lang))}</option>' for x in SEVERITIES)  # fmt: skip
         score = next((v.split(":", 1)[1] for v in labels if v.startswith("min-score:")), "")
         others = sorted(
             v for v in term["labels"] if v.lower() != WATCH_LABEL and not rules.is_rule(v)
         )
-        kind = _e(t("report.kind." + term["kind"], lang))
-        rows.append(f"""<tr><td>{kind}</td><td>{_e(term["value"])}
-<br><small>{_e(", ".join(others))}</small></td><td>
-<form method="post" action="/term"><input type="hidden" name="csrf" value="{csrf}">
-<input type="hidden" name="id" value="{_e(term["id"])}">{boxes}<br>
-<label>{_e(t("settings.severity", lang))} <select name="severity">{sevs}</select></label>
-<label>{_e(t("settings.min_score", lang))} <input type="number" name="min_score" min="0" max="100"
-value="{_e(score)}"></label> <button>{_e(t("settings.save", lang))}</button></form></td><td>
-<form method="post" action="/unwatch"><input type="hidden" name="csrf" value="{csrf}">
-<input type="hidden" name="id" value="{_e(term["id"])}">
-<button>{_e(t("settings.unwatch", lang))}</button></form></td></tr>""")
-    table = (f'<table><tr><th>{_e(t("settings.col.kind", lang))}</th><th>'
-             f'{_e(t("settings.col.term", lang))}</th><th>{_e(t("settings.col.rules", lang))}</th>'
-             f'<th></th></tr>{"".join(rows)}</table>' if rows
-             else f'<p>{_e(t("settings.empty", lang))}</p>')  # fmt: skip
-    body = (f'{msg}<p>{_e(t("settings.help", lang))}</p>{add}<h2>'
-            f'{_e(t("settings.list.title", lang, n=len(terms)))}</h2>{table}')  # fmt: skip
+        tags = "".join(f'<span class="badge">{_e(o)}</span>' for o in others)
+        sev_badge = (
+            f'<span class="badge sev sev-{_e(sev)}">{_e(t("alert.sev." + sev, lang))}</span>'
+        )
+        tid = _e(term["id"])
+        cards.append(f"""<article class="card term"><div class="term-head">
+<span class="badge">{_e(t("report.kind." + term["kind"], lang))}</span>
+<span class="term-value">{_e(term["value"])}</span>{sev_badge}<div class="tags">{tags}</div>
+<form method="post" action="/unwatch" class="unwatch">
+<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="id" value="{tid}">
+<button class="btn-danger small">{_e(t("settings.unwatch", lang))}</button></form></div>
+<form method="post" action="/term" class="rules"><input type="hidden" name="csrf" value="{csrf}">
+<input type="hidden" name="id" value="{tid}">
+<div role="group" aria-label="{_e(t("settings.col.rules", lang))}">
+<span class="field">{_e(t("settings.col.rules", lang))}</span><div class="chips">{chips}</div></div>
+<div><label class="field" for="sev-{tid}">{_e(t("settings.severity", lang))}</label>
+<select id="sev-{tid}" name="severity">{sevs}</select></div>
+<div><label class="field" for="score-{tid}">{_e(t("settings.min_score", lang))}</label>
+<input id="score-{tid}" type="number" name="min_score" min="0" max="100" value="{_e(score)}"
+placeholder="0-100"></div>
+<button class="btn">{_e(t("settings.save", lang))}</button></form>
+</article>""")
+    listing = ('<div class="stack">' + "".join(cards) + "</div>" if cards
+               else f'<div class="card empty">{_e(t("settings.empty", lang))}</div>')  # fmt: skip
+    body = f"""<main>{msg}<h1>{_e(t("settings.watchlist", lang))}</h1>
+<p class="lead">{_e(t("settings.help", lang))}</p>{add}
+<div class="list-head"><h2>{_e(t("settings.list.title", lang, n=len(terms)))}</h2></div>
+{listing}</main>"""
     return page(lang, t("settings.title", lang), body, s["name"], s["csrf"])
 
 

@@ -63,11 +63,11 @@
   "settings.title": "إعدادات HEX703",
   "settings.lang_other": "English",
   "settings.sign_out": "تسجيل الخروج",
-  "settings.login.help": "سجّل الدخول برمز API الخاص بك في OpenCTI (OpenCTI > ملفك الشخصي > الوصول عبر API). تعمل الصفحة بعد ذلك باسمك وبصلاحياتك في OpenCTI. يُحفظ الرمز في الذاكرة فقط لهذه الجلسة.",
+  "settings.login.help": "استخدم رمز API الخاص بك في OpenCTI: OpenCTI > ملفك الشخصي (أعلى اليمين) > الوصول عبر API. تعمل الصفحة بعد ذلك باسمك وبصلاحياتك في OpenCTI.",
   "settings.login.token": "رمز API في OpenCTI",
   "settings.login.submit": "دخول",
   "settings.login.failed": "لم يقبل OpenCTI هذا الرمز.",
-  "settings.help": "مصطلحات قائمة المراقبة وقواعد تنبيهها. تُكتب التغييرات كوسوم في OpenCTI، تماماً كما لو عُدّلت هناك.",
+  "settings.help": "مصطلحات قائمة المراقبة وقواعد تنبيهها. تُحفظ التغييرات كوسوم في OpenCTI.",
   "settings.add.title": "إضافة مصطلح إلى قائمة المراقبة",
   "settings.add.value": "نطاق أو اسم أو كلمة مفتاحية",
   "settings.add.submit": "إضافة",
@@ -90,5 +90,9 @@
   "settings.error.min_score": "يجب أن يكون الحد الأدنى للدرجة عدداً صحيحاً من 0 إلى 100.",
   "settings.error.no_term": "هذا المصطلح ليس في قائمة المراقبة (بعد الآن).",
   "settings.error.unknown": "إجراء غير معروف.",
-  "settings.error.opencti": "رفض OpenCTI: {error}"
+  "settings.error.opencti": "رفض OpenCTI: {error}",
+  "settings.subtitle": "الإعدادات",
+  "settings.login.title": "تسجيل الدخول إلى إعدادات HEX703",
+  "settings.login.note": "يبقى رمزك في ذاكرة هذه الصفحة فقط طوال الجلسة، ولا يُخزَّن ولا يُسجَّل أبداً.",
+  "settings.watchlist": "قائمة المراقبة"
 }
