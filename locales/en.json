@@ -187,5 +187,6 @@
   "settings.guide.status.alerts_no_bot": "Channels: {n}, no bot token",
   "settings.guide.status.monitor_none": "The monitor has not reported",
   "settings.guide.status.monitor_stale": "No recent check: the monitor may have stopped",
-  "settings.guide.status.monitor_ok": "Running"
+  "settings.guide.status.monitor_ok": "Running",
+  "settings.guide.status.alerts": "Channels: {n}"
 }

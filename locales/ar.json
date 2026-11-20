@@ -187,5 +187,6 @@
   "settings.guide.status.alerts_no_bot": "القنوات: {n}، لا يوجد رمز بوت",
   "settings.guide.status.monitor_none": "لم يُرسل المراقب أي تقرير",
   "settings.guide.status.monitor_stale": "لا يوجد فحص حديث: ربما توقف المراقب",
-  "settings.guide.status.monitor_ok": "يعمل"
+  "settings.guide.status.monitor_ok": "يعمل",
+  "settings.guide.status.alerts": "القنوات: {n}"
 }

@@ -111,19 +111,26 @@ def alerts(cfg: dict | None) -> tuple[str, str, dict]:
     if not cfg:
         return "unknown", "settings.guide.status.no_setup", {}
     try:
-        n = len(setup.configured(cfg["channels"]))
+        current = setup.configured(cfg["channels"])
     except ChannelError:
         return "bad", "settings.guide.status.channels_broken", {}
-    bot = setup.bot_is_set(cfg["bot"])
-    key = "settings.guide.status.alerts_bot" if bot else "settings.guide.status.alerts_no_bot"
-    return ("good" if n and bot else "bad"), key, {"n": n}
+    n = len(current)
+    if not any("telegram:" in d for d in current.values()):  # no bot needed without Telegram
+        return ("good" if n else "bad"), "settings.guide.status.alerts", {"n": n}
+    if not setup.bot_is_set(cfg["bot"]):
+        return "bad", "settings.guide.status.alerts_no_bot", {"n": n}
+    return "good", "settings.guide.status.alerts_bot", {"n": n}
 
 
 def monitor(state: dict | None, now: float, stale_checks: int) -> tuple[str, str, dict]:
     """The monitor writes its state after each check (#116): recent means it runs."""
     if not state:
         return "bad", "settings.guide.status.monitor_none", {}
-    checked, interval = state.get("checked") or 0, state.get("interval") or 60
-    if now - checked > stale_checks * interval:
+    if stale(state, now, stale_checks):
         return "bad", "settings.guide.status.monitor_stale", {}
     return "good", "settings.guide.status.monitor_ok", {}
+
+
+def stale(state: dict, now: float, checks: int) -> bool:
+    """No check for `checks` intervals: the monitor may have stopped (Health tab too)."""
+    return now - (state.get("checked") or 0) > checks * (state.get("interval") or 60)

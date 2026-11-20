@@ -409,7 +409,7 @@ def test_guide_lists_every_step_with_commands_and_statuses(setup_server):
         assert all(web._e(c) in body for c in commands)
     assert "Not active: \u2068CVE\u2069" in body  # built-in feed skipped, KEV active
     assert "Live stream \u2068hex703 alerting\u2069 is stopped" in body  # exact name only
-    assert "Channels: \u20681\u2069, no bot token" in body  # the bot file holds CHANGE_ME
+    assert ">Channels: \u20681\u2069<" in body  # log: only, so no bot token needed
     assert "The monitor has not reported" in body
 
 
@@ -430,6 +430,15 @@ def test_guide_monitor_status_follows_the_health_file(tmp_path):
     assert guide.monitor({"checked": 1000, "interval": 60}, 1100, 3)[0] == "good"
     assert guide.monitor({"checked": 1000, "interval": 60}, 1200, 3)[1].endswith("stale")
     assert guide.alerts(None)[0] == "unknown"
+    ok, bot = tmp_path / "ok.env", tmp_path / "bot"
+    ok.write_text("ALERT_CHANNEL_SOC=email:soc@example.org\n")
+    bot.write_text("")  # no telegram: destination, so no bot token needed
+    assert guide.alerts({"channels": str(ok), "bot": str(bot)})[:2] == (
+        "good",
+        "settings.guide.status.alerts",
+    )
+    ok.write_text("ALERT_CHANNEL_SOC=email:soc@example.org,telegram:-100\n")
+    assert guide.alerts({"channels": str(ok), "bot": str(bot)})[0] == "bad"
     bad = tmp_path / "c.env"
     bad.write_text("ALERT_CHANNEL_X=pigeon:1\n")
     assert guide.alerts({"channels": str(bad), "bot": str(tmp_path / "none")})[1].endswith("broken")

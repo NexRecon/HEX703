@@ -265,7 +265,7 @@ def health_page(s: dict, lang: str, state: dict | None, now: float) -> str:
     problems = state.get("problems") or []
     head = f'<p class="lead">{_e(t("settings.health.help", lang, n=interval))} '
     head += f"{_e(t('settings.health.checked', lang, time=_when(checked)))}</p>"
-    if now - checked > STALE_CHECKS * interval:
+    if guide.stale(state, now, STALE_CHECKS):
         head += f'<p class="err">{_e(t("settings.health.stale", lang, time=_when(checked)))}</p>'
     keys = {p["key"] for p in problems}
     cards = []
