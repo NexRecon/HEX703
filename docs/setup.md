@@ -18,21 +18,26 @@ echo 'vm.max_map_count=262144' | sudo tee /etc/sysctl.d/99-elasticsearch.conf &&
 
 Docker runs with `sudo`; do not add your user to the `docker` group (it is root-equivalent).
 
-The code: `git clone https://github.com/HEX-TEAM703/HEX703.git ~/HEX703` needs a GitHub login on
-the machine. Without one, copy `main` from a machine that has the repo:
+The code, from the private repo (sign in once with a company GitHub account that can read it):
 
 ```bash
-git bundle create /tmp/hex703.bundle main && scp /tmp/hex703.bundle <server>:/tmp/   # on that machine
-git clone -b main /tmp/hex703.bundle ~/HEX703 && cd ~/HEX703                         # on the server
+sudo apt install -y gh && gh auth login   # GitHub.com, HTTPS, log in with a browser
+git clone https://github.com/HEX-TEAM703/HEX703.git ~/HEX703 && cd ~/HEX703
 ```
 
-An update later is the same bundle, then `git pull /tmp/hex703.bundle main`.
+An update later is `git pull`, then
+`sudo docker compose -f deploy/docker-compose.yml up -d --build` (rebuilds our images). A machine that must hold no
+GitHub login can get `main` as a bundle from one that has the repo instead:
+`git bundle create /tmp/hex703.bundle main`, copy it over with `scp`, then
+`git clone -b main /tmp/hex703.bundle ~/HEX703` (update: `git pull /tmp/hex703.bundle main`).
 
 ## 2. First start
 
 ```bash
-cp deploy/.env.example deploy/.env                      # on prod: the prod sizing column
+cp deploy/.env.example deploy/.env
 sed -i "s/^HEX_UID=.*/HEX_UID=$(id -u)/" deploy/.env    # our images run as you (#87)
+# prod PC only: the prod sizing column of deploy/.env (the defaults fit a 14 GB laptop)
+sed -i -e 's/^ELASTIC_MEMORY_SIZE=.*/ELASTIC_MEMORY_SIZE=16g/' -e 's/^OPENCTI_NODE_MEMORY_MB=.*/OPENCTI_NODE_MEMORY_MB=8096/' -e 's/^WORKER_REPLICAS=.*/WORKER_REPLICAS=3/' deploy/.env
 deploy/init-secrets.sh                                  # internal secrets (docs/SECRETS.md)
 sudo docker compose -f deploy/docker-compose.yml up -d --wait --wait-timeout 600
 grep APP__ADMIN__PASSWORD deploy/secrets/opencti.env    # admin password for the first sign-in
