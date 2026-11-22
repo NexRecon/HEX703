@@ -93,7 +93,7 @@ in `TELEGRAM_API_ID` in `deploy/.env`; the hash is a secret. The login runs with
 (Python tooling, [CONTRIBUTING.md](../CONTRIBUTING.md)), needed for this step only:
 
 ```bash
-command -v uv || curl -LsSf https://astral.sh/uv/install.sh | sh
+command -v uv || { curl -LsSf https://astral.sh/uv/install.sh | sh && . "$HOME/.local/bin/env"; }   # puts uv on PATH now
 printf 'CHANGE_ME' > deploy/secrets/telegram_api_hash && chmod 600 deploy/secrets/telegram_api_hash
 nano deploy/secrets/telegram_api_hash   # the hash replaces CHANGE_ME
 TELEGRAM_API_ID=<id> TELEGRAM_API_HASH_FILE=deploy/secrets/telegram_api_hash \
