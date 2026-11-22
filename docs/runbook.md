@@ -7,7 +7,7 @@ The prod PC follows the same steps when the owner gives access; only `deploy/.en
 ## Once per machine
 
 ```bash
-sudo apt install -y docker.io docker-compose-v2 jq   # Ubuntu packages (jq: backup scripts); Docker runs with sudo
+sudo apt install -y docker.io docker-compose-v2 git jq curl   # jq: backup scripts; Docker runs with sudo
 sysctl vm.max_map_count                           # Elasticsearch needs >= 262144
 # if lower: echo 'vm.max_map_count=262144' | sudo tee /etc/sysctl.d/99-elasticsearch.conf && sudo sysctl --system
 ```
