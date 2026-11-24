@@ -26,7 +26,7 @@ h1{font-size:22px;margin:0 0 4px} h2{font-size:16px;margin:0 0 12px}
 padding:20px;box-shadow:var(--shadow)}
 .stack>*+*{margin-top:12px}
 label.field,span.field{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
-input[type=text],input[type=password],input[type=number],select{width:100%;padding:10px 12px;
+input[type=text],input[type=email],input[type=password],input[type=number],select{width:100%;padding:10px 12px;
 background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:8px;
 font:inherit;outline:none}
 input:focus-visible,select:focus-visible,button:focus-visible,.chip input:focus-visible+span{

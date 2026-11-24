@@ -453,3 +453,10 @@ def test_a_password_keeps_its_spaces(server):
     form = {"email": " spaced@hex.test ", "password": " pass with spaces ", "csrf": token}
     status, _, _ = call(port, "POST", "/login", form, cookie)
     assert status == 303 and len(app.sessions) == 1
+
+
+def test_every_sign_in_field_is_styled():
+    from service_settings.style import CSS
+
+    kinds = set(re.findall(r'<input [^>]*type="(\w+)"', web.login_page("en", "x"))) - {"hidden"}
+    assert kinds and all(f"input[type={k}]" in CSS for k in kinds)
