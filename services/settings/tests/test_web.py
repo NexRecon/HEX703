@@ -435,3 +435,21 @@ def test_login_page_offers_password_and_token():
     body = web.login_page("en", "x")
     assert 'name="email"' in body and 'autocomplete="current-password"' in body
     assert "<details>" in body and 'name="token"' in body
+
+
+def test_make_api_sends_the_users_authorization_and_nothing_else():
+    from service_settings.__main__ import make_api
+
+    api = make_api("http://127.0.0.1:9", "Basic YTpi")
+    assert api.request_headers["Authorization"] == "Basic YTpi"
+    with pytest.raises(ValueError):
+        make_api("http://127.0.0.1:9", "Bearer abc;X-Forwarded-For:1.2.3.4")
+
+
+def test_a_password_keeps_its_spaces(server):
+    port, app, _, _ = server
+    PASSWORDS["spaced@hex.test"] = " pass with spaces "
+    token, cookie = login_form(port)
+    form = {"email": " spaced@hex.test ", "password": " pass with spaces ", "csrf": token}
+    status, _, _ = call(port, "POST", "/login", form, cookie)
+    assert status == 303 and len(app.sessions) == 1

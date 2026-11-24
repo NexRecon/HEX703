@@ -3,6 +3,7 @@
 uv run python -m service_settings   # http://127.0.0.1:8090
 """
 
+import functools
 import logging
 import os
 import re
@@ -11,6 +12,16 @@ import pycti
 
 from hex_common import settings
 from service_settings import web
+
+
+def make_api(url: str, auth: str):
+    """One client per signed-in user, with their Authorization value (Basic or Bearer, web.py).
+    pycti needs a token argument; custom_headers replaces its Bearer header (applied last)."""
+    if ";" in auth:  # pycti splits custom_headers on ";": no extra headers through a credential
+        raise ValueError("credential contains ';'")
+    return pycti.OpenCTIApiClient(url, "user-credentials", log_level="error",
+                                  perform_health_check=False,
+                                  custom_headers=f"Authorization:{auth}")  # fmt: skip
 
 
 def channel_names(environ=os.environ) -> list[str]:
@@ -30,13 +41,6 @@ def main() -> None:
         logging.getLogger(noisy).setLevel(logging.WARNING)
     url = settings.get("OPENCTI_URL", "http://127.0.0.1:8080")
 
-    def make_api(auth: str):  # one client per signed-in user, with that user's credentials
-        # pycti needs a token argument; the Authorization header from custom_headers replaces its
-        # Bearer header (build_request_headers applies custom headers last)
-        return pycti.OpenCTIApiClient(url, "user-credentials", log_level="error",
-                                      perform_health_check=False,
-                                      custom_headers=f"Authorization:{auth}")  # fmt: skip
-
     # Host names the page answers to (DNS rebinding guard); add one if it is reached by another
     hosts = [
         h.strip().lower() for h in settings.get("SETTINGS_HOSTS", "127.0.0.1,localhost").split(",")
@@ -49,7 +53,8 @@ def main() -> None:
                  "restart_url": settings.get("SETTINGS_RESTART_URL"),
                  "containers": {s: f"{project}-{s}-1" for s in ("alerting", "monitor")},
                  "alert_lang": settings.get("ALERT_LANG", "en")}  # fmt: skip
-    app = web.App(make_api, channel_names(), settings.get("SETTINGS_LANG", "en"),
+    app = web.App(functools.partial(make_api, url), channel_names(),
+                  settings.get("SETTINGS_LANG", "en"),
                   settings.get_int("SETTINGS_SESSION_MINUTES", 60), hosts=hosts,
                   health_file=settings.get("SETTINGS_HEALTH_FILE", "") or None,
                   setup=setup)  # fmt: skip

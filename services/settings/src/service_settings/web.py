@@ -457,8 +457,10 @@ def handler(app: App):
                 if not expected or not secrets.compare_digest(given, expected):
                     return self._login(lang, 403)  # a sign-in posted from another site
                 try:
-                    sid, _ = app.sign_in(**{k: (form.get(k) or [""])[0].strip()
-                                            for k in ("token", "email", "password")})  # fmt: skip
+                    field = {k: (form.get(k) or [""])[0] for k in ("token", "email", "password")}
+                    sid, _ = app.sign_in(
+                        field["token"].strip(), field["email"].strip(), field["password"]
+                    )  # a password keeps its spaces
                 except Exception:
                     return self._login(lang, 401, t("settings.login.failed", lang))
                 return self._redirect(
