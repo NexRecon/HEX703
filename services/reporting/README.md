@@ -5,12 +5,14 @@ browser tab. Run on demand; each run writes one PDF to `reports/` at the repo ro
 
 ```bash
 sudo docker compose -f deploy/docker-compose.yml run --rm reporting vulnerabilities
+sudo docker compose -f deploy/docker-compose.yml run --rm reporting vulnerabilities-detail
 sudo docker compose -f deploy/docker-compose.yml run --rm reporting asset example.com
 ```
 
 | Report | What it shows |
 |---|---|
-| `vulnerabilities` | The CVE priority tiers of the CVE view (`docs/runbooks/cve-view.md`): known exploited (CISA KEV), likely exploited (EPSS >= 0.1), critical (CVSS >= 9); the count of each and its newest `REPORT_TOP` CVEs with CVSS, EPSS and date |
+| `vulnerabilities` | The CVE priority tiers of the CVE view (`docs/runbooks/cve-view.md`): known exploited (CISA KEV), likely exploited (EPSS >= 0.1), critical (CVSS >= 9); the count of each and its newest `REPORT_TOP` CVEs with CVSS, EPSS and date. A short brief |
+| `vulnerabilities-detail` | The same tiers and counts, then the newest `REPORT_DETAIL_TOP` CVEs of each tier, one block per CVE: CVSS score, severity and vector; EPSS with its percentile; known exploited, and CISA's required action, due date and ransomware use (from the note the `nvd-kev` connector adds); CWE; public exploit (`exploit-public` label); linked threats; the description (first 600 characters) and up to 5 advisory links. A "what to fix this week" brief |
 | `asset <term>` | One watchlist term (or any word): whether it is on the watchlist and its alert channels, the reports of the last `REPORT_DAYS` days that name it (confirmed with the same matching as alerts: whole words, Arabic-aware, a domain with its subdomains), and the CVEs (by CVSS, with KEV) and countries those reports link |
 
 Every page carries the HEX703 signature: the wordmark and report title on top, and the
@@ -37,6 +39,7 @@ Then the `run` commands above (the `reporting` profile does not need to be in
 |---|---|---|
 | `REPORT_LANG` | `en` | report language (`en`, `ar`); `--lang` overrides it per run |
 | `REPORT_TOP` | `25` | CVEs listed per tier in the vulnerability report |
+| `REPORT_DETAIL_TOP` | `10` | CVEs per tier in the detailed vulnerability report |
 | `REPORT_DAYS` | `30` | how far back an asset report looks |
 | `REPORT_MARKING` | `TLP:AMBER` | the marking printed in every footer |
 

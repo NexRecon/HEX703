@@ -108,7 +108,8 @@ class Report:
         text = str(value) if value not in (None, "") else "-"
         if self.rtl:
             pdf.set_xy(pdf.l_margin, y)
-        pdf.multi_cell(pdf.epw - label_w, 6, text, align=self.align, wrapmode="CHAR",
+        wrap = "CHAR" if any(len(w) > 40 for w in text.split()) else "WORD"  # long ids/URLs
+        pdf.multi_cell(pdf.epw - label_w, 6, text, align=self.align, wrapmode=wrap,
                        new_x="LMARGIN", new_y="NEXT")  # fmt: skip
 
     def table(self, headings: list[str], rows: list[list], widths: list[float]) -> None:

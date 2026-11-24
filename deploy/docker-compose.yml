@@ -492,6 +492,7 @@ services:
       - OPENCTI_TOKEN_FILE=/run/secrets/connector_reporting_token
       - REPORT_LANG=${REPORT_LANG:?}
       - REPORT_TOP=${REPORT_TOP:?}
+      - REPORT_DETAIL_TOP=${REPORT_DETAIL_TOP:-10}
       - REPORT_DAYS=${REPORT_DAYS:?}
       - REPORT_MARKING=${REPORT_MARKING:?}
       - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI if it moves to https (pycti default off, warns)

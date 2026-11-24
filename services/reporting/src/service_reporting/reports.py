@@ -2,11 +2,13 @@
 
 - vulnerabilities: the CVE priority tiers of the CVE view (docs/runbooks/cve-view.md, #29):
   known exploited (KEV), likely exploited (EPSS >= 0.1), critical (CVSS >= 9), with counts and
-  the newest of each.
+  the newest of each. With detail, each listed CVE gets a block: scores, CISA's required action
+  (the nvd-kev note), CWE, public exploit label, description, links and linked threats.
 - asset: one watchlist term (D9): its rules, the recent reports that name it (confirmed with the
   shared matching, hex_common.textmatch), and the CVEs and countries those reports link.
 """
 
+import re
 from datetime import UTC, datetime, timedelta
 
 from hex_common import textmatch, watchlist
@@ -19,6 +21,31 @@ _VULNS = """query ReportVulns($filters: FilterGroup, $first: Int) {
     edges { node { name created x_opencti_cvss_base_score x_opencti_epss_score } }
   }
 }"""
+
+_DETAIL = """query ReportVulnsDetail($filters: FilterGroup, $first: Int) {
+  vulnerabilities(first: $first, filters: $filters, orderBy: created, orderMode: desc) {
+    pageInfo { globalCount }
+    edges { node {
+      name created description
+      x_opencti_cvss_base_score x_opencti_cvss_base_severity x_opencti_cvss_vector_string
+      x_opencti_epss_score x_opencti_epss_percentile x_opencti_cisa_kev x_opencti_cwe
+      objectLabel { value }
+      externalReferences(first: 5) { edges { node { url } } }
+      notes(first: 10) { edges { node { attribute_abstract content } } }
+      stixCoreRelationships(first: 50) { edges { node { from {
+        ... on IntrusionSet { name } ... on ThreatActor { name }
+        ... on Malware { name } ... on Campaign { name } } } } }
+    } }
+  }
+}"""
+CISA_NOTE = (
+    "CISA KEV: required action"  # the nvd-kev connector's note (connectors/nvd-kev, cisa.py)
+)
+EXPLOIT_LABEL = "exploit-public"  # set by the nvd-kev connector (exploits.py)
+_CISA_FIELDS = {"Required action": "report.detail.action", "Due date": "report.detail.due",
+                "Known ransomware campaign use": "report.detail.ransomware"}  # fmt: skip
+_FIELD = re.compile(r"\*\*(.+?):\*\*\s*(.+)")
+DESCRIPTION_MAX = 600
 
 _KEV = {"key": ["x_opencti_cisa_kev"], "values": ["true"]}
 _NOT_KEV = {"key": ["x_opencti_cisa_kev"], "values": ["true"], "operator": "not_eq"}
@@ -54,19 +81,70 @@ def _day(iso) -> str:
     return (iso or "")[:10]
 
 
-def vulnerabilities(api, lang: str, top: int) -> Report:
+def cisa_action(node: dict) -> dict[str, str]:
+    """The required action, due date and ransomware use from the CVE's CISA KEV note."""
+    for e in node.get("notes", {}).get("edges", []):
+        if e["node"].get("attribute_abstract") == CISA_NOTE:
+            found = (_FIELD.match(line) for line in (e["node"].get("content") or "").splitlines())
+            return {_CISA_FIELDS[m[1]]: m[2] for m in found if m and m[1] in _CISA_FIELDS}
+    return {}
+
+
+def _detail(r: Report, n: dict, lang: str) -> None:
+    def yes_no(flag: bool) -> str:
+        return t("report.yes" if flag else "report.no", lang)
+
+    r.heading(n["name"], 11)
+    cvss = " ".join(str(v) for v in (n.get("x_opencti_cvss_base_score"),
+                                     n.get("x_opencti_cvss_base_severity")) if v)  # fmt: skip
+    r.row(t("report.col.cvss", lang), cvss)
+    r.row(t("report.detail.vector", lang), n.get("x_opencti_cvss_vector_string"))
+    epss, pct = n.get("x_opencti_epss_score"), n.get("x_opencti_epss_percentile")
+    if epss is not None and pct is not None:
+        epss = f"{epss} ({t('report.detail.percentile', lang, p=round(pct * 100))})"
+    r.row(t("report.col.epss", lang), epss)
+    action = cisa_action(n)
+    r.row(t("report.col.kev", lang), yes_no(bool(n.get("x_opencti_cisa_kev"))))
+    for key, value in action.items():
+        r.row(t(key, lang), value)
+    r.row(t("report.detail.cwe", lang), ", ".join(n.get("x_opencti_cwe") or []))
+    labels = {x["value"] for x in n.get("objectLabel") or []}
+    r.row(t("report.detail.exploit", lang), yes_no(EXPLOIT_LABEL in labels))
+    sources = [
+        e["node"].get("from") or {} for e in n.get("stixCoreRelationships", {}).get("edges", [])
+    ]
+    threats = sorted({f["name"] for f in sources if f.get("name")})
+    r.row(t("report.detail.threats", lang), ", ".join(threats))
+    r.row(t("report.col.added", lang), _day(n.get("created")))
+    text = (n.get("description") or "").strip()
+    if text:
+        r.para(text if len(text) <= DESCRIPTION_MAX else text[:DESCRIPTION_MAX].rstrip() + "...", 9)
+    for e in n.get("externalReferences", {}).get("edges", []):
+        if e["node"].get("url"):
+            r.para(e["node"]["url"], 8)
+
+
+def vulnerabilities(api, lang: str, top: int, detail: bool = False) -> Report:
     r = Report(t("report.vulns.title", lang), lang)
     r.heading(t("report.vulns.title", lang), 16)
     r.para(t("report.vulns.intro", lang))
-    pages = {k: api.query(_VULNS, {"filters": f, "first": top})["data"]["vulnerabilities"]
+    query = _DETAIL if detail else _VULNS
+    pages = {k: api.query(query, {"filters": f, "first": top})["data"]["vulnerabilities"]
              for k, f in TIERS.items()}  # fmt: skip
     for k, page in pages.items():
         r.row(t(k, lang), page["pageInfo"]["globalCount"], label_w=120)
     heads = [t("report.col.cve", lang), t("report.col.cvss", lang),
              t("report.col.epss", lang), t("report.col.added", lang)]  # fmt: skip
     for k, page in pages.items():
-        r.heading(t("report.vulns.newest", lang, tier=t(k, lang), n=top))
         nodes = [e["node"] for e in page["edges"]]
+        if detail:
+            r.heading(t("report.detail.newest", lang, tier=t(k, lang), n=top))
+            if not nodes:
+                r.para(t("report.none", lang))
+            for n in nodes:
+                _detail(r, n, lang)
+            continue
+        r.heading(t("report.vulns.newest", lang, tier=t(k, lang), n=top))
         rows = [
             [
                 n["name"],
