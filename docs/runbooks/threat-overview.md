@@ -23,6 +23,7 @@ From the top:
 | Panel | Data |
 |---|---|
 | Counts | Intrusion sets, malware, reports, indicators, known-exploited CVEs, HEX703 alerts (Notes labelled `hex-alert`), each with its 24-hour change |
+| How to read | One line: "last 3 months" counts by when data was added to OpenCTI (see Known limits) |
 | Most active threats / targeted victims / active malware | `targets` and `uses` relationships of the last 3 months, by source or target (bars, polar chart) |
 | Targeted countries | `targets` relationships to countries, last 3 months; a full-width map centred on the Middle East |
 | Latest reports, most active vulnerabilities | Newest reports; CVEs with the most relationships in the last 3 months |
@@ -45,6 +46,13 @@ do not (OpenCTI's charts are not clickable).
 
 ## Known limits
 
+- "Last 3 months" panels count relationships by when they were added to OpenCTI
+  (`created_at`), not by when the activity happened. For the first 3 months after a
+  platform is filled they include its whole initial load, background knowledge such as
+  MITRE ATT&CK included, so long-known groups lead the rankings. After that the panels
+  show only what feeds brought in during the window, and rankings can change sharply.
+  Do not present them as "most active right now" without that caveat. OpenCTI's own
+  Home works the same way.
 - The map repeats the world when zoomed far out: OpenCTI's map widget sets only the
   starting zoom and centre.
 - Colours, fonts and card styles are OpenCTI's own; the dashboard chooses panels, order,
