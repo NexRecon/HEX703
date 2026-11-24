@@ -52,3 +52,13 @@ def test_arabic_row_puts_the_label_at_the_right_margin():
     r.pdf.cell = lambda *a, **k: (at.append(r.pdf.get_x()), cell(*a, **k))[1]
     r.row("label", "value", label_w=50)
     assert at[0] == r.pdf.w - r.pdf.r_margin - 50
+
+
+def test_row_wraps_by_word_unless_a_word_is_too_long():
+    r = Report("x")
+    modes = []
+    multi = r.pdf.multi_cell
+    r.pdf.multi_cell = lambda *a, **k: (modes.append(k["wrapmode"]), multi(*a, **k))[1]
+    r.row("action", "apply the vendor fix " * 20)  # long sentence of short words
+    r.row("link", "https://example.org/" + "a" * 60)  # one word longer than 40 characters
+    assert modes == ["WORD", "CHAR"]

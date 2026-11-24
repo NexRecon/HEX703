@@ -1,6 +1,7 @@
 """Make a PDF report from OpenCTI data (#18). Setup: README.md.
 
 uv run python -m service_reporting vulnerabilities
+uv run python -m service_reporting vulnerabilities-detail
 uv run python -m service_reporting asset example.com
 """
 
@@ -21,7 +22,7 @@ def main(argv=None) -> None:
     for noisy in ("api", "worker"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
     p = argparse.ArgumentParser(prog="service_reporting")
-    p.add_argument("kind", choices=["vulnerabilities", "asset"])
+    p.add_argument("kind", choices=["vulnerabilities", "vulnerabilities-detail", "asset"])
     p.add_argument("term", nargs="?", help="the watchlist term, for an asset report")
     p.add_argument("--lang", default=settings.get("REPORT_LANG", "en"), choices=["en", "ar"])
     args = p.parse_args(argv)
@@ -35,6 +36,10 @@ def main(argv=None) -> None:
     if args.kind == "vulnerabilities":
         report = reports.vulnerabilities(api, args.lang, settings.get_int("REPORT_TOP", 25))
         name = "vulnerabilities"
+    elif args.kind == "vulnerabilities-detail":
+        top = settings.get_int("REPORT_DETAIL_TOP", 10)
+        report = reports.vulnerabilities(api, args.lang, top, detail=True)
+        name = "vulnerabilities-detail"
     else:
         report = reports.asset(api, args.term, args.lang, settings.get_int("REPORT_DAYS", 30))
         name = "asset-" + (re.sub(r"[^\w.-]+", "_", args.term)[:60] or "term")

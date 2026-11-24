@@ -47,7 +47,7 @@ own OpenCTI user, never the admin token: `deploy/connector-user.sh` creates it (
 | `monitor` | Our stack monitor (`services/alerting`, `health.py`): alerts when a container stops or turns unhealthy, a connector goes inactive, a queue backs up or the disk fills (#21); runs with `docker-proxy`, a read-only Docker API | `secrets/connector_monitor_token` (`deploy/connector-user.sh monitor hex-alert sev:critical sev:high`); `MONITOR_*` in `.env` |
 | `settings` | Our settings page (`services/settings`): the watchlist and its alert rules (channels, severity, min-score) as OpenCTI labels, signed in with your own OpenCTI API token (#34) | none (each person's own token); `SETTINGS_*` in `.env` |
 
-| `reporting` | Our service (`services/reporting`): PDF reports (vulnerability priorities, an asset), run on demand with `docker compose run --rm reporting ...` | `secrets/connector_reporting_token` (`deploy/connector-user.sh reporting`); `REPORT_LANG`, `REPORT_TOP`, `REPORT_DAYS`, `REPORT_MARKING` in `.env` |
+| `reporting` | Our service (`services/reporting`): PDF reports (vulnerability priorities, an asset), run on demand with `docker compose run --rm reporting ...` | `secrets/connector_reporting_token` (`deploy/connector-user.sh reporting`); `REPORT_LANG`, `REPORT_TOP`, `REPORT_DETAIL_TOP`, `REPORT_DAYS`, `REPORT_MARKING` in `.env` |
 
 After pulling a change to our connectors' code: `sudo docker compose -f deploy/docker-compose.yml up -d --build`.
 
