@@ -30,8 +30,12 @@ def main() -> None:
         logging.getLogger(noisy).setLevel(logging.WARNING)
     url = settings.get("OPENCTI_URL", "http://127.0.0.1:8080")
 
-    def make_api(token: str):  # one client per signed-in user, with that user's token
-        return pycti.OpenCTIApiClient(url, token, log_level="error", perform_health_check=False)
+    def make_api(auth: str):  # one client per signed-in user, with that user's credentials
+        # pycti needs a token argument; the Authorization header from custom_headers replaces its
+        # Bearer header (build_request_headers applies custom headers last)
+        return pycti.OpenCTIApiClient(url, "user-credentials", log_level="error",
+                                      perform_health_check=False,
+                                      custom_headers=f"Authorization:{auth}")  # fmt: skip
 
     # Host names the page answers to (DNS rebinding guard); add one if it is reached by another
     hosts = [

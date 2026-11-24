@@ -1,13 +1,15 @@
 """The HEX703 settings page (#34): watchlist terms and their alert rules, as OpenCTI labels,
 and the stack's health as the monitor last saw it (#116).
 
-Sign-in: the user pastes their own OpenCTI API token (OpenCTI > profile > API access); the page
-checks it with OpenCTI and then acts as that user, with that user's rights. The token lives
-only in this process's memory, tied to a random session cookie (HttpOnly, SameSite=Strict); it
-is never written to disk or logs, and the session ends after SETTINGS_SESSION_MINUTES. Every
-form carries the session's CSRF token. The page is published on 127.0.0.1 only (compose).
+Sign-in: the user's own OpenCTI email and password (sent to OpenCTI as HTTP Basic auth on each
+call), or their OpenCTI API token; the page checks them with OpenCTI and then acts as that user,
+with that user's rights. The credentials live only in this process's memory, tied to a random
+session cookie (HttpOnly, SameSite=Strict); they are never written to disk or logs, and the
+session ends after SETTINGS_SESSION_MINUTES. Every form carries the session's CSRF token. The
+page is published on 127.0.0.1 only (compose).
 """
 
+import base64
 import html
 import json
 import logging
@@ -80,9 +82,16 @@ class App:
         with self.lock:
             self.sessions.pop(sid or "", None)
 
-    def sign_in(self, token: str) -> tuple[str, dict]:
-        api = self.make_api(token)
-        user = opencti.me(api)  # raises when OpenCTI refuses the token
+    def sign_in(self, token: str = "", email: str = "", password: str = "") -> tuple[str, dict]:
+        """make_api gets the Authorization header value: Basic (email, password) or Bearer."""
+        if email and password:
+            auth = "Basic " + base64.b64encode(f"{email}:{password}".encode()).decode()
+        elif token and not (email or password):
+            auth = "Bearer " + token
+        else:
+            raise ValueError("email and password, or a token")
+        api = self.make_api(auth)
+        user = opencti.me(api)  # raises when OpenCTI refuses the credentials
         sid = secrets.token_urlsafe(32)
         s = {
             "api": api,
@@ -133,8 +142,13 @@ def login_page(lang: str, login_csrf: str, error: str = "") -> str:
 <h1>{_e(t("settings.login.title", lang))}</h1>
 <p class="lead">{_e(t("settings.login.help", lang))}</p>
 {err}<form method="post" action="/login"><input type="hidden" name="csrf" value="{_e(login_csrf)}">
+<label class="field" for="email">{_e(t("settings.login.email", lang))}</label>
+<input id="email" type="email" name="email" autocomplete="username">
+<label class="field" for="password">{_e(t("settings.login.password", lang))}</label>
+<input id="password" type="password" name="password" autocomplete="current-password">
+<details><summary>{_e(t("settings.login.use_token", lang))}</summary>
 <label class="field" for="token">{_e(t("settings.login.token", lang))}</label>
-<input id="token" type="password" name="token" autocomplete="off" required>
+<input id="token" type="password" name="token" autocomplete="off"></details>
 <button class="btn">{_e(t("settings.login.submit", lang))}</button></form>
 <p class="note">{_e(t("settings.login.note", lang))}</p></div></div>"""
     return page(lang, t("settings.title", lang), body)
@@ -443,7 +457,8 @@ def handler(app: App):
                 if not expected or not secrets.compare_digest(given, expected):
                     return self._login(lang, 403)  # a sign-in posted from another site
                 try:
-                    sid, _ = app.sign_in((form.get("token") or [""])[0].strip())
+                    sid, _ = app.sign_in(**{k: (form.get(k) or [""])[0].strip()
+                                            for k in ("token", "email", "password")})  # fmt: skip
                 except Exception:
                     return self._login(lang, 401, t("settings.login.failed", lang))
                 return self._redirect(

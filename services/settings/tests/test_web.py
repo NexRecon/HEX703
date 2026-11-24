@@ -1,3 +1,4 @@
+import base64
 import http.client
 import json
 import re
@@ -15,9 +16,20 @@ GOOD = "good-token"
 ADMIN = "admin-token"
 
 
+PASSWORDS = {"analyst@hex.test": "s3cret-pass"}  # a Basic sign-in that OpenCTI accepts
+
+
+def who(auth: str) -> str:
+    """The fake OpenCTI's view of an Authorization header: a token, or GOOD for a known login."""
+    if auth.startswith("Basic "):
+        email, _, password = base64.b64decode(auth[6:]).decode().partition(":")
+        return GOOD if PASSWORDS.get(email) == password else "refused"
+    return auth.removeprefix("Bearer ")
+
+
 class Api:
-    def __init__(self, token, log):
-        self.token, self.log = token, log
+    def __init__(self, auth, log):
+        self.token, self.log = who(auth), log
         self.stix_cyber_observable = self.identity = self.tool = self
 
     def query(self, q, v):
@@ -54,7 +66,7 @@ class Clock:
 @pytest.fixture
 def server():
     log, clock = [], Clock()
-    app = web.App(lambda token: Api(token, log), ["owner", "soc"], "en", 60, clock=clock)
+    app = web.App(lambda auth: Api(auth, log), ["owner", "soc"], "en", 60, clock=clock)
     srv = web.serve(app, "127.0.0.1", 0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield srv.server_address[1], app, log, clock
@@ -228,7 +240,7 @@ def health_server(tmp_path, state, now=1000.0):
     path = tmp_path / "health.json"
     if state is not None:
         path.write_text(json.dumps(state))
-    app = web.App(lambda token: Api(token, []), [], "en", 60, health_file=str(path),
+    app = web.App(lambda auth: Api(auth, []), [], "en", 60, health_file=str(path),
                   wall=lambda: now)  # fmt: skip
     srv = web.serve(app, "127.0.0.1", 0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -315,7 +327,7 @@ def setup_server(tmp_path, monkeypatch):
     cfg = {"channels": str(chans), "bot": str(bot), "restart_url": "http://proxy",
            "containers": {"alerting": "hex703-alerting-1", "monitor": "hex703-monitor-1"},
            "alert_lang": "en"}  # fmt: skip
-    app = web.App(lambda token: Api(token, []), [], "en", 60, setup=cfg)
+    app = web.App(lambda auth: Api(auth, []), [], "en", 60, setup=cfg)
     srv = web.serve(app, "127.0.0.1", 0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield srv.server_address[1], chans, bot, restarted
@@ -387,3 +399,39 @@ def test_a_broken_channels_file_is_reported_not_overwritten(setup_server):
     call(port, "POST", "/setup/channel", {"csrf": csrf, "name": "own", "destinations": "log:x",
                                           "op": "save"}, cookie)  # fmt: skip
     assert chans.read_text() == "ALERT_CHANNEL_SOC=sms:1\n"
+
+
+def test_sign_in_with_email_and_password(server):
+    port, app, log, _ = server
+    token, cookie = login_form(port)
+    form = {"email": "analyst@hex.test", "password": "s3cret-pass", "csrf": token}
+    status, headers, body = call(port, "POST", "/login", form, cookie)
+    assert status == 303 and "s3cret-pass" not in body
+    assert "s3cret-pass" not in headers["Set-Cookie"]
+    [s] = app.sessions.values()
+    assert s["name"] == "analyst" and log and all(who_ == GOOD for who_, _, _ in log)
+
+
+def test_a_wrong_password_gives_no_session(server):
+    port, app, _, _ = server
+    token, cookie = login_form(port)
+    form = {"email": "analyst@hex.test", "password": "wrong", "csrf": token}
+    status, _, body = call(port, "POST", "/login", form, cookie)
+    assert status == 401 and app.sessions == {} and "did not accept" in body
+    assert "wrong" not in body.replace("wrong-", "")  # the password is not echoed back
+
+
+def test_half_filled_sign_in_forms_are_refused(server):
+    port, app, log, _ = server
+    for form in ({"email": "analyst@hex.test"}, {"password": "s3cret-pass"},
+                 {"password": "s3cret-pass", "token": GOOD}, {}):  # fmt: skip
+        token, cookie = login_form(port)
+        status, _, _ = call(port, "POST", "/login", {**form, "csrf": token}, cookie)
+        assert status == 401
+    assert app.sessions == {} and log == []  # refused before any call to OpenCTI
+
+
+def test_login_page_offers_password_and_token():
+    body = web.login_page("en", "x")
+    assert 'name="email"' in body and 'autocomplete="current-password"' in body
+    assert "<details>" in body and 'name="token"' in body

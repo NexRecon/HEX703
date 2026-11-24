@@ -45,7 +45,7 @@ own OpenCTI user, never the admin token: `deploy/connector-user.sh` creates it (
 
 | `alerting` | Our service (`services/alerting`): alerts when a new object names a watchlist term with `alert:<channel>`; channels in `deploy/alerts/alert-channels.env` | `secrets/connector_alerting_token` (`deploy/connector-user.sh alerting hex-alert sev:critical sev:high sev:medium`), a live stream named `hex703 alerting` (README); `ALERT_WATCHLIST_REFRESH_SECONDS` in `.env` |
 | `monitor` | Our stack monitor (`services/alerting`, `health.py`): alerts when a container stops or turns unhealthy, a connector goes inactive, a queue backs up or the disk fills (#21); runs with `docker-proxy`, a read-only Docker API | `secrets/connector_monitor_token` (`deploy/connector-user.sh monitor hex-alert sev:critical sev:high`); `MONITOR_*` in `.env` |
-| `settings` | Our settings page (`services/settings`): the watchlist and its alert rules (channels, severity, min-score) as OpenCTI labels, signed in with your own OpenCTI API token (#34) | none (each person's own token); `SETTINGS_*` in `.env` |
+| `settings` | Our settings page (`services/settings`): the watchlist and its alert rules (channels, severity, min-score) as OpenCTI labels, signed in with your own OpenCTI email and password, or API token (#34) | none (each person's own sign-in); `SETTINGS_*` in `.env` |
 
 | `reporting` | Our service (`services/reporting`): PDF reports (vulnerability priorities, an asset), run on demand with `docker compose run --rm reporting ...` | `secrets/connector_reporting_token` (`deploy/connector-user.sh reporting`); `REPORT_LANG`, `REPORT_TOP`, `REPORT_DETAIL_TOP`, `REPORT_DAYS`, `REPORT_MARKING` in `.env` |
 

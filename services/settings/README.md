@@ -25,13 +25,20 @@ up here at once.
 
 ## Sign-in: your own OpenCTI account
 
-Paste your **personal OpenCTI API token** (OpenCTI > your profile, top right > API access). The
-page checks it with OpenCTI and then acts **as you**: OpenCTI applies your rights to every read
-and write, so nobody can do more through this page than in OpenCTI itself. The page has no token
-of its own. Your token is kept only in the page's memory for the session (a random session
-cookie, `HttpOnly`, `SameSite=Strict`), never on disk or in a log, and the session ends after
-`SETTINGS_SESSION_MINUTES` (or Sign out, or a restart of the page). A token is used rather than
-your password so the password never passes through our code.
+Sign in with your **OpenCTI email and password**, the same ones you use for OpenCTI. Or open
+"Use an OpenCTI API token instead" and paste a personal token (OpenCTI > your profile, top right >
+API access). The page checks them with OpenCTI and then acts **as you**: OpenCTI applies your
+rights to every read and write, so nobody can do more through this page than in OpenCTI itself.
+The page has no account of its own. Your password or token is kept only in the page's memory for
+the session (a random session cookie, `HttpOnly`, `SameSite=Strict`), never on disk or in a log,
+and the session ends after `SETTINGS_SESSION_MINUTES` (or Sign out, or a restart of the page).
+The browser may offer to remember the email and password like any sign-in form.
+
+With email and password the page calls OpenCTI with HTTP Basic auth. OpenCTI allows that for
+users whose role has **Allow basic auth usage** (capability `APIACCESS_USEBASICAUTH`, under
+access to the API in Settings > Security > Roles); administrators have it. An analyst without it
+gets "OpenCTI did not accept these credentials": add the capability to their role, or let them
+use a token.
 
 Creating a **new** label (e.g. the first `min-score:55`) needs "Manage labels" in OpenCTI; without
 it the page shows OpenCTI's refusal. An admin creates the label once (or sets the rule once in

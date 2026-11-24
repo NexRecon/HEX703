@@ -43,6 +43,7 @@ border:1px solid transparent}
 .login .mark{display:flex;justify-content:center;margin-bottom:8px} .login .mark svg{width:48px;height:48px}
 .login h1{text-align:center} .login .lead{text-align:center}
 .login button{width:100%;margin-top:16px}
+.login details{margin-top:12px} .login summary{cursor:pointer;color:var(--muted);font-size:13px}
 .note{font-size:12px;color:var(--muted);margin-top:14px;text-align:center}
 .msg,.err{padding:12px 14px;border-radius:8px;margin:0 0 16px;border:1px solid}
 .msg{background:color-mix(in srgb,var(--ok) 12%,transparent);border-color:color-mix(in srgb,var(--ok) 40%,transparent)}
