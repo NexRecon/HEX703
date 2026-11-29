@@ -93,14 +93,23 @@ def _shown(item_kind: str, field: str, value):
     return snippet(value, SNIPPET) if field == "content" else redact(" ".join(str(value).split()))
 
 
+# dark web field -> its name in a Report (#159)
+DARK_WEB_NAMES = {"author": "author", "target": "target", "source_name": "forum",
+                  "published_at": "published", "source_ref": "link", "content": "text"}  # fmt: skip
+
+
 def line(item: dict, reveal: str = "") -> str:
-    """One result; a dark web post with an id also links to the reveal page at `reveal`."""
+    """One result. Raw-file and credential results: one line. A dark web post: a block, its
+    title in bold, then one field per line (#159), then a link to the reveal page at `reveal`."""
     k = kind(item)
     shown = {f: _shown(k, f, item[f]) for f in ITEM_FIELDS[k] if item.get(f) not in (None, "")}
-    text = "- " + ", ".join(f"{f}: {v}" for f, v in shown.items())
-    if k == "dark_web" and reveal and item.get("id"):
-        text += f", [full post]({reveal}?id={urllib.parse.quote(str(item['id']), safe='')})"
-    return text
+    if k != "dark_web":
+        return "- " + ", ".join(f"{f}: {v}" for f, v in shown.items())
+    rows = [f"- **{shown.pop('title', 'untitled post')}**"]
+    rows += [f"  - {DARK_WEB_NAMES[f]}: {v}" for f, v in shown.items()]
+    if reveal and item.get("id"):
+        rows.append(f"  - [full post]({reveal}?id={urllib.parse.quote(str(item['id']), safe='')})")
+    return "\n".join(rows)
 
 
 def report(run: dict, items: list[dict], reveal: str = "") -> list:

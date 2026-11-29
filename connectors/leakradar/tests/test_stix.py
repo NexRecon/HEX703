@@ -115,16 +115,27 @@ POST = {
 }
 
 
-def test_dark_web_post_shows_who_what_and_a_redacted_snippet():
-    _, report = stix.report(DARK_RUN, [POST])
+def test_dark_web_post_is_a_block_one_field_per_line_redacted():
+    _, report = stix.report(DARK_RUN, [POST], "http://r/post")
     text = report.description
     assert report.name == "LeakRadar alert 7: corp"
-    assert "author: seller01" in text and "target: corp.example" in text
-    assert "Selling corp.example VPN access" in text and "Fresh access." in text
-    assert "source_ref: http://forum.example/t/1" in text and "sid=" not in text
-    assert "Summer2026" not in text and "Hunter2" not in text and "jdoe@" not in text
-    content = text.split("content: ", 1)[1]
-    assert len(content) == stix.SNIPPET and content.endswith("…")
+    block = text[text.index("- **Selling corp.example VPN access**") :].splitlines()
+    assert block[1:6] == [
+        "  - author: seller01",
+        "  - target: corp.example",
+        "  - forum: Forum A",
+        "  - published: 2026-11-20",
+        "  - link: http://forum.example/t/1",
+    ]
+    snippet = block[6].removeprefix("  - text: ")
+    assert snippet.startswith("Fresh access.") and len(snippet) == stix.SNIPPET
+    assert snippet.endswith("…") and block[7] == "  - [full post](http://r/post?id=p1)"
+    assert "sid=" not in text and "Summer2026" not in text and "Hunter2" not in text
+    assert "jdoe@" not in text
+    assert stix.line({"title": "", "content": "x"}).startswith("- **untitled post**")
+    assert "\n" not in stix.line(RAW_ITEM)  # raw-file and credential results stay on one line
+    tricky = stix.line({"title": "a\n- b", "content": "line one\n- fake item\n\nline two"})
+    assert tricky.splitlines() == ["- **a - b**", "  - text: line one - fake item line two"]
 
 
 REVEAL = "http://127.0.0.1:8090/leakradar/post"
