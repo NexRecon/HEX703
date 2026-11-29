@@ -193,5 +193,16 @@
   "settings.post.target": "Target",
   "settings.post.published_at": "Published",
   "settings.post.ingested_at": "Seen by LeakRadar",
-  "settings.post.source_ref": "Original address"
+  "settings.post.source_ref": "Original address",
+  "settings.tab.search": "Search",
+  "settings.search.title": "Dark web search",
+  "settings.search.help": "Search LeakRadar's dark web index for any word: a company, domain, e-mail, name or keyword. Searching is free. Posts are shown with secrets removed; open a full post to see it as written. Save to OpenCTI stores the word and the posts as a report, the same as Enrichment > LeakRadar dark web.",
+  "settings.search.query": "Word to search for",
+  "settings.search.submit": "Search",
+  "settings.search.total": "{n} dark web posts mention {q}; the newest {shown} are below.",
+  "settings.search.none": "No dark web posts mention {q}.",
+  "settings.search.save": "Save to OpenCTI",
+  "settings.search.saved": "Saved to OpenCTI: {n} posts about {q}, as the report \"LeakRadar dark web search: {q}\".",
+  "settings.search.nothing_to_save": "Nothing to save: no dark web posts mention that word.",
+  "settings.search.full_post": "Full post"
 }

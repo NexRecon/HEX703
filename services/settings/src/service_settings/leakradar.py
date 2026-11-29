@@ -5,7 +5,7 @@ watch, and one dark web post read in full for the reveal page.
 Only these LeakRadar calls exist here, and none spends points (LeakRadar API 1.0.0):
 GET /notifications, GET /profile, PATCH /notifications/{id}/active {"is_active": bool},
 GET /notification_methods, POST /notifications (type dark_web, auto_unlock false),
-GET /search/dark-web/post/{id}.
+GET /search/dark-web/post/{id}, POST /search/dark-web (the Search tab, #161).
 Redirects are not followed (they would carry the key elsewhere), and no error message holds a
 response body or the key.
 """
@@ -118,4 +118,21 @@ def post(key: str, post_id: str, session=requests) -> dict:
     found = _call(key, "GET", f"/search/dark-web/post/{segment}", session=session)
     if not isinstance(found, dict):
         raise LeakRadarError("LeakRadar GET /search/dark-web/post: not a post")
+    return found
+
+
+SEARCH_PAGE = 25  # newest posts shown per search
+
+
+def dark_web_search(key: str, query: str, session=requests) -> dict:
+    """The newest dark web posts that mention `query`: {"items": [...], "total": n}. Free."""
+    query = query.strip()
+    if not key:
+        raise FormError("settings.setup.leakradar_key_unset")
+    if not 2 <= len(query) <= 254 or not query.isprintable():
+        raise FormError("settings.setup.error.leakradar_term")
+    found = _call(key, "POST", f"/search/dark-web?page_size={SEARCH_PAGE}", {"query": query},
+                  session=session)  # fmt: skip
+    if not isinstance(found, dict) or not isinstance(found.get("items"), list):
+        raise LeakRadarError("LeakRadar POST /search/dark-web: not a search result")
     return found

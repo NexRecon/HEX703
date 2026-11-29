@@ -67,9 +67,16 @@ What it can do, and nothing more:
   not redacted, read live from LeakRadar. It is admins only, never stored or cached, and each
   reveal is logged (`REVEAL by <user>: LeakRadar dark web post <id>`). OpenCTI keeps only the
   redacted snippet.
+- **Search** (#161, admins): search LeakRadar's dark web index for any word and see the newest
+  25 posts, with secrets removed as in OpenCTI and a link to each full post. **Save to OpenCTI**
+  stores the word as an observable and the posts as one Report, labelled `leakradar` and
+  `dark-web`. It is the same Report as Enrichment > LeakRadar dark web, made as the signed-in
+  admin. The redaction and Report code come from `connectors/leakradar`, not a copy.
+  `LEAKRADAR_REVEAL_URL` sets the full post links stored in saved Reports.
   The page makes these LeakRadar calls and no other, and none spends points:
   `GET /notifications`, `GET /profile`, `PATCH /notifications/<id>/active`,
-  `GET /notification_methods`, `POST /notifications` and `GET /search/dark-web/post/<id>`.
+  `GET /notification_methods`, `POST /notifications`, `GET /search/dark-web/post/<id>` and
+  `POST /search/dark-web`.
 - **Test message:** sends the test message to every destination, in the `ALERT_LANG`
   languages, with the saved channels and token. The result per destination is in the settings
   service log.
