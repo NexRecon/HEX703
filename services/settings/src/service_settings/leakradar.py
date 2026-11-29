@@ -14,6 +14,7 @@ response body or the key.
 import re
 import urllib.parse
 from dataclasses import dataclass
+from datetime import datetime
 
 import requests
 
@@ -149,6 +150,13 @@ class Search:
         return min(total, SAVE_CAP if self.count == "all" else int(self.count))
 
 
+def _real_date(text: str) -> bool:
+    try:
+        return bool(_DATE.fullmatch(text)) and bool(datetime.strptime(text, "%Y-%m-%d"))
+    except ValueError:
+        return False
+
+
 def search_from(form: dict) -> Search:
     """The options from a query string or form ({name: [values]}); refused before any call."""
 
@@ -161,8 +169,10 @@ def search_from(form: dict) -> Search:
     sources = tuple(dict.fromkeys(v.strip() for v in form.get("source", []) if v.strip()))
     found = Search(query, one("field", "all"), one("from"), one("to"), sources,
                    one("sort", "indexed"), one("count", "25"))  # fmt: skip
-    dates_ok = all(not d or _DATE.fullmatch(d) for d in (found.date_from, found.date_to))
-    sources_ok = len(sources) <= 20 and all(len(x) <= 100 and x.isprintable() for x in sources)
+    dates_ok = all(not d or _real_date(d) for d in (found.date_from, found.date_to))
+    sources_ok = len(sources) <= 20 and all(
+        len(x) <= 100 and x.isprintable() and "," not in x for x in sources
+    )  # "," splits them
     if found.field not in FIELDS or found.sort not in SORTS or found.count not in COUNTS \
             or not dates_ok or not sources_ok:  # fmt: skip
         raise FormError("settings.search.error.options")

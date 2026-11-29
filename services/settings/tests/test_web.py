@@ -839,3 +839,14 @@ def test_a_missing_request_folder_is_said_plainly(setup_server):
     call(port, "POST", "/upgrade/check", {"csrf": csrf}, cookie)
     assert "deploy/upgrade/request) is missing or not writable" in call(
         port, "GET", "/upgrade", cookie=cookie)[2]  # fmt: skip
+
+
+def test_a_save_stops_when_the_user_is_gone(monkeypatch):
+    monkeypatch.setattr(web.leakradar, "dark_web_search",
+                        lambda *a, **k: {"total": 5, "items": [FOUND["items"][0]]})  # fmt: skip
+    api = type(
+        "Api", (), {"stix2": type("S", (), {"import_bundle_from_json": lambda *a, **k: 0})()}
+    )()
+    with pytest.raises(web.rules.FormError, match="stopped"):
+        web.save_search(api, "key", web.leakradar.Search("corp"), "", {"done": 0, "total": 0},
+                        keep_going=lambda: False)  # fmt: skip

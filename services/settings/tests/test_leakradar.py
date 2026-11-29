@@ -188,6 +188,8 @@ BAD_FORMS = [
     {"q": ["corp"], "sort": ["oldest"]},
     {"q": ["corp"], "count": ["5000"]},
     {"q": ["corp"], "from": ["01/02/2026"]},
+    {"q": ["corp"], "to": ["2026-13-99"]},
+    {"q": ["corp"], "source": ["a,b"]},
     {"q": ["corp"], "source": ["x" * 101]},
     {"q": ["corp"], "source": [str(n) for n in range(21)]},
 ]

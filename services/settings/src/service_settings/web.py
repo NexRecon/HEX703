@@ -511,7 +511,7 @@ def search_page(s: dict, lang: str, search, found: dict | None, error: str = "",
     return page(lang, t("settings.search.title", lang), body + "</main>", s, "/search")
 
 
-def save_search(api, key: str, search, reveal: str, job: dict) -> int:
+def save_search(api, key: str, search, reveal: str, job: dict, keep_going=lambda: True) -> int:
     """Store a search in OpenCTI as the signed-in user: the word as an observable and each post
     as its own Report (#174, never duplicated), up to the chosen number, a page at a time.
     A post the search returned truncated is read in full first. `job` shows the progress."""
@@ -523,6 +523,8 @@ def save_search(api, key: str, search, reveal: str, job: dict) -> int:
     obs = lr_stix.observable(search.query)
     found, page_no = first, 1
     while job["done"] < want and found["items"]:
+        if not keep_going():  # signed out, session over or no longer an admin: stop here
+            raise rules.FormError("settings.search.job.stopped")
         posts = [p for p in found["items"] if p.get("id")][: want - job["done"]]
         posts = [leakradar.post(key, str(p["id"])) if p.get("truncated") else p for p in posts]
         reports = [lr_stix.post_report(p, [obs.id], reveal) for p in posts]
@@ -915,8 +917,11 @@ def handler(app: App):
                 return self._send(404, page(lang, "404", "<p>404</p>"))
             form, key = parse_qs(urlparse(self.path).query), leakradar.read_key(key_file)
             search, found, error, sources, points = None, None, "", [], None
-            try:
+            try:  # the filters and the cost line are extras: the search works without them
                 sources, points = leakradar.dark_web_sources(key), leakradar.points(key)
+            except leakradar.LeakRadarError:
+                pass
+            try:
                 if form.get("q"):
                     search = leakradar.search_from(form)
                     found = leakradar.dark_web_search(key, search)
@@ -938,17 +943,23 @@ def handler(app: App):
                 s["flash"] = ("err", t(str(e), lang))
                 return self._redirect(to="/search")
             back = "/search?" + urlencode({"q": search.query})
-            if (s.get("save_job") or {}).get("state") == "running":
-                s["flash"] = ("err", t("settings.search.job.busy", lang))
-                return self._redirect(to=back)
-            job = s["save_job"] = {"q": search.query, "done": 0, "total": 0, "state": "running",
-                                   "error": ""}  # fmt: skip
+            with app.lock:  # one save at a time per session, even on a double click
+                if (s.get("save_job") or {}).get("state") == "running":
+                    s["flash"] = ("err", t("settings.search.job.busy", lang))
+                    return self._redirect(to=back)
+                job = s["save_job"] = {"q": search.query, "done": 0, "total": 0,
+                                       "state": "running", "error": ""}  # fmt: skip
+            sid = self._cookie(COOKIE)
+
+            def keep_going() -> bool:
+                return app.session(sid) is s and self._still_admin(s)
+
             key, api, who = leakradar.read_key(key_file), s["api"], s["name"]
             reveal = app.setup.get("reveal_url", "")
 
             def work() -> None:
                 try:
-                    n = save_search(api, key, search, reveal, job)
+                    n = save_search(api, key, search, reveal, job, keep_going)
                     job["state"] = "done"
                     log.warning("SEARCH SAVE by %s: %r (%d posts)", who, search.query, n)
                 except rules.FormError as e:
