@@ -204,5 +204,21 @@
   "settings.search.save": "Save to OpenCTI",
   "settings.search.saved": "Saved to OpenCTI: {n} posts about {q}, as the report \"LeakRadar dark web search: {q}\".",
   "settings.search.nothing_to_save": "Nothing to save: no dark web posts mention that word.",
-  "settings.search.full_post": "Full post"
+  "settings.search.full_post": "Full post",
+  "settings.setup.inventory": "Upgrade check",
+  "settings.setup.inventory_help": "Before an OpenCTI upgrade, save a snapshot of what we set up inside OpenCTI: dashboards, labels, users, groups, roles, connectors, live streams, retention rules, triggers and report counts. After the upgrade, compare: anything removed, or a count that shrank, is shown in red. New data (added, grew) is normal. The same check runs from the server with deploy/inventory.sh.",
+  "settings.setup.inventory_none": "No snapshot saved yet.",
+  "settings.setup.inventory_saved": "Snapshot saved {when} (OpenCTI {version}).",
+  "settings.setup.inventory_save": "Save snapshot",
+  "settings.setup.inventory_compare": "Compare with snapshot",
+  "settings.setup.inventory_ok": "Nothing was lost.",
+  "settings.setup.inventory_lost": "{n} problem(s): something was removed or a count shrank.",
+  "settings.setup.inventory_same": "{n} lists and counts unchanged.",
+  "settings.setup.inventory_status.changed": "changed",
+  "settings.setup.inventory_status.removed": "removed",
+  "settings.setup.inventory_status.added": "added",
+  "settings.setup.inventory_status.shrank": "shrank",
+  "settings.setup.inventory_status.grew": "grew",
+  "settings.setup.done.inventory_saved": "Snapshot saved (OpenCTI {version}).",
+  "settings.setup.done.inventory_compared": "Compared with the snapshot: {n} problem(s). The result is in the Upgrade check card."
 }

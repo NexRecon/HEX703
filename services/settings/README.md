@@ -77,6 +77,12 @@ What it can do, and nothing more:
   `GET /notifications`, `GET /profile`, `PATCH /notifications/<id>/active`,
   `GET /notification_methods`, `POST /notifications`, `GET /search/dark-web/post/<id>` and
   `POST /search/dark-web`.
+- **Upgrade check** (#167): **Save snapshot** before an OpenCTI upgrade and **Compare with
+  snapshot** after. It lists what we set up inside OpenCTI: dashboards, labels, users, groups,
+  roles, connectors, live streams, retention rules, triggers and counts. Anything removed or a
+  count that shrank shows in red; added and grew are new data. It acts as the signed-in admin.
+  The snapshot is kept in the `settingsstate` volume (`/state/inventory.json`, 600, part of every
+  backup). It is the same check as `deploy/inventory.sh` (docs/runbook.md, Upgrade OpenCTI).
 - **Test message:** sends the test message to every destination, in the `ALERT_LANG`
   languages, with the saved channels and token. The result per destination is in the settings
   service log.

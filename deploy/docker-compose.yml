@@ -496,8 +496,10 @@ services:
       - SETTINGS_LANG=${SETTINGS_LANG:?}
       - SETTINGS_SESSION_MINUTES=${SETTINGS_SESSION_MINUTES:?}
       - SETTINGS_HEALTH_FILE=/monitor/health.json # written by monitor after each check (#116)
+      - SETTINGS_STATE_DIR=/state # the Upgrade check's snapshot (#167)
     volumes:
       - monitorstate:/monitor:ro # the Health tab only reads it
+      - settingsstate:/state # the Upgrade check's snapshot; backup.sh includes it
       - type: bind
         source: ./alerts
         target: /alerts
@@ -592,6 +594,7 @@ volumes:
   monitorstate:
   nvdkevstate:
   leakradarstate:
+  settingsstate:
 
 networks:
   default: {}
