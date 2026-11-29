@@ -567,3 +567,19 @@ def test_reveal_is_admins_only_and_takes_a_plain_post_id(setup_server):
     admin, _, _ = sign_in(port, ADMIN)
     assert call(port, "GET", "/leakradar/post?id=../profile", cookie=admin)[0] == 404
     assert call(port, "GET", "/leakradar/post", cookie=admin)[0] == 404
+
+
+def test_every_setup_field_is_styled_and_forms_are_spaced(setup_server, monkeypatch):
+    from service_settings.style import CSS
+
+    port, chans, _, _ = setup_server
+    (chans.parent / "leakradar_token").write_text("lr_old_key_not_real_0123456789abc\n")
+    monkeypatch.setattr(web.leakradar, "monitors", lambda key: [])
+    monkeypatch.setattr(web.leakradar, "points", lambda key: 1)
+    cookie, _, _ = sign_in(port, ADMIN)
+    page = call(port, "GET", "/setup", cookie=cookie)[2]
+    inputs = re.findall(r"<input [^>]*>", page)
+    assert not [i for i in inputs if 'type="' not in i]  # an input without a type is unstyled
+    shown = set(re.findall(r'<input [^>]*type="(\w+)"', page)) - {"hidden", "checkbox", "radio"}
+    assert shown and all(f"input[type={k}]" in CSS for k in shown)
+    assert ".add+.add{margin-top" in CSS

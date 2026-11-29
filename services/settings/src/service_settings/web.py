@@ -348,7 +348,7 @@ if on else "settings.setup.leakradar_switch_on")}</button></form>""")  # fmt: sk
                      f'<div class="stack">{"".join(rows) or none}</div>')  # fmt: skip
         state += f"""<form method="post" action="/setup/leakradar/watch" class="add">{hidden}
 <div class="wide"><label class="field" for="lrwatch">{tx("settings.setup.leakradar_watch")}</label>
-<input id="lrwatch" name="term" minlength="2" maxlength="254" required></div>
+<input id="lrwatch" type="text" name="term" minlength="2" maxlength="254" required></div>
 <button class="btn">{tx("settings.setup.leakradar_watch_add")}</button></form>"""
     return f"""<section class="card"><h2>{tx("settings.setup.leakradar")}</h2>
 <p class="hint">{tx("settings.setup.leakradar_help")}</p>
