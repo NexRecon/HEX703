@@ -1,6 +1,7 @@
 """On-demand dark web search from inside OpenCTI (#149): Enrichment > LeakRadar dark web on a
 Domain-Name, Email-Addr, Text or Organization searches LeakRadar's dark web index for its value
-and sends back one Report on that entity. Free (a search unlocks nothing). Setup: README.
+and sends back one Report on that entity. Free (a search unlocks nothing). Never for an entity
+marked TLP:RED, TLP:AMBER+STRICT or PAP:RED. Setup: README.
 
 uv run python -m connector_leakradar.darkweb
 """
@@ -23,17 +24,21 @@ def value_of(entity: dict) -> str:
     return str(entity.get("observable_value") or entity.get("name") or "").strip()
 
 
-def is_red(entity: dict) -> bool:
-    return any(m.get("definition_type") == "TLP" and m.get("definition") == "TLP:RED"
-               for m in entity.get("objectMarking") or ())  # fmt: skip
+NOT_SHARED = {"TLP:RED", "TLP:AMBER+STRICT", "PAP:RED"}  # markings that forbid sending outside
+
+
+def not_shared(entity: dict) -> str:
+    """The marking that keeps this entity's value from LeakRadar, or ""."""
+    found = {m.get("definition") for m in entity.get("objectMarking") or ()}
+    return min(found & NOT_SHARED, default="")
 
 
 def handle(data: dict, client, send, reveal: str, limit: int, now: datetime) -> str:
     """One click: -> the status OpenCTI shows. TLP:RED never leaves for LeakRadar."""
     entity = data["enrichment_entity"]
     value = value_of(entity)
-    if is_red(entity):
-        return "TLP:RED: not sent to LeakRadar"
+    if marking := not_shared(entity):
+        return f"{marking}: not sent to LeakRadar"
     if not 2 <= len(value) <= 254:
         return "Nothing to search for"
     found = client.dark_web_search(value, limit)
@@ -64,7 +69,7 @@ def main() -> None:
         }
     )
     reveal = settings.get("LEAKRADAR_REVEAL_URL", "")
-    limit = settings.get_int("LEAKRADAR_DARKWEB_MAX", 25)
+    limit = min(settings.get_int("LEAKRADAR_DARKWEB_MAX", 25), 100)  # LeakRadar's page maximum
 
     def send(bundle_json: str) -> None:
         helper.send_stix2_bundle(bundle_json, update=True)

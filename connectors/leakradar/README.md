@@ -67,7 +67,8 @@ cloud icon) > **LeakRadar dark web**. It searches LeakRadar's dark web index for
 is free: a search unlocks nothing. It sends back one Report on that entity,
 `LeakRadar dark web search: <value>`. The Report lists the newest posts the same way as the
 dark-web lines above, with redacted snippets and full post links. A second click the same day
-updates the same Report. An entity marked TLP:RED is never sent to LeakRadar. It runs only
+updates the same Report. An entity marked TLP:RED, TLP:AMBER+STRICT or PAP:RED is never sent
+to LeakRadar. It runs only
 when clicked (`auto` off).
 
 It is the `connector-leakradar-darkweb` service, with the same image and its own OpenCTI user in

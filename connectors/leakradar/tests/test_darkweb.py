@@ -51,10 +51,14 @@ def test_a_click_sends_one_redacted_report_on_the_entity():
     assert "Summer2026" not in sent[0] and "jdoe@" not in sent[0]
 
 
-def test_tlp_red_is_never_sent_to_leakradar():
-    red = entity(objectMarking=[{"definition_type": "TLP", "definition": "TLP:RED"}])
-    status, asked, sent = run(red)
-    assert asked == [] and sent == [] and "TLP:RED" in status
+@pytest.mark.parametrize("marking", ["TLP:RED", "TLP:AMBER+STRICT", "PAP:RED"])
+def test_a_value_not_to_be_shared_is_never_sent_to_leakradar(marking):
+    status, asked, sent = run(entity(objectMarking=[{"definition": marking}]))
+    assert asked == [] and sent == [] and status == f"{marking}: not sent to LeakRadar"
+
+
+def test_amber_is_searched():
+    assert run(entity(objectMarking=[{"definition": "TLP:AMBER"}]))[1] == [("corp.example", 25)]
 
 
 def test_no_posts_no_report():
