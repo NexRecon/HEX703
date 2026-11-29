@@ -46,7 +46,7 @@ our account.
    # now replace CHANGE_ME with the key in an editor; never paste it into chat or a command line
    ```
 
-2. Its own OpenCTI user, and the `leakradar` label created as the admin:
+2. Its own OpenCTI user, and the `leakradar` and `dark-web` labels created as the admin:
 
    ```bash
    deploy/connector-user.sh leakradar leakradar dark-web
