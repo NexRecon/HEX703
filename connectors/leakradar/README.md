@@ -1,7 +1,7 @@
 # connector-leakradar
 
 Sends what LeakRadar found for our monitors to OpenCTI: **one Report per LeakRadar alert**
-(a "notification run"), labelled `leakradar`, marked TLP:AMBER, authored by "LeakRadar".
+(a "notification run"), labelled `leakradar` (and `dark-web` for dark web findings, #151), marked TLP:AMBER, authored by "LeakRadar".
 
 **It never spends LeakRadar points.** The client sends only GET requests, only to
 `/notifications`, `/notification_runs` and `/notification_runs/<id>/items`, and refuses any
@@ -46,10 +46,10 @@ our account.
    # now replace CHANGE_ME with the key in an editor; never paste it into chat or a command line
    ```
 
-2. Its own OpenCTI user, and the `leakradar` label created as the admin:
+2. Its own OpenCTI user, and the `leakradar` and `dark-web` labels created as the admin:
 
    ```bash
-   deploy/connector-user.sh leakradar leakradar
+   deploy/connector-user.sh leakradar leakradar dark-web
    ```
 
 3. Add `leakradar` to `COMPOSE_PROFILES` in `deploy/.env`, then
