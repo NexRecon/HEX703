@@ -210,5 +210,51 @@ def post_report(post: dict, entity_ids: list[str], reveal: str = "") -> stix2.Re
     )
 
 
+def logins_report(target: str, group: str, leaks: list[dict]) -> list:
+    """Leaked logins for a domain group or one e-mail (#178) as [accounts..., observable, Report].
+    Each unlocked account is an Email-Addr or User-Account (OpenCTI keeps one per value, so a
+    second save adds nothing new); a locked one is a line with its masked name only. The
+    password is never included: only whether it is known and its strength. The Report's id
+    comes from the target and group, so saving again updates it."""
+    obs = observable(target)
+    accounts, rows = {}, []
+    for leak in leaks:
+        user = str(leak.get("username") or "").strip() if leak.get("unlocked") else ""
+        if user:
+            if "@" in user:
+                account = stix2.EmailAddress(value=user.lower(), object_marking_refs=AMBER)
+            else:
+                account = stix2.UserAccount(user_id=user, account_login=user,
+                                            object_marking_refs=AMBER)  # fmt: skip
+            accounts[account.id] = account
+        name = md_safe(user or str(leak.get("username_masked") or "?"))
+        site = md_safe(bare_url(leak["url"])) if leak.get("url") else "?"
+        known = "known, not stored" if leak.get("password") else "not unlocked"
+        added = md_safe(str(leak.get("added_at") or "?"))
+        strength = leak.get("password_strength") or 0
+        rows.append(
+            f"- **{name}** at {site}, added {added}, password {known} (strength {strength})"
+        )
+    label = f"{target} ({group})" if group else target
+    name = f"LeakRadar leaked logins: {label}"
+    description = "\n".join([f"{len(leaks)} leaked logins for {md_safe(label)}, "
+                              f"{len(accounts)} unlocked (passwords are never stored here):", "",
+                              *rows])  # fmt: skip
+    report = stix2.Report(
+        id=pycti.Report.generate_id(
+            f"leakradar leaked logins {target} {group}", "2000-01-01T00:00:00Z"
+        ),
+        name=name,
+        published=datetime.now(UTC),
+        description=description,
+        report_types=["threat-report"],
+        labels=[LABEL, "leaked-login"],
+        created_by_ref=AUTHOR.id,
+        object_refs=[obs.id, *accounts],
+        object_marking_refs=AMBER,
+    )
+    return [*accounts.values(), obs, report]
+
+
 def bundle(objects: list) -> str:
     return stix2.Bundle(objects=[AUTHOR, *objects], allow_custom=True).serialize()

@@ -850,3 +850,88 @@ def test_a_save_stops_when_the_user_is_gone(monkeypatch):
     with pytest.raises(web.rules.FormError, match="stopped"):
         web.save_search(api, "key", web.leakradar.Search("corp"), "", {"done": 0, "total": 0},
                         keep_going=lambda: False)  # fmt: skip
+
+
+LOCKED = {"username_masked": "j***@corp.example", "url": "https://vpn.corp.example/x?t=1",
+          "added_at": "2026-11-01", "unlocked": False}  # fmt: skip
+LEAKS = {"items": [LOCKED], "total": 5, "total_unlocked": 2}
+
+
+def logins_server(setup_server, monkeypatch):
+    port, chans, _, _ = setup_server
+    (chans.parent / "leakradar_token").write_text("lr_old_key_not_real_0123456789abc\n")
+    monkeypatch.setattr(web.leakradar, "points", lambda key: 900)
+    counts = {"employees": 5, "customers": 1, "third_parties": 0}
+    monkeypatch.setattr(web.unlock, "counts", lambda key, d: counts)
+    monkeypatch.setattr(web.unlock, "logins", lambda key, t, g, page=1, size=25: LEAKS)
+    return port, chans.parent
+
+
+def test_leaked_logins_show_counts_and_cost_with_spending_off_by_default(setup_server, monkeypatch):
+    port, state = logins_server(setup_server, monkeypatch)
+    cookie, _, _ = sign_in(port, ADMIN)
+    page = call(port, "GET", "/logins?q=corp.example&group=employees", cookie=cookie)[2]
+    assert (
+        "5 employees, 1 customers, 0 third parties" in page
+        and "5 logins: 2 unlocked, 3 locked" in page
+    )
+    assert "Spending is off (daily cap 0)" in page and 'action="/logins/unlock"' not in page
+    assert "j***@corp.example" in page and "t=1" not in page and "No unlocks yet." in page
+
+
+def test_an_admin_sets_the_cap_unlocks_on_confirm_and_sees_passwords_once(setup_server, monkeypatch,
+                                                                         caplog):  # fmt: skip
+    port, state = logins_server(setup_server, monkeypatch)
+    spent = []
+
+    def fake_unlock(key, target, group, n, state_dir, user, now=None, session=None):
+        spent.append((target, group, n, user))
+        with open(f"{state_dir}/{web.unlock.LEDGER}", "a") as f:
+            f.write(json.dumps({"at": "2026-11-30T10:00:00Z", "user": user, "target": target,
+                                "group": group, "unlocked": 1, "points": 1}) + "\n")  # fmt: skip
+        return [{"username": "jdoe@corp.example", "password": "Hunter2", "unlocked": True}]
+
+    monkeypatch.setattr(web.unlock, "unlock", fake_unlock)
+    cookie, _, _ = sign_in(port, ADMIN)
+    page = call(port, "GET", "/logins?q=corp.example", cookie=cookie)[2]
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    call(port, "POST", "/logins/cap", {"csrf": csrf, "cap": "50"}, cookie)
+    page = call(port, "GET", "/logins?q=corp.example", cookie=cookie)[2]
+    assert "Daily cap set to 50 points." in page and "you can unlock up to 3 now" in page
+    with caplog.at_level("INFO"):
+        form = {"csrf": csrf, "q": "corp.example", "group": "employees", "n": "3"}
+        status, headers, _ = call(port, "POST", "/logins/unlock", form, cookie)
+    assert status == 303 and headers["Location"] == "/logins?q=corp.example&group=employees"
+    assert spent == [("corp.example", "employees", 3, "boss")]
+    assert "LeakRadar unlock: corp.example employees: 1, 1 points" in caplog.text
+    page = call(port, "GET", "/logins?q=corp.example&group=employees", cookie=cookie)[2]
+    assert "Unlocked 1 logins for 1 points" in page and "Hunter2" in page
+    assert "Hunter2" not in call(port, "GET", "/logins?q=corp.example", cookie=cookie)[2]  # once
+    assert "Hunter2" not in caplog.text
+
+
+def test_analysts_cannot_search_unlock_or_set_the_cap(setup_server, monkeypatch):
+    port, state = logins_server(setup_server, monkeypatch)
+    monkeypatch.setattr(web.unlock, "unlock", lambda *a, **k: pytest.fail("spent"))
+    cookie, csrf, _ = sign_in(port)
+    assert 'href="/logins"' not in call(port, "GET", "/", cookie=cookie)[2]
+    assert call(port, "GET", "/logins?q=corp.example", cookie=cookie)[0] == 404
+    for path, form in [
+        ("/logins/unlock", {"q": "corp.example", "group": "employees", "n": "1"}),
+        ("/logins/cap", {"cap": "99"}),
+        ("/logins/save", {"q": "corp.example"}),
+    ]:
+        assert call(port, "POST", path, {"csrf": csrf, **form}, cookie)[0] == 403
+    assert not (state / web.unlock.CAP_FILE).exists()
+
+
+def test_save_logins_sends_no_password(monkeypatch):
+    found = {"username": "jdoe@corp.example", "password": "Hunter2", "unlocked": True,
+             "url": "https://vpn.corp.example/x"}  # fmt: skip
+    leaks = {"items": [found, LOCKED], "total": 2}
+    monkeypatch.setattr(web.unlock, "logins", lambda *a, **k: leaks)
+    sent = []
+    api = type("Api", (), {"stix2": type("S", (), {
+        "import_bundle_from_json": lambda self, b, update=False: sent.append(b)})()})()  # fmt: skip
+    assert web.save_logins(api, "key", "corp.example", "employees") == 2
+    assert "Hunter2" not in sent[0] and "jdoe@corp.example" in sent[0]

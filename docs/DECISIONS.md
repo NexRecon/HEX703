@@ -86,3 +86,14 @@ paying for; points are money, so no loop, retry or score may spend them on its o
 **Consequence:** spending ships with tests for each refusal (switch off, no approval,
 over the cap, bought before), and is tested live only once the paid plan is active.
 Dev keeps the switch off (docs/ARCHITECTURE.md, Environments).
+**Amended 2026-11-30 (#178):** the owner chose where approval happens: an admin's confirm click on
+the settings page's **Leaked logins** tab, after the page shows the cost of what is selected. The
+label in OpenCTI is no longer used. What stays the same:
+- free by default: the daily points cap is set on that page, starts at 0, and 0 means off;
+- the cap is checked before every unlock;
+- a ledger records each unlock with the real points (points before minus after);
+- LeakRadar charges only newly unlocked logins;
+- no loop, retry or score spends.
+
+The spending code is `services/settings/src/service_settings/unlock.py`, and it is the only code that
+spends. Passwords show on that page to admins and never go into OpenCTI.

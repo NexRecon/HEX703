@@ -19,6 +19,7 @@ import secrets
 import tempfile
 import threading
 import time
+from datetime import UTC, datetime
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -30,7 +31,7 @@ from hex_common import inventory
 from hex_common.i18n import LANGS, t
 from hex_common.watchlist import KINDS, SEVERITIES, WATCH_LABEL
 from service_alerting.channels import ChannelError
-from service_settings import leakradar, opencti, rules, setup
+from service_settings import leakradar, opencti, rules, setup, unlock
 from service_settings.style import CSS, LOGO
 
 log = logging.getLogger("service_settings")
@@ -119,6 +120,7 @@ def _e(value) -> str:
 TABS = (("/", "settings.watchlist"), ("/health", "settings.tab.health"))
 ADMIN_TABS = (
     ("/search", "settings.tab.search"),
+    ("/logins", "settings.tab.logins"),
     ("/upgrade", "settings.tab.upgrade"),
     ("/setup", "settings.tab.setup"),
 )
@@ -600,6 +602,138 @@ def inventory_card(state_dir: str | None, s: dict, hidden: str, tx) -> str:
 {result}</section>"""
 
 
+LOGIN_PAGE = 25  # logins listed per search
+LOGIN_SAVE = 500  # logins one save stores at most
+
+
+def _logins_search(target: str, group: str, key: str, cap: int, spent: int, hidden: str, tx) -> str:
+    """Counts, the cost of unlocking, the Unlock and Save forms, and the logins (#178)."""
+    kind = unlock.target_kind(target)
+    points, out = leakradar.points(key), ""
+    if kind == "domain":
+        c = unlock.counts(key, target)
+        line = tx("settings.logins.counts", employees=c["employees"], customers=c["customers"],
+                  third_parties=c["third_parties"])  # fmt: skip
+        out += f'<section class="card"><p>{line}</p></section>'
+    found = unlock.logins(key, target, group, 1, LOGIN_PAGE)
+    locked = unlock.locked(found)
+    most = min(locked, max(0, cap - spent), points)
+    ask = (f'{hidden}<input type="hidden" name="q" value="{_e(target)}">'
+           f'<input type="hidden" name="group" value="{_e(group)}">')  # fmt: skip
+    if cap == 0:
+        unlock_form = f'<p class="err">{tx("settings.logins.off")}</p>'
+    else:
+        unlock_form = f"""<form method="post" action="/logins/unlock" class="add">{ask}
+<div><label class="field" for="n">{tx("settings.logins.how_many")}</label>
+<input id="n" type="number" name="n" min="1" max="{most}" value="{min(most, 25) or 1}"
+required></div>
+<button class="btn">{tx("settings.logins.unlock")}</button></form>"""
+    found_line = tx("settings.logins.found", total=found.get("total", 0),
+                    unlocked=found.get("total_unlocked", 0), locked=locked)  # fmt: skip
+    cost = tx("settings.logins.cost", most=most, points=points, spent=spent, cap=cap)
+    out += f"""<section class="card"><p>{found_line}</p><p>{cost}</p>{unlock_form}
+<form method="post" action="/logins/save">{ask}
+<button class="btn">{tx("settings.logins.save")}</button></form></section>"""
+    return out, found["items"]
+
+
+def logins_page(s: dict, lang: str, cfg: dict, key: str, form: dict) -> str:
+    """Leaked logins (#178): free search, the cost before any unlock, unlock on confirm within the
+    daily cap, passwords on this page only, save to OpenCTI without passwords."""
+
+    def tx(k: str, **kw) -> str:
+        return _e(t(k, lang, **kw))
+
+    hidden = f'<input type="hidden" name="csrf" value="{_e(s["csrf"])}">'
+    target = (form.get("q") or [""])[0].strip().lower()
+    group = (form.get("group") or ["employees"])[0]
+    state = cfg.get("state")
+    cap = unlock.read_cap(state) if state else 0
+    spent = unlock.spent_today(state, datetime.now(UTC)) if state else 0
+    groups = "".join(f'<option value="{g}"{" selected" if g == group else ""}>'
+                     f"{tx(GROUP_LABELS[g])}</option>" for g in unlock.GROUPS)  # fmt: skip
+    body = f"""<main>{_flash(s)}<h1>{tx("settings.logins.title")}</h1>
+<p class="hint">{tx("settings.logins.help")}</p>
+<section class="card"><form method="get" action="/logins" class="add">
+<div class="wide"><label class="field" for="q">{tx("settings.logins.target")}</label>
+<input id="q" type="text" name="q" value="{_e(target)}" maxlength="254" required></div>
+<div><label class="field" for="group">{tx("settings.logins.group")}</label>
+<select id="group" name="group">{groups}</select></div>
+<button class="btn">{tx("settings.search.submit")}</button></form></section>"""
+    shown = s.pop("unlocked_logins", None)
+    if target:
+        try:
+            part, rows = _logins_search(target, group, key, cap, spent, hidden, tx)
+            body += part + _logins_table(shown if shown is not None else rows, tx)
+        except rules.FormError as e:
+            body += f'<section class="card"><p class="err">{tx(str(e))}</p></section>'
+        except leakradar.LeakRadarError as e:
+            error = tx("settings.setup.leakradar_error", error=e)
+            body += f'<section class="card"><p class="err">{error}</p></section>'
+    if state:
+        body += _spending_card(state, cap, spent, hidden, tx)
+    return page(lang, t("settings.logins.title", lang), body + "</main>", s, "/logins")
+
+
+GROUP_LABELS = {"employees": "settings.logins.group.employees",
+                "customers": "settings.logins.group.customers",
+                "third_parties": "settings.logins.group.third_parties"}  # fmt: skip
+
+
+def _spending_card(state: str, cap: int, spent: int, hidden: str, tx) -> str:
+    """The daily points cap (0: spending off) and the ledger of unlocks (#178)."""
+    last = ""
+    for r in reversed(unlock.ledger(state)[-20:]):
+        what = tx(
+            "settings.logins.ledger_row", unlocked=r.get("unlocked", 0), points=r.get("points", 0)
+        )
+        last += (f"<li>{_e(r.get('at'))} · {_e(r.get('user'))} · {_e(r.get('target'))} "
+                 f"{_e(r.get('group'))} · {what}</li>")  # fmt: skip
+    last = last or f"<li>{tx('settings.logins.ledger_none')}</li>"
+    return f"""<section class="card"><h2>{tx("settings.logins.spending")}</h2>
+<p class="hint">{tx("settings.logins.spending_help")}</p>
+<p>{tx("settings.logins.today", spent=spent, cap=cap)}</p>
+<form method="post" action="/logins/cap" class="add">{hidden}
+<div><label class="field" for="cap">{tx("settings.logins.cap")}</label>
+<input id="cap" type="number" name="cap" min="0" max="{unlock.MAX_CAP}" value="{cap}"
+required></div>
+<button class="btn">{tx("settings.save")}</button></form>
+<h2>{tx("settings.logins.ledger")}</h2><ul>{last}</ul></section>"""
+
+
+def _logins_table(rows: list[dict], tx) -> str:
+    """Logins as LeakRadar lists them: the full name and password only once unlocked."""
+    items = ""
+    for r in rows:
+        user = r.get("username") if r.get("unlocked") else r.get("username_masked")
+        site = lr_stix.bare_url(r["url"]) if r.get("url") else ""
+        word = _e(r.get("password") or "") if r.get("unlocked") else tx("settings.logins.locked")
+        items += (f"<tr><td>{_e(user or '')}</td><td>{_e(site)}</td>"
+                  f"<td>{_e(r.get('added_at') or '')}</td><td>{word}</td></tr>")  # fmt: skip
+    head = "".join(f"<th>{tx(k)}</th>" for k in (
+        "settings.logins.col.user", "settings.logins.col.site", "settings.logins.col.added",
+        "settings.logins.col.password"))  # fmt: skip
+    return f'<section class="card"><table><tr>{head}</tr>{items}</table></section>'
+
+
+def save_logins(api, key: str, target: str, group: str) -> int:
+    """Store a target's logins in OpenCTI as the signed-in admin, never a password (#178)."""
+    leaks, page_no = [], 1
+    while len(leaks) < LOGIN_SAVE:
+        found = unlock.logins(key, target, group, page_no, 100)
+        leaks += found["items"]
+        if len(found["items"]) < 100:
+            break
+        page_no += 1
+    if not leaks:
+        raise rules.FormError("settings.search.nothing_to_save")
+    kind = unlock.target_kind(target)
+    objs = lr_stix.logins_report(target.strip().lower(), group if kind == "domain" else "",
+                                 leaks[:LOGIN_SAVE])  # fmt: skip
+    api.stix2.import_bundle_from_json(lr_stix.bundle(objs), update=True)
+    return min(len(leaks), LOGIN_SAVE)
+
+
 def _version(v) -> tuple | None:
     return (
         tuple(int(x) for x in v.split(".")) if isinstance(v, str) and VERSION.fullmatch(v) else None
@@ -798,7 +932,15 @@ def handler(app: App):
                 return self._send(421, page(lang, "421", "<p>421</p>"))
             set_lang = {"Set-Cookie": f"hex703_lang={lang}; Path=/; SameSite=Strict"}
             path = urlparse(self.path).path
-            if path not in ("/", "/health", "/setup", "/search", "/upgrade", "/leakradar/post"):
+            if path not in (
+                "/",
+                "/health",
+                "/setup",
+                "/search",
+                "/logins",
+                "/upgrade",
+                "/leakradar/post",
+            ):
                 return self._send(404, page(lang, "404", "<p>404</p>"))
             s = app.session(self._cookie(COOKIE))
             if not s:
@@ -811,6 +953,13 @@ def handler(app: App):
                 return self._reveal(s, lang)
             if path == "/search":
                 return self._search(s, lang)
+            if path == "/logins":
+                key_file = (app.setup or {}).get("leakradar")
+                if not (key_file and self._still_admin(s)):
+                    return self._send(404, page(lang, "404", "<p>404</p>"))
+                form = parse_qs(urlparse(self.path).query)
+                body = logins_page(s, lang, app.setup, leakradar.read_key(key_file), form)
+                return self._send(200, body, set_lang)
             if path == "/upgrade":
                 if not (app.setup and self._still_admin(s)):
                     return self._send(404, page(lang, "404", "<p>404</p>"))
@@ -860,7 +1009,7 @@ def handler(app: App):
             if path == "/logout":
                 app.end(sid)
                 return self._redirect({"Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0"})
-            if path.startswith(("/setup/", "/upgrade/")):
+            if path.startswith(("/setup/", "/upgrade/", "/logins/")):
                 return self._setup(path, form, s, lang)
             if path == "/search/save":
                 return self._save_search(form, s, lang)
@@ -999,6 +1148,9 @@ def handler(app: App):
             except Exception as e:  # never the message: it could hold a path or a URL
                 log.error("SETUP %s failed: %s", path, type(e).__name__)
                 s["flash"] = ("err", t("settings.setup.error.failed", lang, error=type(e).__name__))
+            if path.startswith("/logins/"):
+                q = {k: (form.get(k) or [""])[0] for k in ("q", "group") if form.get(k)}
+                return self._redirect(to="/logins" + ("?" + urlencode(q) if q else ""))
             self._redirect(to="/upgrade" if path.startswith("/upgrade/") else "/setup")
 
         def _setup_act(self, path: str, form: dict, lang: str, s: dict) -> tuple[str, str]:
@@ -1055,6 +1207,29 @@ def handler(app: App):
                 lost = sum(r["status"] in inventory.PROBLEMS for r in rows)
                 return (t("settings.setup.done.inventory_compared", lang, n=lost),
                         f"upgrade check: compared, {lost} problem(s)")  # fmt: skip
+            if path == "/logins/cap" and cfg.get("state"):
+                cap = unlock.set_cap(cfg["state"], one("cap"))
+                return t(
+                    "settings.logins.done.cap", lang, cap=cap
+                ), f"LeakRadar daily cap set to {cap}"
+            if path == "/logins/unlock" and cfg.get("state") and cfg.get("leakradar"):
+                n = one("n")
+                if not n.isascii() or not n.isdigit():
+                    raise rules.FormError("settings.logins.error.nothing")
+                key = leakradar.read_key(cfg["leakradar"])
+                items = unlock.unlock(key, one("q"), one("group"), int(n), cfg["state"], s["name"])
+                s["unlocked_logins"] = items  # shown once, on the page only
+                spent = unlock.ledger(cfg["state"])[-1]["points"]
+                done = t("settings.logins.done.unlock", lang, n=len(items), points=spent)
+                return (
+                    done,
+                    f"LeakRadar unlock: {one('q')} {one('group')}: {len(items)}, {spent} points",
+                )
+            if path == "/logins/save" and cfg.get("leakradar"):
+                key = leakradar.read_key(cfg["leakradar"])
+                n = save_logins(s["api"], key, one("q"), one("group"))
+                done = t("settings.logins.done.save", lang, n=n, q=one("q"))
+                return done, f"leaked logins saved to OpenCTI: {one('q')} ({n})"
             if path == "/upgrade/check" and cfg.get("upgrade"):
                 write_request(cfg["upgrade"], "check")
                 return t("settings.upgrade.done.check", lang), "update check requested"

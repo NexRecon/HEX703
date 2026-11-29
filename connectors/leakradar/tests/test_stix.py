@@ -197,3 +197,20 @@ def test_forum_text_cannot_render_images_links_or_html_in_opencti():
     import re
 
     assert not re.search(r"(?<!\\)[<!\[]", stix.line(evil).removeprefix("- **"))  # all escaped
+
+
+def test_leaked_logins_report_has_accounts_never_passwords_and_a_stable_id():
+    leaks = [{"username": "JDoe@corp.example", "password": "Summer2026!", "unlocked": True,
+              "url": "https://vpn.corp.example/login?u=1", "password_strength": 3},
+             {"username": "svc_backup", "password": "x", "unlocked": True},
+             {"username_masked": "a***@corp.example", "unlocked": False}]  # fmt: skip
+    objs = stix.logins_report("corp.example", "employees", leaks)
+    text = stix.bundle(objs)
+    report = objs[-1]
+    assert "Summer2026" not in text and '"x"' not in text and "u=1" not in text
+    kinds = sorted(o.type for o in objs if o.type in ("email-addr", "user-account"))
+    assert kinds == ["email-addr", "user-account"]  # the locked one has no account
+    assert "jdoe@corp.example" in text and "password known, not stored" in report.description
+    assert "a\\*\\*\\*@corp.example" in report.description
+    again = stix.logins_report("corp.example", "employees", leaks[:1])[-1]
+    assert again.id == report.id and report.labels == ["leakradar", "leaked-login"]
