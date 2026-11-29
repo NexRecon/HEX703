@@ -172,13 +172,15 @@ the version.
 ### One-click update from the settings page (#170)
 
 The settings page's **Upgrade** tab writes a request file, and a root job on the server
-(`deploy/upgrade.sh`) does the work. The page can only ask for `check` or for the **tested**
+(`deploy/upgrade.sh`) does the work. Root never writes where the page can, and moves the request out of the page's folder before
+reading it, so a planted symlink or pipe is refused. The page can only ask for `check` or for the **tested**
 version: `OPENCTI_VERSION` in `origin/main`'s `deploy/.env.example`, which CI's compat check
 passed and our add-ons are pinned to. A newer OpenCTI on Docker Hub needs that version-bump PR
 first (as #157). Install once:
 
 ```bash
-install -d -m 700 deploy/upgrade        # as the deploy user: the settings page writes the request here
+install -d -m 700 deploy/upgrade/request   # as the deploy user: the only folder the settings page writes
+sudo install -d -m 755 -o root deploy/upgrade/state   # root writes status.json and upgrade.log; the page reads it
 for u in hex703-upgrade.path hex703-upgrade.service hex703-upgrade-check.service hex703-upgrade-check.timer; do
   sed "s|@REPO@|$PWD|" deploy/systemd/$u | sudo tee /etc/systemd/system/$u >/dev/null
 done
@@ -187,7 +189,7 @@ sudo systemctl start hex703-upgrade-check.service   # first check now
 ```
 
 `deploy/upgrade.sh upgrade <X.Y.Z>` runs these steps in order, each one shown in the tab and logged in
-`deploy/upgrade/upgrade.log`:
+`deploy/upgrade/state/upgrade.log`:
 1. git pull (as the deploy user);
 2. inventory save;
 3. backup (the stack is down for a few minutes);
@@ -195,7 +197,9 @@ sudo systemctl start hex703-upgrade-check.service   # first check now
 5. pull images, build ours, start the stack;
 6. inventory compare.
 
-It refuses any version but the tested one, and any version not newer than the running one. It
+It refuses any version but the tested one, and any version not newer than the running one.
+It pulls exactly the commit it checked, takes `/run/hex703-stack.lock` (the nightly backup takes it
+too, so neither stops the stack under the other), and marks a run killed mid-way as interrupted. It
 never rolls back on its own. If a step fails, the tab shows which one. To go back, restore the
 backup it made: `sudo deploy/restore.sh backups/<time> --yes` with `OPENCTI_VERSION` set back.
 The same job runs by hand: `sudo deploy/upgrade.sh check`, `sudo deploy/upgrade.sh upgrade <X.Y.Z>`.
