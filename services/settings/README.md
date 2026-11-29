@@ -87,6 +87,18 @@ What it can do, and nothing more:
   `GET /notifications`, `GET /profile`, `PATCH /notifications/<id>/active`,
   `GET /notification_methods`, `POST /notifications`, `GET /search/dark-web/post/<id>` and
   `POST /search/dark-web`.
+- **Leaked logins tab** (#178, admins): logins stolen by infostealers that LeakRadar found, for a
+  domain (employees, customers, third parties) or one e-mail or username.
+  - Searching is free and never unlocks.
+  - The page shows the counts, which logins are locked, and the cost of unlocking: 1 point per
+    newly unlocked login, with points left and today's spend against the daily cap.
+  - **Unlock** only on a confirm click, within the daily cap. The cap is set on the same tab and
+    starts at 0 (spending off). Every unlock goes into a ledger, `/state/leakradar-ledger.jsonl`
+    (600), with who, what and the real points spent.
+  - Unlocked passwords show once on the page to admins and are never stored in OpenCTI.
+  - **Save to OpenCTI** stores one Report per target and group, with each unlocked account as an
+    Email-Addr or User-Account. OpenCTI keeps one per value, so saving again never duplicates.
+  - D13 (amended) is the decision. `unlock.py` is the only code that spends points.
 - **Upgrade tab** (#172, admins):
   - **OpenCTI version** shows the running, tested and newest versions, with **Check for updates**.
   - When the version HEX703 is tested on is newer than the running one, **Update now** saves a
