@@ -1,8 +1,8 @@
 """Secrets out of free text before it is stored (#139): dark web posts quote stolen credentials.
 
-Removed: private key blocks (PEM, PGP), url:user:password lines, user:password@ in URLs, password/token/
-key assignments ("password is ..." too), Authorization/Bearer values, e-mail:password pairs and long token-like strings
-(keys, hashes, cookies).
+Removed: private key blocks (PEM, PGP), url:user:password lines, user:password@ in URLs,
+password/token/key assignments ("password is ..." too), Authorization/Bearer values,
+e-mail:password pairs and long token-like strings (keys, hashes, cookies).
 E-mail addresses keep their first letter and domain, as LeakRadar masks usernames.
 
 shortcut: a bare user:password pair with no e-mail, URL or keyword around it is not caught;
