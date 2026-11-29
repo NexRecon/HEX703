@@ -10,7 +10,6 @@ page is published on 127.0.0.1 only (compose).
 """
 
 import base64
-import functools
 import html
 import json
 import logging
@@ -20,7 +19,6 @@ import secrets
 import tempfile
 import threading
 import time
-from datetime import UTC, datetime
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -410,46 +408,131 @@ def _post_card(post: dict, lang: str) -> str:
     return f'<section class="card"><h2>{title}</h2><dl>{rows}</dl><p>{text}</p>{link}</section>'
 
 
-def search_page(s: dict, lang: str, query: str, found: dict | None, error: str = "") -> str:
-    """The dark web Search tab (#161). Posts are shown redacted, as in OpenCTI; each links to
-    its full post. Save stores the same Report as Enrichment > LeakRadar dark web."""
-    tx = functools.partial(t, lang=lang)
-    body = f"""<main>{_flash(s)}<h1>{_e(tx("settings.search.title"))}</h1>
-<p class="hint">{_e(tx("settings.search.help"))}</p>
+OPTION_LABELS = {  # select value -> text key (#176)
+    "field": {"all": "settings.search.field.all", "title": "settings.search.field.title",
+              "content": "settings.search.field.content", "author": "settings.search.field.author"},
+    "sort": {"indexed": "settings.search.sort.indexed",
+             "published": "settings.search.sort.published"},
+    "count": {"25": "settings.search.count.25", "100": "settings.search.count.100",
+              "250": "settings.search.count.250", "all": "settings.search.count.all"},
+}  # fmt: skip
+
+
+def _select(name: str, value: str, tx) -> str:
+    options = "".join(
+        f'<option value="{k}"{" selected" if k == value else ""}>{tx(key)}</option>'
+        for k, key in OPTION_LABELS[name].items())  # fmt: skip
+    return f'<select id="{name}" name="{name}">{options}</select>'
+
+
+def _options_form(search, sources: list[str], tx) -> str:
+    """Where to look, dates, forums, sort and how many to save (#176)."""
+    v = search or leakradar.Search("x")
+    forums = "".join(
+        f'<label class="chip"><input type="checkbox" name="source" value="{_e(f)}"'
+        f'{" checked" if f in v.sources else ""}><span>{_e(f)}</span></label>'
+        for f in sources)  # fmt: skip
+    if forums:
+        forums = (f'<div class="wide"><span class="field">{tx("settings.search.forums")}</span>'
+                  f'<div class="row">{forums}</div></div>')  # fmt: skip
+    return f"""<div><label class="field" for="field">{tx("settings.search.in")}</label>
+{_select("field", v.field, tx)}</div>
+<div><label class="field" for="from">{tx("settings.search.from")}</label>
+<input id="from" type="date" name="from" value="{_e(v.date_from)}"></div>
+<div><label class="field" for="to">{tx("settings.search.to")}</label>
+<input id="to" type="date" name="to" value="{_e(v.date_to)}"></div>
+<div><label class="field" for="sort">{tx("settings.search.sort")}</label>
+{_select("sort", v.sort, tx)}</div>
+<div><label class="field" for="count">{tx("settings.search.count")}</label>
+{_select("count", v.count, tx)}</div>{forums}"""
+
+
+def _hidden_search(search) -> str:
+    """The search again, for the Save form."""
+    fields = [
+        ("q", search.query),
+        ("field", search.field),
+        ("from", search.date_from),
+        ("to", search.date_to),
+        ("sort", search.sort),
+        ("count", search.count),
+    ]
+    fields += [("source", x) for x in search.sources]
+    return "".join(f'<input type="hidden" name="{n}" value="{_e(v)}">' for n, v in fields)
+
+
+def _job_line(job: dict | None, tx) -> str:
+    """The background save's progress (#176)."""
+    if not job:
+        return ""
+    q, done = job["q"], job["done"]
+    if job["state"] == "running":
+        text, kind = tx("settings.search.job.running", q=q, done=done, total=job["total"]), "msg"
+    elif job["state"] == "failed":
+        text, kind = tx("settings.search.job.failed", q=q, done=done, error=job["error"]), "err"
+    else:
+        text, kind = tx("settings.search.job.done", q=q, done=done), "msg"
+    return f'<p class="{kind}">{text}</p>'
+
+
+def search_page(s: dict, lang: str, search, found: dict | None, error: str = "",
+                sources: list[str] = (), points: int | None = None) -> str:  # fmt: skip
+    """The dark web Search tab (#161, #176). Posts are shown redacted, as in OpenCTI; each links
+    to its full post. Save stores the chosen number of posts, one Report each (#174)."""
+
+    def tx(key: str, **kw) -> str:
+        return _e(t(key, lang, **kw))
+
+    query = search.query if search else ""
+    job = _job_line(s.get("save_job"), tx)
+    body = f"""<main>{_flash(s)}{job}<h1>{tx("settings.search.title")}</h1>
+<p class="hint">{tx("settings.search.help")}</p>
 <section class="card"><form method="get" action="/search" class="add">
-<div class="wide"><label class="field" for="q">{_e(tx("settings.search.query"))}</label>
+<div class="wide"><label class="field" for="q">{tx("settings.search.query")}</label>
 <input id="q" type="text" name="q" value="{_e(query)}" minlength="2" maxlength="254" required></div>
-<button class="btn">{_e(tx("settings.search.submit"))}</button></form></section>"""
+<button class="btn">{tx("settings.search.submit")}</button>
+{_options_form(search, list(sources), tx)}</form></section>"""
     if error:
         body += f'<section class="card"><p class="err">{_e(error)}</p></section>'
     posts = (found or {}).get("items") or []
     if found is not None and not posts:
-        body += f'<section class="card"><p>{_e(tx("settings.search.none", q=query))}</p></section>'
+        body += f'<section class="card"><p>{tx("settings.search.none", q=query)}</p></section>'
     elif posts:
-        total = tx("settings.search.total", n=found.get("total", len(posts)), shown=len(posts),
-                   q=query)  # fmt: skip
-        body += f"""<section class="card"><p>{_e(total)}</p>
-<form method="post" action="/search/save"><input type="hidden" name="csrf" value="{_e(s["csrf"])}">
-<input type="hidden" name="q" value="{_e(query)}">
-<button class="btn">{_e(tx("settings.search.save"))}</button></form></section>"""
+        total = found.get("total", len(posts))
+        cost = tx("settings.search.cost", n=search.wanted(total),
+                  points="?" if points is None else points)  # fmt: skip
+        found_line = tx("settings.search.total", n=total, shown=len(posts), q=query)
+        save = tx("settings.search.save_n", n=search.wanted(total))
+        body += f"""<section class="card"><p>{found_line}</p>
+<p>{cost}</p><form method="post" action="/search/save">
+<input type="hidden" name="csrf" value="{_e(s["csrf"])}">{_hidden_search(search)}
+<button class="btn">{save}</button></form></section>"""
         body += "".join(_post_card(post, lang) for post in posts)
-    return page(lang, tx("settings.search.title"), body + "</main>", s, "/search")
+    return page(lang, t("settings.search.title", lang), body + "</main>", s, "/search")
 
 
-def save_search(api, key: str, query: str, reveal: str, now: datetime) -> int:
+def save_search(api, key: str, search, reveal: str, job: dict) -> int:
     """Store a search in OpenCTI as the signed-in user: the word as an observable and each post
-    as its own Report (#174), so a post saved again is updated, never duplicated. A post the
-    search returned truncated is read in full first. -> posts stored."""
-    query = query.strip()
-    found = leakradar.dark_web_search(key, query)
-    posts = [p for p in found["items"] if p.get("id")]
-    if not posts:
+    as its own Report (#174, never duplicated), up to the chosen number, a page at a time.
+    A post the search returned truncated is read in full first. `job` shows the progress."""
+    first = leakradar.dark_web_search(key, search, 1, leakradar.SAVE_PAGE)
+    want = search.wanted(first.get("total", len(first["items"])))
+    if not first["items"] or not want:
         raise rules.FormError("settings.search.nothing_to_save")
-    posts = [leakradar.post(key, str(p["id"])) if p.get("truncated") else p for p in posts]
-    obs = lr_stix.observable(query)
-    reports = [lr_stix.post_report(p, [obs.id], reveal) for p in posts]
-    api.stix2.import_bundle_from_json(lr_stix.bundle([obs, *reports]), update=True)
-    return len(reports)
+    job["total"] = want
+    obs = lr_stix.observable(search.query)
+    found, page_no = first, 1
+    while job["done"] < want and found["items"]:
+        posts = [p for p in found["items"] if p.get("id")][: want - job["done"]]
+        posts = [leakradar.post(key, str(p["id"])) if p.get("truncated") else p for p in posts]
+        reports = [lr_stix.post_report(p, [obs.id], reveal) for p in posts]
+        api.stix2.import_bundle_from_json(lr_stix.bundle([obs, *reports]), update=True)
+        job["done"] += len(reports)
+        if job["done"] >= want or len(found["items"]) < leakradar.SAVE_PAGE:
+            break  # enough, or the last page
+        page_no += 1
+        found = leakradar.dark_web_search(key, search, page_no, leakradar.SAVE_PAGE)
+    return job["done"]
 
 
 SNAPSHOT = "inventory.json"  # the Upgrade check's saved snapshot, in the settings volume (#167)
@@ -830,36 +913,52 @@ def handler(app: App):
             key_file = (app.setup or {}).get("leakradar")
             if not (key_file and self._still_admin(s)):  # not shown, not there
                 return self._send(404, page(lang, "404", "<p>404</p>"))
-            query = parse_qs(urlparse(self.path).query).get("q", [""])[0].strip()
-            found, error = None, ""
-            if query:
-                try:
-                    found = leakradar.dark_web_search(leakradar.read_key(key_file), query)
-                except rules.FormError as e:
-                    error = t(str(e), lang)
-                except leakradar.LeakRadarError as e:
-                    error = t("settings.setup.leakradar_error", lang, error=e)
-            self._send(200, search_page(s, lang, query, found, error))
+            form, key = parse_qs(urlparse(self.path).query), leakradar.read_key(key_file)
+            search, found, error, sources, points = None, None, "", [], None
+            try:
+                sources, points = leakradar.dark_web_sources(key), leakradar.points(key)
+                if form.get("q"):
+                    search = leakradar.search_from(form)
+                    found = leakradar.dark_web_search(key, search)
+            except rules.FormError as e:
+                error = t(str(e), lang)
+            except leakradar.LeakRadarError as e:
+                error = t("settings.setup.leakradar_error", lang, error=e)
+            self._send(200, search_page(s, lang, search, found, error, sources, points))
 
         def _save_search(self, form: dict, s: dict, lang: str) -> None:
+            """Save in the background (up to 1,000 posts can take minutes); the tab shows it."""
             key_file = (app.setup or {}).get("leakradar")
             if not (key_file and self._still_admin(s)):
                 log.warning("SEARCH SAVE refused for %s (not an OpenCTI admin)", s["name"])
                 return self._send(403, page(lang, "403", "<p>403</p>"))
-            query = (form.get("q") or [""])[0].strip()
             try:
-                n = save_search(s["api"], leakradar.read_key(key_file), query,
-                                app.setup.get("reveal_url", ""), datetime.now(UTC))  # fmt: skip
-                log.warning("SEARCH SAVE by %s: %r (%d posts)", s["name"], query, n)
-                s["flash"] = ("msg", t("settings.search.saved", lang, q=query, n=n))
+                search = leakradar.search_from(form)
             except rules.FormError as e:
                 s["flash"] = ("err", t(str(e), lang))
-            except leakradar.LeakRadarError as e:
-                s["flash"] = ("err", t("settings.setup.leakradar_error", lang, error=e))
-            except Exception as e:  # OpenCTI refused the import: say so, never the body
-                log.error("SEARCH SAVE failed: %s", type(e).__name__)
-                s["flash"] = ("err", t("settings.error.opencti", lang, error=type(e).__name__))
-            self._redirect(to="/search?" + urlencode({"q": query}))
+                return self._redirect(to="/search")
+            back = "/search?" + urlencode({"q": search.query})
+            if (s.get("save_job") or {}).get("state") == "running":
+                s["flash"] = ("err", t("settings.search.job.busy", lang))
+                return self._redirect(to=back)
+            job = s["save_job"] = {"q": search.query, "done": 0, "total": 0, "state": "running",
+                                   "error": ""}  # fmt: skip
+            key, api, who = leakradar.read_key(key_file), s["api"], s["name"]
+            reveal = app.setup.get("reveal_url", "")
+
+            def work() -> None:
+                try:
+                    n = save_search(api, key, search, reveal, job)
+                    job["state"] = "done"
+                    log.warning("SEARCH SAVE by %s: %r (%d posts)", who, search.query, n)
+                except rules.FormError as e:
+                    job.update(state="failed", error=t(str(e), lang))
+                except Exception as e:  # LeakRadar or OpenCTI: say which, never a body
+                    job.update(state="failed", error=type(e).__name__)
+                    log.error("SEARCH SAVE by %s failed: %s", who, type(e).__name__)
+
+            threading.Thread(target=work, daemon=True).start()
+            self._redirect(to=back)
 
         def _still_admin(self, s: dict) -> bool:
             """Asked of OpenCTI each time: an admin right taken away mid-session counts at once."""

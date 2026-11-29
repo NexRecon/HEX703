@@ -163,15 +163,49 @@ def test_a_post_is_read_by_its_id_fully_encoded_in_one_path_segment():
         leakradar.post(KEY, "a", session=Session(body=["not a post"]))
 
 
-def test_dark_web_search_posts_only_the_query_and_refuses_bad_words():
+def test_dark_web_search_builds_the_request_from_its_options():
     s = Session(body={"items": [], "total": 0})
-    assert leakradar.dark_web_search(KEY, " corp ", session=s) == {"items": [], "total": 0}
+    leakradar.dark_web_search(KEY, leakradar.Search("corp"), session=s)
     ((method, url, kw),) = s.calls
-    assert (method, url) == ("POST", "https://api.leakradar.io/search/dark-web?page_size=25")
-    assert kw["json"] == {"query": "corp"}
-    for bad in ["x", "a" * 255, "a\nb"]:
-        with pytest.raises(FormError):
-            leakradar.dark_web_search(KEY, bad, session=s)
-    assert len(s.calls) == 1
+    assert method == "POST" and kw["json"] == {"query": "corp"}
+    assert url == ("https://api.leakradar.io/search/dark-web?page=1&page_size=25"
+                   "&sort_by=ingested_at&sort_order=desc")  # fmt: skip
+    full = leakradar.Search("x y", "author", "2026-01-01", "2026-02-01", ("A", "B c"), "published")
+    leakradar.dark_web_search(KEY, full, page=3, page_size=100, session=s)
+    method, url, kw = s.calls[1]
+    assert kw["json"] == {"author": "x y"}
+    assert "page=3&page_size=100&sort_by=published_at" in url
+    assert "date_from=2026-01-01T00%3A00%3A00Z&date_to=2026-02-01T23%3A59%3A59Z" in url
+    assert url.endswith("&sources=A%2CB+c")
     with pytest.raises(leakradar.LeakRadarError):
-        leakradar.dark_web_search(KEY, "corp", session=Session(body=["no"]))
+        leakradar.dark_web_search(KEY, leakradar.Search("corp"), session=Session(body=["no"]))
+
+
+BAD_FORMS = [
+    {"q": ["x"]},
+    {"q": ["a\nb"]},
+    {"q": ["corp"], "field": ["body"]},
+    {"q": ["corp"], "sort": ["oldest"]},
+    {"q": ["corp"], "count": ["5000"]},
+    {"q": ["corp"], "from": ["01/02/2026"]},
+    {"q": ["corp"], "source": ["x" * 101]},
+    {"q": ["corp"], "source": [str(n) for n in range(21)]},
+]
+
+
+@pytest.mark.parametrize("form", BAD_FORMS)
+def test_bad_search_options_are_refused_before_any_call(form):
+    with pytest.raises(FormError):
+        leakradar.search_from(form)
+
+
+def test_search_options_from_a_form_and_how_many_a_save_takes():
+    s = leakradar.search_from({"q": [" syria "], "source": ["A", "A", " B "], "count": ["all"]})
+    assert s == leakradar.Search("syria", sources=("A", "B"), count="all")
+    assert s.wanted(320) == 320 and s.wanted(5000) == leakradar.SAVE_CAP
+    assert leakradar.Search("x", count="100").wanted(30) == 30
+
+
+def test_the_forum_list():
+    s = Session(body={"sources": [{"name": "Forum B", "count": 2}, {"name": "Cracked"}, {"x": 1}]})
+    assert leakradar.dark_web_sources(KEY, session=s) == ["Cracked", "Forum B"]
