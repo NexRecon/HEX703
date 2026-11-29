@@ -150,9 +150,23 @@ sudo docker compose -f deploy/docker-compose.yml build    # our images, on the n
 sudo docker compose -f deploy/docker-compose.yml up -d --wait --wait-timeout 600
 ```
 
-Before and after, list what we set up inside OpenCTI (dashboards, labels, users, groups,
-connectors, streams, retention rules, counts by label) and compare. Done for 7.261127.0 (#157):
-nothing changed but the version.
+Before and after, list what we set up inside OpenCTI and compare (`deploy/inventory.sh`, #165):
+
+```bash
+sudo deploy/inventory.sh save backups/inventory-before.json      # before the backup and the bump
+# ... backup, bump, pull, build, up (above) ...
+sudo deploy/inventory.sh compare backups/inventory-before.json   # after: exit 1 if anything was lost
+```
+
+It lists dashboards (name, widget count, manifest checksum), labels, users and their groups,
+groups and their Home dashboard, roles, connectors, live streams, retention rules and
+notification triggers, and counts reports, notes, vulnerabilities, intrusion sets, malware,
+indicators and our labels. `removed` lines and `shrank` counts are problems (exit 1; exit 2 means the check could not
+run). A count can also shrink because a retention rule deleted old data on purpose
+(`deploy/retention.sh`); read it before calling it a loss. `added` and `grew`
+are new data arriving and are fine. A dashboard edited between the two runs shows as one
+`removed` and one `added` line. The file lists user e-mails, so it is written 600. Done for 7.261127.0 (#157): nothing changed but
+the version.
 
 ## Known
 
