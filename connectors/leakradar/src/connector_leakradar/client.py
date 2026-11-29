@@ -1,8 +1,9 @@
 """LeakRadar API client: free reads only. Ported from hex-platform collectors/leakradar.
 
-Spending points is impossible by design (#10): the only transport is a GET with no body,
-its path must be one of FREE_PATHS, and a parameter naming unlock is refused before any
-request is built. There is no unlock, export or monitor-changing call to reach.
+Spending points is impossible by design (#10): a GET's path must be one of FREE_PATHS, the
+only POST is the dark web search (FREE_POSTS, #149: checked to spend 0 points), and a
+parameter naming unlock is refused before any request is built. There is no unlock, export or
+monitor-changing call to reach.
 LeakRadar can still unlock on its own side when a monitor has auto_unlock on; the dry run
 warns about those (see __main__).
 
@@ -24,6 +25,7 @@ FREE_PATHS = [
     re.compile(p)
     for p in (r"/notifications", r"/notification_runs", r"/notification_runs/\d+/items")
 ]
+FREE_POSTS = ["/search/dark-web"]  # a search: returns posts, unlocks nothing
 
 
 class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
@@ -65,21 +67,26 @@ class LeakRadarClient:
         self.retries = retries
         self._open = opener or _NO_REDIRECTS.open  # injectable: tests never touch the network
 
-    def _get(self, path: str, params: dict | None = None):
-        params = params or {}
-        if not any(p.fullmatch(path) for p in FREE_PATHS):
-            raise SpendRefused(f"refusing GET {path}: not a free LeakRadar read")
-        if any("unlock" in k.lower() for k in params):
-            raise SpendRefused(f"refusing GET {path}: unlock parameter")
+    def _get(self, path: str, params: dict | None = None, body: dict | None = None):
+        """A free read: GET on FREE_PATHS, or, with a body, POST on FREE_POSTS."""
+        params, method = params or {}, "GET" if body is None else "POST"
+        allowed = path in FREE_POSTS if body is not None else any(
+            p.fullmatch(path) for p in FREE_PATHS)  # fmt: skip
+        if not allowed:
+            raise SpendRefused(f"refusing {method} {path}: not a free LeakRadar read")
+        if any("unlock" in k.lower() for k in [*params, *(body or {})]):
+            raise SpendRefused(f"refusing {method} {path}: unlock parameter")
         url = f"{self.base_url}{path}"
         if params:
             url += "?" + urllib.parse.urlencode(params)
         request = urllib.request.Request(
             url,
-            method="GET",
+            method=method,
+            data=None if body is None else json.dumps(body).encode("utf-8"),
             headers={
                 "Authorization": f"Bearer {self._token}",
                 "Accept": "application/json",
+                "Content-Type": "application/json",
                 "User-Agent": USER_AGENT,
             },
         )
@@ -93,13 +100,15 @@ class LeakRadarClient:
                 if e.code == 401:
                     raise LeakRadarError("LeakRadar rejected the token (401)", 401) from None
                 if e.code < 500 and e.code != 429:  # 3xx too: redirects are refused
-                    raise LeakRadarError(f"LeakRadar GET {path}: {e.code}", e.code) from None
+                    raise LeakRadarError(f"LeakRadar {method} {path}: {e.code}", e.code) from None
                 last = f"HTTP {e.code}"
             except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
                 last = type(e).__name__
             if attempt < self.retries - 1:
                 time.sleep(2**attempt)
-        raise LeakRadarError(f"LeakRadar GET {path} failed after {self.retries} tries ({last})")
+        raise LeakRadarError(
+            f"LeakRadar {method} {path} failed after {self.retries} tries ({last})"
+        )
 
     def notifications(self) -> list[dict]:
         """The account's monitors (what LeakRadar watches), with their auto_unlock setting."""
@@ -134,3 +143,8 @@ class LeakRadarClient:
             if not data["items"] or len(items) >= data["total"]:
                 return items
             page += 1
+
+    def dark_web_search(self, query: str, page_size: int = 25) -> dict:
+        """The newest dark web posts that mention `query` (by when LeakRadar indexed them: many
+        posts have no publish date). {"items": [...], "total": n}. Free."""
+        return self._get("/search/dark-web", {"page_size": page_size}, {"query": query})

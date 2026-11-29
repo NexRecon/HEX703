@@ -138,5 +138,31 @@ def report(run: dict, items: list[dict], reveal: str = "") -> list:
     ]
 
 
+def search_report(value: str, entity_id: str, found: dict, reveal: str, day: str) -> stix2.Report:
+    """An on-demand dark web search (#149) as a Report on the searched entity. Same name on the
+    same day gives the same id, so a second click that day updates the Report."""
+    posts = found.get("items") or []
+    name = f"LeakRadar dark web search: {value}"
+    description = "\n".join(
+        [
+            f"{found.get('total', len(posts))} dark web posts mention '{value}' (LeakRadar "
+            f"search on {day}); the newest {len(posts)} by indexing date:",
+            "",
+            *[line({**p, "item_type": "dark_web"}, reveal) for p in posts],
+        ]
+    )
+    return stix2.Report(
+        id=pycti.Report.generate_id(name, day),
+        name=name,
+        published=f"{day}T00:00:00Z",
+        description=description,
+        report_types=["threat-report"],
+        labels=[LABEL],
+        created_by_ref=AUTHOR.id,
+        object_refs=[entity_id],
+        object_marking_refs=AMBER,
+    )
+
+
 def bundle(objects: list) -> str:
     return stix2.Bundle(objects=[AUTHOR, *objects], allow_custom=True).serialize()

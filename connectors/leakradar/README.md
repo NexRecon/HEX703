@@ -32,6 +32,8 @@ our account.
 | Free-read client | #10 |
 | Alerts to OpenCTI as reports | #11 |
 | Dark web posts with redacted text | #139 |
+| Full-post link to the settings page | #145 |
+| Enrichment > LeakRadar dark web (on-demand search) | #149 |
 | Score against the watchlist | #12 |
 | Paid unlocks on analyst approval, daily cap, ledger | #56 |
 
@@ -57,6 +59,30 @@ our account.
 |---|---|---|
 | `LEAKRADAR_POLL_MINUTES` | `60` | minutes between passes |
 | `LEAKRADAR_FIRST_RUN_DAYS` | `60` | how many days of alerts the first pass sends |
+
+## On-demand dark web search (#149)
+
+In OpenCTI, open a Domain-Name, Email-Addr, Text or Organization, then **Enrichment** (the
+cloud icon) > **LeakRadar dark web**. It searches LeakRadar's dark web index for the value, which
+is free: a search unlocks nothing. It sends back one Report on that entity,
+`LeakRadar dark web search: <value>`. The Report lists the newest posts the same way as the
+dark-web lines above, with redacted snippets and full post links. A second click the same day
+updates the same Report. An entity marked TLP:RED, TLP:AMBER+STRICT or PAP:RED is never sent
+to LeakRadar. It runs only
+when clicked (`auto` off).
+
+It is the `connector-leakradar-darkweb` service, with the same image and its own OpenCTI user in
+OpenCTI's Connectors group (an enrichment connector must register, which our connector role
+cannot):
+
+```bash
+deploy/connector-user.sh --official leakradar-darkweb   # writes secrets/connector_leakradar-darkweb.env
+sudo docker compose -f deploy/docker-compose.yml up -d connector-leakradar-darkweb
+```
+
+| Setting (`deploy/.env`) | Default | Meaning |
+|---|---|---|
+| `LEAKRADAR_DARKWEB_MAX` | `25` | newest posts listed per click (max 100) |
 
 The connector keeps the send time of the newest alert it sent in its `leakradarstate` volume,
 so a restart sends no old alerts again. Find the reports in OpenCTI: Analyses > Reports, label
