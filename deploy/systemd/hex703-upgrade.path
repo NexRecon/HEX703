@@ -1,0 +1,11 @@
+[Unit]
+Description=HEX703: run an update check or upgrade the settings page asked for (deploy/upgrade.sh, #170)
+
+[Path]
+# the Upgrade tab writes this file; deploy/upgrade.sh reads it, deletes it and runs it
+# @REPO@ is replaced with the repo path at install time (docs/runbook.md, Upgrade OpenCTI)
+PathChanged=@REPO@/deploy/upgrade/request
+Unit=hex703-upgrade.service
+
+[Install]
+WantedBy=multi-user.target

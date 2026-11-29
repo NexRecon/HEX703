@@ -55,6 +55,8 @@ jobs:
         run: deploy/test-alert.sh
       - name: inventory tests
         run: deploy/test-inventory.sh
+      - name: upgrade tests
+        run: deploy/test-upgrade.sh
       - name: Compose file is valid with the example settings
         run: |
           cp deploy/.env.example deploy/.env
