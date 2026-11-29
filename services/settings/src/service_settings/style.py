@@ -93,6 +93,7 @@ border-color:var(--accent);color:var(--text)}
 .status-pill.bad{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 50%,transparent)}
 .row{display:flex;gap:10px;flex-wrap:wrap} .row form{margin:0}
 .add .wide{grid-column:span 2}
+.stack+.add,.add+.add{margin-top:20px}
 @media (max-width:700px){.chan{grid-template-columns:1fr}}
 """
 
