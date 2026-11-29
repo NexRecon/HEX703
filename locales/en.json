@@ -179,5 +179,19 @@
   "settings.setup.done.leakradar_on": "Monitor {name} switched on.",
   "settings.setup.done.leakradar_off": "Monitor {name} switched off.",
   "settings.setup.done.leakradar_key": "LeakRadar key replaced. Restart connector-leakradar so it uses the new key.",
-  "settings.setup.error.leakradar_key": "That is not a LeakRadar API key (one line, no spaces)."
+  "settings.setup.error.leakradar_key": "That is not a LeakRadar API key (one line, no spaces).",
+  "settings.setup.leakradar_watch": "Add a dark web watch (a company, domain, name or word)",
+  "settings.setup.leakradar_watch_add": "Add watch",
+  "settings.setup.done.leakradar_watch": "Dark web watch added for {term}. LeakRadar checks it from now on; new posts reach OpenCTI as reports.",
+  "settings.setup.error.leakradar_term": "A watch term is 2 to 254 characters on one line.",
+  "settings.setup.error.leakradar_no_channel": "Your LeakRadar account has no alert channel. Add one on leakradar.io first.",
+  "settings.setup.error.leakradar_watched": "That term is already watched.",
+  "settings.post.title": "Dark web post",
+  "settings.post.warning": "Full post, not redacted: it may contain live credentials. Do not copy it into reports, tickets or chats.",
+  "settings.post.author": "Author",
+  "settings.post.source_name": "Source",
+  "settings.post.target": "Target",
+  "settings.post.published_at": "Published",
+  "settings.post.ingested_at": "Seen by LeakRadar",
+  "settings.post.source_ref": "Original address"
 }
