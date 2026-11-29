@@ -112,7 +112,7 @@ def post(key: str, post_id: str, session=requests) -> dict:
     """One dark web post in full, for the reveal page: shown, never stored."""
     if not key:
         raise FormError("settings.setup.leakradar_key_unset")
-    if not POST_ID.fullmatch(post_id):
+    if not POST_ID.fullmatch(post_id) or post_id in (".", ".."):  # dot segments stay unencoded
         raise FormError("settings.error.unknown")
     segment = urllib.parse.quote(post_id, safe="")  # fully encoded: "/" or ".." stay inside
     found = _call(key, "GET", f"/search/dark-web/post/{segment}", session=session)

@@ -156,7 +156,7 @@ def test_a_post_is_read_by_its_id_fully_encoded_in_one_path_segment():
     )
     leakradar.post(KEY, "../profile", session=s)  # stays inside the post path
     assert s.calls[1][1].endswith("/search/dark-web/post/..%2Fprofile")  # fmt: skip
-    for bad in ["", "a b", "a\nb", "x" * 513, chr(0x661)]:
+    for bad in ["", ".", "..", "a b", "a\nb", "x" * 513, chr(0x661)]:
         with pytest.raises(FormError):
             leakradar.post(KEY, bad, session=Session(body={}))
     with pytest.raises(leakradar.LeakRadarError):
