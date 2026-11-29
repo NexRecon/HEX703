@@ -1,0 +1,8 @@
+[Unit]
+Description=HEX703 daily update check (deploy/upgrade.sh check)
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=@REPO@/deploy/upgrade.sh check

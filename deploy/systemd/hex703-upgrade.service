@@ -1,0 +1,11 @@
+[Unit]
+Description=HEX703 update check or OpenCTI upgrade requested from the settings page (deploy/upgrade.sh)
+Requires=docker.service
+After=docker.service
+OnFailure=hex703-alert@%n.service
+
+[Service]
+Type=oneshot
+# @REPO@ is replaced with the repo path at install time (docs/runbook.md, Upgrade OpenCTI)
+ExecStart=@REPO@/deploy/upgrade.sh --from-request
+TimeoutStartSec=2h

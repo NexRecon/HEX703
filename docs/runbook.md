@@ -169,6 +169,37 @@ are new data arriving and are fine. A dashboard edited between the two runs show
 check as two buttons (#167). Done for 7.261127.0 (#157): nothing changed but
 the version.
 
+### One-click update from the settings page (#170)
+
+The settings page's **Upgrade** tab writes a request file, and a root job on the server
+(`deploy/upgrade.sh`) does the work. The page can only ask for `check` or for the **tested**
+version: `OPENCTI_VERSION` in `origin/main`'s `deploy/.env.example`, which CI's compat check
+passed and our add-ons are pinned to. A newer OpenCTI on Docker Hub needs that version-bump PR
+first (as #157). Install once:
+
+```bash
+install -d -m 700 deploy/upgrade        # as the deploy user: the settings page writes the request here
+for u in hex703-upgrade.path hex703-upgrade.service hex703-upgrade-check.service hex703-upgrade-check.timer; do
+  sed "s|@REPO@|$PWD|" deploy/systemd/$u | sudo tee /etc/systemd/system/$u >/dev/null
+done
+sudo systemctl daemon-reload && sudo systemctl enable --now hex703-upgrade.path hex703-upgrade-check.timer
+sudo systemctl start hex703-upgrade-check.service   # first check now
+```
+
+`deploy/upgrade.sh upgrade <X.Y.Z>` runs these steps in order, each one shown in the tab and logged in
+`deploy/upgrade/upgrade.log`:
+1. git pull (as the deploy user);
+2. inventory save;
+3. backup (the stack is down for a few minutes);
+4. set `OPENCTI_VERSION`;
+5. pull images, build ours, start the stack;
+6. inventory compare.
+
+It refuses any version but the tested one, and any version not newer than the running one. It
+never rolls back on its own. If a step fails, the tab shows which one. To go back, restore the
+backup it made: `sudo deploy/restore.sh backups/<time> --yes` with `OPENCTI_VERSION` set back.
+The same job runs by hand: `sudo deploy/upgrade.sh check`, `sudo deploy/upgrade.sh upgrade <X.Y.Z>`.
+
 ## Known
 
 - `-lts` image tags need a paid license (`LTS_REQUIRED_ACTIVATION`); use regular releases (D12).
