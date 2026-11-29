@@ -58,9 +58,18 @@ What it can do, and nothing more:
 - **LeakRadar** (#137): the account's monitors (label, type, dataset, on or off, and a warning
   when auto unlock is on, since LeakRadar then spends points by itself), an **on/off switch** per
   monitor, and the points left. Replace the LeakRadar key the same way as the bot token: the
-  page shows only whether a key is set. The page makes three LeakRadar calls and no other:
-  `GET /notifications`, `GET /profile` and `PATCH /notifications/<id>/active`. None of them
-  spends points. After replacing the key, restart `connector-leakradar` (button below).
+  page shows only whether a key is set. After replacing the key, restart `connector-leakradar`
+  (button below).
+  **Add a dark web watch** (#143): a company, domain, name or word. It becomes a LeakRadar
+  `dark_web` monitor on the account's first alert channel, with auto unlock always off; new posts
+  that mention it reach OpenCTI as reports.
+  **Reveal a full post** (#143): `/leakradar/post?id=<post id>` shows one dark web post in full,
+  not redacted, read live from LeakRadar. It is admins only, never stored or cached, and each
+  reveal is logged (`REVEAL by <user>: LeakRadar dark web post <id>`). OpenCTI keeps only the
+  redacted snippet.
+  The page makes these LeakRadar calls and no other, and none spends points:
+  `GET /notifications`, `GET /profile`, `PATCH /notifications/<id>/active`,
+  `GET /notification_methods`, `POST /notifications` and `GET /search/dark-web/post/<id>`.
 - **Test message:** sends the test message to every destination, in the `ALERT_LANG`
   languages, with the saved channels and token. The result per destination is in the settings
   service log.

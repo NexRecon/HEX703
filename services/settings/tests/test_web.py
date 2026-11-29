@@ -514,3 +514,56 @@ def test_leakradar_unreachable_keeps_the_setup_tab_working(setup_server, monkeyp
     cookie, _, _ = sign_in(port, ADMIN)
     page = call(port, "GET", "/setup", cookie=cookie)[2]
     assert "LeakRadar cannot be reached" in page and "Alert channels" in page
+
+
+def test_an_admin_adds_a_dark_web_watch_and_errors_are_shown(setup_server, monkeypatch, caplog):
+    port, chans, _, _ = setup_server
+    (chans.parent / "leakradar_token").write_text("lr_old_key_not_real_0123456789abc\n")
+    monkeypatch.setattr(web.leakradar, "monitors", lambda key: [])
+    monkeypatch.setattr(web.leakradar, "points", lambda key: 1)
+    added = []
+    monkeypatch.setattr(web.leakradar, "add_dark_web_watch", lambda key, term: added.append(term))
+    cookie, _, _ = sign_in(port, ADMIN)
+    page = call(port, "GET", "/setup", cookie=cookie)[2]
+    assert 'action="/setup/leakradar/watch"' in page
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    with caplog.at_level("INFO"):
+        call(port, "POST", "/setup/leakradar/watch", {"csrf": csrf, "term": " corp "}, cookie)
+    assert added == ["corp"] and "Dark web watch added for corp" in call(
+        port, "GET", "/setup", cookie=cookie)[2]  # fmt: skip
+    assert "SETUP by boss: LeakRadar dark web watch added: corp" in caplog.text
+
+    def refused(key, term):
+        raise web.leakradar.LeakRadarError("LeakRadar POST /notifications: HTTP 422", 422)
+
+    monkeypatch.setattr(web.leakradar, "add_dark_web_watch", refused)
+    call(port, "POST", "/setup/leakradar/watch", {"csrf": csrf, "term": "corp"}, cookie)
+    assert "HTTP 422" in call(port, "GET", "/setup", cookie=cookie)[2]
+
+
+POST = {"id": "p_1", "title": "Selling corp access", "author": "seller01",
+        "source_name": "Forum A", "content": "jdoe@corp.example:Summer2026! <b>x</b>"}  # fmt: skip
+
+
+def test_an_admin_reveals_a_full_post_and_it_is_logged(setup_server, monkeypatch, caplog):
+    port, chans, _, _ = setup_server
+    (chans.parent / "leakradar_token").write_text("lr_old_key_not_real_0123456789abc\n")
+    asked = []
+    monkeypatch.setattr(web.leakradar, "post", lambda key, pid: asked.append(pid) or POST)
+    cookie, _, _ = sign_in(port, ADMIN)
+    with caplog.at_level("INFO"):
+        status, headers, body = call(port, "GET", "/leakradar/post?id=p_1", cookie=cookie)
+    assert status == 200 and asked == ["p_1"]
+    assert "Summer2026!" in body and "&lt;b&gt;x&lt;/b&gt;" in body and "seller01" in body
+    assert "REVEAL by boss: LeakRadar dark web post p_1" in caplog.text
+    assert "Summer2026" not in caplog.text
+
+
+def test_reveal_is_admins_only_and_takes_a_plain_post_id(setup_server):
+    port, chans, _, _ = setup_server
+    (chans.parent / "leakradar_token").write_text("lr_old_key_not_real_0123456789abc\n")
+    cookie, _, _ = sign_in(port)  # an analyst
+    assert call(port, "GET", "/leakradar/post?id=p_1", cookie=cookie)[0] == 404
+    admin, _, _ = sign_in(port, ADMIN)
+    assert call(port, "GET", "/leakradar/post?id=../profile", cookie=admin)[0] == 404
+    assert call(port, "GET", "/leakradar/post", cookie=admin)[0] == 404

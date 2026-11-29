@@ -346,6 +346,10 @@ if on else "settings.setup.leakradar_switch_on")}</button></form>""")  # fmt: sk
             none = f'<p class="hint">{tx("settings.setup.leakradar_none")}</p>'
             state = (f'<p>{tx("settings.setup.leakradar_points", n=left)}</p>'
                      f'<div class="stack">{"".join(rows) or none}</div>')  # fmt: skip
+        state += f"""<form method="post" action="/setup/leakradar/watch" class="add">{hidden}
+<div class="wide"><label class="field" for="lrwatch">{tx("settings.setup.leakradar_watch")}</label>
+<input id="lrwatch" name="term" minlength="2" maxlength="254" required></div>
+<button class="btn">{tx("settings.setup.leakradar_watch_add")}</button></form>"""
     return f"""<section class="card"><h2>{tx("settings.setup.leakradar")}</h2>
 <p class="hint">{tx("settings.setup.leakradar_help")}</p>
 <p><span class="status-pill {pill[0]}">{tx(pill[1])}</span></p>{state}
@@ -353,6 +357,26 @@ if on else "settings.setup.leakradar_switch_on")}</button></form>""")  # fmt: sk
 <div class="wide"><label class="field" for="lrkey">{tx("settings.setup.leakradar_key_new")}</label>
 <input id="lrkey" type="password" name="key" autocomplete="off" required></div>
 <button class="btn">{tx("settings.setup.leakradar_key_replace")}</button></form></section>"""
+
+
+POST_FIELDS = ("author", "source_name", "target", "published_at", "ingested_at", "source_ref")
+
+
+def post_page(s: dict, lang: str, post: dict | None, error: str = "") -> str:
+    """One dark web post in full (#143). Shown, never stored; the link is text, not a link, so
+    nobody lands on a forum by a stray click."""
+    if post is None:
+        body = f'<section class="card"><p class="err">{_e(error)}</p></section>'
+        return page(lang, t("settings.post.title", lang), body, s)
+    rows = "".join(
+        f"<dt>{t('settings.post.' + f, lang)}</dt><dd>{_e(post[f])}</dd>"
+        for f in POST_FIELDS if post.get(f) not in (None, "")
+    )  # fmt: skip
+    body = f"""<section class="card"><h2>{_e(post.get("title") or post.get("id"))}</h2>
+<p class="err">{t("settings.post.warning", lang)}</p><dl>{rows}</dl>
+<pre style="white-space:pre-wrap;overflow-wrap:anywhere">{_e(post.get("content") or "")}</pre>
+</section>"""
+    return page(lang, t("settings.post.title", lang), body, s)
 
 
 def setup_page(app: App, s: dict, lang: str) -> str:
@@ -465,7 +489,7 @@ def handler(app: App):
                 return self._send(421, page(lang, "421", "<p>421</p>"))
             set_lang = {"Set-Cookie": f"hex703_lang={lang}; Path=/; SameSite=Strict"}
             path = urlparse(self.path).path
-            if path not in ("/", "/health", "/setup"):
+            if path not in ("/", "/health", "/setup", "/leakradar/post"):
                 return self._send(404, page(lang, "404", "<p>404</p>"))
             s = app.session(self._cookie(COOKIE))
             if not s:
@@ -474,6 +498,8 @@ def handler(app: App):
                 if not (app.setup and self._still_admin(s)):  # not shown, not there
                     return self._send(404, page(lang, "404", "<p>404</p>"))
                 return self._send(200, setup_page(app, s, lang), set_lang)
+            if path == "/leakradar/post":
+                return self._reveal(s, lang)
             if path == "/health":
                 try:
                     body = health_page(s, lang, read_health(app.health_file), app.wall())
@@ -551,6 +577,22 @@ def handler(app: App):
                 return t("settings.done.unwatched", lang, value=term["value"])
             raise rules.FormError("settings.error.unknown")
 
+        def _reveal(self, s: dict, lang: str) -> None:
+            """A dark web post in full, for admins: logged with who opened which post."""
+            key_file = (app.setup or {}).get("leakradar")
+            if not (key_file and self._still_admin(s)):  # not shown, not there
+                return self._send(404, page(lang, "404", "<p>404</p>"))
+            post_id = parse_qs(urlparse(self.path).query).get("id", [""])[0]
+            try:
+                found = leakradar.post(leakradar.read_key(key_file), post_id)
+            except rules.FormError:
+                return self._send(404, page(lang, "404", "<p>404</p>"))
+            except leakradar.LeakRadarError as e:
+                error = t("settings.setup.leakradar_error", lang, error=e)
+                return self._send(502, post_page(s, lang, None, error))
+            log.warning("REVEAL by %s: LeakRadar dark web post %s", s["name"], post_id)
+            self._send(200, post_page(s, lang, found))
+
         def _still_admin(self, s: dict) -> bool:
             """Asked of OpenCTI each time: an admin right taken away mid-session counts at once."""
             try:
@@ -573,6 +615,9 @@ def handler(app: App):
                 s["flash"] = ("err", t(str(e), lang))
             except ChannelError as e:
                 s["flash"] = ("err", t("settings.setup.error.file", lang, error=e))
+            except leakradar.LeakRadarError as e:  # method, path and HTTP status only
+                log.error("SETUP %s failed: %s", path, e)
+                s["flash"] = ("err", t("settings.setup.leakradar_error", lang, error=e))
             except Exception as e:  # never the message: it could hold a path or a URL
                 log.error("SETUP %s failed: %s", path, type(e).__name__)
                 s["flash"] = ("err", t("settings.setup.error.failed", lang, error=type(e).__name__))
@@ -610,6 +655,11 @@ def handler(app: App):
                             f"LeakRadar monitor {one('id')} switched on")  # fmt: skip
                 return (t("settings.setup.done.leakradar_off", lang, name=name),
                         f"LeakRadar monitor {one('id')} switched off")  # fmt: skip
+            if path == "/setup/leakradar/watch" and cfg.get("leakradar"):
+                term = one("term").strip()
+                leakradar.add_dark_web_watch(leakradar.read_key(cfg["leakradar"]), term)
+                return (t("settings.setup.done.leakradar_watch", lang, term=term),
+                        f"LeakRadar dark web watch added: {term}")  # fmt: skip
             if path == "/setup/leakradar/key" and cfg.get("leakradar"):
                 leakradar.replace_key(cfg["leakradar"], one("key"))
                 return t("settings.setup.done.leakradar_key", lang), "LeakRadar key replaced"

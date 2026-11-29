@@ -1,8 +1,11 @@
 """LeakRadar in the Setup tab (#137): the account's monitors, a monitor's on/off switch, the
-points left, and the API key (replaced, never read back to the page).
+points left, and the API key (replaced, never read back to the page). #143: adding a dark web
+watch, and one dark web post read in full for the reveal page.
 
-Only these three LeakRadar calls exist here, and none spends points (LeakRadar API 1.0.0):
-GET /notifications, GET /profile, PATCH /notifications/{id}/active {"is_active": bool}.
+Only these LeakRadar calls exist here, and none spends points (LeakRadar API 1.0.0):
+GET /notifications, GET /profile, PATCH /notifications/{id}/active {"is_active": bool},
+GET /notification_methods, POST /notifications (type dark_web, auto_unlock false),
+GET /search/dark-web/post/{id}.
 Redirects are not followed (they would carry the key elsewhere), and no error message holds a
 response body or the key.
 """
@@ -18,8 +21,13 @@ BASE_URL = "https://api.leakradar.io"
 KEY = re.compile(r"[A-Za-z0-9._~+/=-]{20,512}")  # one token, no space or line break
 
 
+POST_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")  # a dark web post id: one path segment
+
+
 class LeakRadarError(RuntimeError):
-    pass
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
 
 
 def _call(key: str, method: str, path: str, body=None, session=requests):
@@ -29,8 +37,8 @@ def _call(key: str, method: str, path: str, body=None, session=requests):
                                      "Accept": "application/json"})  # fmt: skip
     except requests.RequestException as e:
         raise LeakRadarError(f"LeakRadar {method} {path}: {type(e).__name__}") from None
-    if r.status_code != 200:
-        raise LeakRadarError(f"LeakRadar {method} {path}: HTTP {r.status_code}")
+    if r.status_code not in (200, 201):
+        raise LeakRadarError(f"LeakRadar {method} {path}: HTTP {r.status_code}", r.status_code)
     try:
         return r.json()
     except ValueError:
@@ -76,3 +84,36 @@ def replace_key(path: str, value: str) -> None:
         raise FormError("settings.setup.error.leakradar_key")
     with setup.LOCK:
         setup.write_in_place(path, value + "\n")
+
+
+def add_dark_web_watch(key: str, term: str, session=requests) -> None:
+    """A dark_web monitor for `term`, alerting on the account's first channel. Never auto
+    unlock: a dark web hit costs nothing, and nothing here may spend points."""
+    term = term.strip()
+    if not key:
+        raise FormError("settings.setup.leakradar_key_unset")
+    if not 2 <= len(term) <= 254 or not term.isprintable():  # one line, no control characters
+        raise FormError("settings.setup.error.leakradar_term")
+    channels = _call(key, "GET", "/notification_methods", session=session)
+    if not isinstance(channels, list) or not channels or not isinstance(channels[0], dict):
+        raise FormError("settings.setup.error.leakradar_no_channel")
+    body = {"type": "dark_web", "method_id": channels[0].get("id"),
+            "filters": {"query": term}, "auto_unlock": False}  # fmt: skip
+    try:
+        _call(key, "POST", "/notifications", body, session=session)
+    except LeakRadarError as e:
+        if e.status == 409:
+            raise FormError("settings.setup.error.leakradar_watched") from None
+        raise
+
+
+def post(key: str, post_id: str, session=requests) -> dict:
+    """One dark web post in full, for the reveal page: shown, never stored."""
+    if not key:
+        raise FormError("settings.setup.leakradar_key_unset")
+    if not POST_ID.fullmatch(post_id):
+        raise FormError("settings.error.unknown")
+    found = _call(key, "GET", f"/search/dark-web/post/{post_id}", session=session)
+    if not isinstance(found, dict):
+        raise LeakRadarError("LeakRadar GET /search/dark-web/post: not a post")
+    return found

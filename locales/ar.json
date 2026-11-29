@@ -179,5 +179,19 @@
   "settings.setup.done.leakradar_on": "تم تشغيل المراقبة {name}.",
   "settings.setup.done.leakradar_off": "تم إيقاف المراقبة {name}.",
   "settings.setup.done.leakradar_key": "تم استبدال مفتاح LeakRadar. أعد تشغيل connector-leakradar ليستخدم المفتاح الجديد.",
-  "settings.setup.error.leakradar_key": "هذا ليس مفتاح LeakRadar (سطر واحد بلا مسافات)."
+  "settings.setup.error.leakradar_key": "هذا ليس مفتاح LeakRadar (سطر واحد بلا مسافات).",
+  "settings.setup.leakradar_watch": "إضافة مراقبة للويب المظلم (شركة أو نطاق أو اسم أو كلمة)",
+  "settings.setup.leakradar_watch_add": "إضافة مراقبة",
+  "settings.setup.done.leakradar_watch": "أُضيفت مراقبة الويب المظلم لـ {term}. يفحصها LeakRadar من الآن، وتصل المنشورات الجديدة إلى OpenCTI كتقارير.",
+  "settings.setup.error.leakradar_term": "كلمة المراقبة من 2 إلى 254 حرفًا في سطر واحد.",
+  "settings.setup.error.leakradar_no_channel": "لا توجد قناة تنبيه في حساب LeakRadar. أضف واحدة في leakradar.io أولًا.",
+  "settings.setup.error.leakradar_watched": "هذه الكلمة مراقَبة مسبقًا.",
+  "settings.post.title": "منشور من الويب المظلم",
+  "settings.post.warning": "المنشور كاملًا دون حجب: قد يحتوي على بيانات دخول صالحة. لا تنسخه إلى التقارير أو التذاكر أو المحادثات.",
+  "settings.post.author": "الكاتب",
+  "settings.post.source_name": "المصدر",
+  "settings.post.target": "الهدف",
+  "settings.post.published_at": "تاريخ النشر",
+  "settings.post.ingested_at": "رآه LeakRadar في",
+  "settings.post.source_ref": "العنوان الأصلي"
 }

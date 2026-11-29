@@ -106,3 +106,53 @@ def test_no_switch_without_a_key():
     with pytest.raises(FormError):
         leakradar.set_active("", "14914", True, session=s)
     assert s.calls == []
+
+
+class Calls(Session):
+    """Answers each call in turn from `answers`: (status, body)."""
+
+    def __init__(self, *answers):
+        super().__init__()
+        self.answers = list(answers)
+
+    def request(self, method, url, **kw):
+        self.status, self.body = self.answers.pop(0)
+        return super().request(method, url, **kw)
+
+
+def test_dark_web_watch_is_a_dark_web_monitor_that_never_auto_unlocks():
+    s = Calls((200, [{"id": 5, "type": "email"}, {"id": 6}]), (201, {"id": 99}))
+    leakradar.add_dark_web_watch(KEY, "  corp example ", session=s)
+    (m1, u1, _), (m2, u2, kw) = s.calls
+    assert (m1, u1) == ("GET", "https://api.leakradar.io/notification_methods")
+    assert (m2, u2) == ("POST", "https://api.leakradar.io/notifications")
+    assert kw["json"] == {"type": "dark_web", "method_id": 5,
+                          "filters": {"query": "corp example"}, "auto_unlock": False}  # fmt: skip
+
+
+@pytest.mark.parametrize("term", ["x", "a" * 255, "corp\nexample", "   "])
+def test_a_bad_watch_term_calls_nothing(term):
+    s = Calls()
+    with pytest.raises(FormError):
+        leakradar.add_dark_web_watch(KEY, term, session=s)
+    assert s.calls == []
+
+
+def test_watch_needs_a_channel_and_an_already_watched_term_is_said_plainly():
+    with pytest.raises(FormError, match="no_channel"):
+        leakradar.add_dark_web_watch(KEY, "corp", session=Calls((200, [])))
+    with pytest.raises(FormError, match="watched"):
+        leakradar.add_dark_web_watch(KEY, "corp", session=Calls((200, [{"id": 5}]), (409, {})))
+    with pytest.raises(FormError):
+        leakradar.add_dark_web_watch("", "corp", session=Calls())
+
+
+def test_a_post_is_read_by_a_plain_id_only():
+    s = Session(body={"id": "a_B-9", "content": "x"})
+    assert leakradar.post(KEY, "a_B-9", session=s)["content"] == "x"
+    assert s.calls[0][:2] == ("GET", "https://api.leakradar.io/search/dark-web/post/a_B-9")
+    for bad in ["", "../profile", "a/b", "a?b=1", "x" * 129]:
+        with pytest.raises(FormError):
+            leakradar.post(KEY, bad, session=Session(body={}))
+    with pytest.raises(leakradar.LeakRadarError):
+        leakradar.post(KEY, "a", session=Session(body=["not a post"]))
