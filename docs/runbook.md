@@ -179,8 +179,8 @@ passed and our add-ons are pinned to. A newer OpenCTI on Docker Hub needs that v
 first (as #157). Install once:
 
 ```bash
-install -d -m 700 deploy/upgrade/request   # as the deploy user: the only folder the settings page writes
-sudo install -d -m 755 -o root deploy/upgrade/state   # root writes status.json and upgrade.log; the page reads it
+sudo install -d -m 755 -o root deploy/upgrade deploy/upgrade/state   # root's: status.json, upgrade.log
+sudo install -d -m 700 -o "$USER" deploy/upgrade/request   # the only folder the settings page writes
 for u in hex703-upgrade.path hex703-upgrade.service hex703-upgrade-check.service hex703-upgrade-check.timer; do
   sed "s|@REPO@|$PWD|" deploy/systemd/$u | sudo tee /etc/systemd/system/$u >/dev/null
 done

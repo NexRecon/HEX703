@@ -132,7 +132,12 @@ run() {
   esac
 }
 
-[ "$plan" = 1 ] || install -d -m 755 -o "${HEX_STATE_OWNER:-root}" "$dir" # root-owned: the page cannot plant links
+if [ "$plan" = 0 ]; then # deploy/upgrade/ and state/ root-owned: nobody else can swap state/ for a link
+  [ "$(stat -c %u "$deploy/upgrade")" = "$(id -u "${HEX_STATE_OWNER:-root}")" ] && [ ! -L "$deploy/upgrade" ] ||
+    { echo "deploy/upgrade must be a root-owned folder (docs/runbook.md, One-click update)" >&2; exit 2; }
+  [ ! -L "$dir" ] || { echo "deploy/upgrade/state is a link: refused" >&2; exit 2; }
+  install -d -m 755 -o "${HEX_STATE_OWNER:-root}" "$dir"
+fi
 # one run at a time, and never during the nightly backup (its service takes the same lock)
 exec 9>"${HEX_UPGRADE_LOCK:-/run/hex703-stack.lock}"
 flock -w "${HEX_LOCK_WAIT:-7200}" 9 || { echo "the stack lock is busy" >&2; exit 1; }
@@ -142,13 +147,13 @@ if [ "${1:-}" = --from-request ]; then
   # Move it out of the page's folder first: rename never follows a link, and the page cannot
   # swap what root then reads. Only a small regular file is read.
   taken="$dir/.request.$$"
-  if [ "$plan" = 1 ]; then cp -P "$inbox/request" "$taken"; else mv -f -T "$inbox/request" "$taken"; fi
+  if [ "$plan" = 1 ]; then cp -P "$inbox/request" "$taken"; else mv -f -T "$inbox/request" "$taken" 2>/dev/null || exit 0; fi
   if [ -L "$taken" ] || [ ! -f "$taken" ] || [ "$(stat -c %s "$taken")" -gt 64 ]; then
-    rm -f "$taken"
+    rm -rf "$taken" # a folder too
     echo "refused request: not a small regular file" >&2
     exit 2
   fi
-  line=$(head -1 "$taken" | tr -d '\r')
+  line=$(head -c 64 "$taken" | head -1 | tr -d '\r') # never more than 64 bytes, even if it grows
   rm -f "$taken"
   [[ $line =~ ^(check|upgrade\ [0-9.]+)$ ]] || { echo "refused request: '$line'" >&2; exit 2; }
   # shellcheck disable=SC2086 # one or two words, checked above
