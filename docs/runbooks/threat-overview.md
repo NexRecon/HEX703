@@ -30,6 +30,7 @@ From the top:
 | ATT&CK techniques, most active threats (list), indicator types, KEV by severity | `uses` to attack patterns; threats by relationship count; indicators by observable type; CISA KEV CVEs by CVSS severity |
 | Latest HEX703 alerts | Alert notes, newest first |
 | Syria and its neighbours | Reports naming Syria (and those from Telegram), KEV CVEs named with Syria, threat links to Syria and its neighbours (Iraq, Israel, Jordan, Lebanon, Palestine, Saudi Arabia, Turkey, Iran, and the Middle East region), those threats and their techniques, and the watchlist terms (`hex-watch`) |
+| Leaks (LeakRadar) | Count of dark web findings (Reports labelled `dark-web`: dark web monitor alerts and Enrichment > LeakRadar dark web searches), count of all LeakRadar alerts (`leakradar`), and the newest dark web findings. Each finding's Report lists redacted posts with a *full post* link to the Settings reveal page (admins) |
 
 Names in the lists and rows in the tables open their OpenCTI page; bars and chart segments
 do not (OpenCTI's charts are not clickable).
@@ -43,6 +44,8 @@ do not (OpenCTI's charts are not clickable).
 - The Syria report counts fill when the Telegram collector or a feed links a report to the
   Syria country; keep Syria's English and Arabic names as aliases on the Country
   (`connectors/telegram/README.md`).
+- The Leaks counts and list fill from the LeakRadar connectors (`connectors/leakradar`): the
+  labels `leakradar` and `dark-web` are created by `deploy/connector-user.sh leakradar leakradar dark-web`.
 
 ## Known limits
 
