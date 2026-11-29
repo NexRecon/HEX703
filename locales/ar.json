@@ -204,5 +204,21 @@
   "settings.search.save": "حفظ في OpenCTI",
   "settings.search.saved": "حُفظ في OpenCTI: {n} منشورًا عن {q}، في التقرير \"LeakRadar dark web search: {q}\".",
   "settings.search.nothing_to_save": "لا شيء للحفظ: لا توجد منشورات في الويب المظلم تذكر هذه الكلمة.",
-  "settings.search.full_post": "المنشور كاملًا"
+  "settings.search.full_post": "المنشور كاملًا",
+  "settings.setup.inventory": "فحص الترقية",
+  "settings.setup.inventory_help": "قبل ترقية OpenCTI احفظ لقطة لما أعددناه داخل OpenCTI: لوحات المعلومات والوسوم والمستخدمين والمجموعات والأدوار والموصلات والبث المباشر وقواعد الاحتفاظ والمشغلات وأعداد التقارير. بعد الترقية قارن: أي شيء حُذف أو عدد نقص يظهر بالأحمر. البيانات الجديدة (أُضيف، زاد) أمر طبيعي. الفحص نفسه يعمل من الخادم عبر deploy/inventory.sh.",
+  "settings.setup.inventory_none": "لم تُحفظ لقطة بعد.",
+  "settings.setup.inventory_saved": "حُفظت اللقطة في {when} (OpenCTI {version}).",
+  "settings.setup.inventory_save": "حفظ لقطة",
+  "settings.setup.inventory_compare": "المقارنة مع اللقطة",
+  "settings.setup.inventory_ok": "لم يُفقد شيء.",
+  "settings.setup.inventory_lost": "{n} مشكلة: حُذف شيء أو نقص عدد.",
+  "settings.setup.inventory_same": "{n} قائمة وعدد دون تغيير.",
+  "settings.setup.inventory_status.changed": "تغيّر",
+  "settings.setup.inventory_status.removed": "حُذف",
+  "settings.setup.inventory_status.added": "أُضيف",
+  "settings.setup.inventory_status.shrank": "نقص",
+  "settings.setup.inventory_status.grew": "زاد",
+  "settings.setup.done.inventory_saved": "حُفظت اللقطة (OpenCTI {version}).",
+  "settings.setup.done.inventory_compared": "تمت المقارنة مع اللقطة: {n} مشكلة. النتيجة في بطاقة فحص الترقية."
 }

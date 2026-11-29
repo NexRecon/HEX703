@@ -165,7 +165,8 @@ indicators and our labels. `removed` lines and `shrank` counts are problems (exi
 run). A count can also shrink because a retention rule deleted old data on purpose
 (`deploy/retention.sh`); read it before calling it a loss. `added` and `grew`
 are new data arriving and are fine. A dashboard edited between the two runs shows as one
-`removed` and one `added` line. The file lists user e-mails, so it is written 600. Done for 7.261127.0 (#157): nothing changed but
+`removed` and one `added` line. The file lists user e-mails, so it is written 600. Settings > Setup > **Upgrade check** has the same
+check as two buttons (#167). Done for 7.261127.0 (#157): nothing changed but
 the version.
 
 ## Known

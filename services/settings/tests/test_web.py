@@ -329,7 +329,8 @@ def setup_server(tmp_path, monkeypatch):
     monkeypatch.setattr(web.setup, "restart", lambda url, name: restarted.append((url, name)))
     cfg = {"channels": str(chans), "bot": str(bot), "restart_url": "http://proxy",
            "containers": {"alerting": "hex703-alerting-1", "monitor": "hex703-monitor-1"},
-           "alert_lang": "en", "leakradar": str(tmp_path / "leakradar_token")}  # fmt: skip
+           "alert_lang": "en", "leakradar": str(tmp_path / "leakradar_token"),
+           "state": str(tmp_path)}  # fmt: skip
     app = web.App(lambda auth: Api(auth, []), [], "en", 60, setup=cfg)
     srv = web.serve(app, "127.0.0.1", 0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -670,3 +671,51 @@ def test_save_search_sends_one_observable_and_one_redacted_report(monkeypatch):
     monkeypatch.setattr(web.leakradar, "dark_web_search", lambda key, q: {"items": [], "total": 0})
     with pytest.raises(web.rules.FormError):
         web.save_search(api, "key", "corp", "", datetime(2026, 11, 29, tzinfo=UTC))
+
+
+SNAP = {"taken": "2026-11-29T10:00:00Z", "version": "7.261127.0",
+        "lists": {"labels": ["hex-watch", "leakradar"], "roles": ["Connector"]},
+        "counts": {"Report": 10}}  # fmt: skip
+
+
+def test_an_admin_saves_a_snapshot_and_compares_after_an_upgrade(setup_server, monkeypatch,
+                                                                  caplog):  # fmt: skip
+    import os
+    import stat
+
+    port, chans, _, _ = setup_server
+    state = chans.parent
+    now = {"value": SNAP}
+    monkeypatch.setattr(web.inventory, "take", lambda api: now["value"])
+    cookie, _, _ = sign_in(port, ADMIN)
+    page = call(port, "GET", "/setup", cookie=cookie)[2]
+    assert "Upgrade check" in page and "No snapshot saved yet." in page
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    call(port, "POST", "/setup/inventory/compare", {"csrf": csrf}, cookie)
+    assert "No snapshot saved yet." in call(port, "GET", "/setup", cookie=cookie)[2]
+    with caplog.at_level("INFO"):
+        call(port, "POST", "/setup/inventory/save", {"csrf": csrf}, cookie)
+    snap_file = state / "inventory.json"
+    assert json.loads(snap_file.read_text())["version"] == "7.261127.0"
+    assert stat.S_IMODE(os.stat(snap_file).st_mode) == 0o600
+    assert "Snapshot saved 2026-11-29T10:00:00Z (OpenCTI 7.261127.0)." in call(
+        port, "GET", "/setup", cookie=cookie)[2]  # fmt: skip
+    assert "SETUP by boss: upgrade check: snapshot saved (OpenCTI 7.261127.0)" in caplog.text
+    now["value"] = {**SNAP, "version": "7.3", "lists": {"labels": ["leakradar", "new"],
+                    "roles": ["Connector"]}, "counts": {"Report": 12}}  # fmt: skip
+    call(port, "POST", "/setup/inventory/compare", {"csrf": csrf}, cookie)
+    page = call(port, "GET", "/setup", cookie=cookie)[2]
+    assert "1 problem(s): something was removed or a count shrank." in page
+    removed = page.index('<li class="err">removed · labels: hex-watch</li>')
+    assert removed < page.index("added · labels: new") and "grew · Report: 10 -&gt; 12" in page
+    assert "1 lists and counts unchanged." in page
+    assert "removed · labels" not in call(port, "GET", "/setup", cookie=cookie)[2]  # shown once
+
+
+def test_analysts_cannot_use_the_upgrade_check(setup_server, monkeypatch):
+    port, chans, _, _ = setup_server
+    monkeypatch.setattr(web.inventory, "take", lambda api: SNAP)
+    cookie, csrf, _ = sign_in(port)
+    for path in ("/setup/inventory/save", "/setup/inventory/compare"):
+        assert call(port, "POST", path, {"csrf": csrf}, cookie)[0] == 403
+    assert not (chans.parent / "inventory.json").exists()

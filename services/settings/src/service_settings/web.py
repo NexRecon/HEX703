@@ -14,6 +14,7 @@ import functools
 import html
 import json
 import logging
+import os
 import secrets
 import threading
 import time
@@ -25,6 +26,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 from connector_leakradar import stix as lr_stix
 from connector_leakradar.redact import redact, snippet
+from hex_common import inventory
 from hex_common.i18n import LANGS, t
 from hex_common.watchlist import KINDS, SEVERITIES, WATCH_LABEL
 from service_alerting.channels import ChannelError
@@ -441,6 +443,61 @@ def save_search(api, key: str, query: str, reveal: str, now: datetime) -> int:
     return len(found["items"])
 
 
+SNAPSHOT = "inventory.json"  # the Upgrade check's saved snapshot, in the settings volume (#167)
+
+
+def read_snapshot(state_dir: str) -> dict | None:
+    try:
+        with open(os.path.join(state_dir, SNAPSHOT), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def save_snapshot(state_dir: str, data: dict) -> None:
+    """Written 600 and swapped in whole: it lists user e-mails."""
+    path = os.path.join(state_dir, SNAPSHOT)
+    fd = os.open(path + ".partial", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    os.replace(path + ".partial", path)
+
+
+def inventory_card(state_dir: str | None, s: dict, hidden: str, tx) -> str:
+    """Upgrade check (#167): save what we set up inside OpenCTI before an upgrade, compare
+    after. The last comparison is shown once, problems first."""
+    if not state_dir:
+        return ""
+    snap = read_snapshot(state_dir)
+    status = (tx("settings.setup.inventory_saved", when=snap["taken"], version=snap["version"])
+              if snap else tx("settings.setup.inventory_none"))  # fmt: skip
+    result = ""
+    rows = s.pop("inventory_rows", None)
+    if rows is not None:
+        changed = sorted((r for r in rows if r["status"] != "same"),
+                         key=lambda r: r["status"] not in inventory.PROBLEMS)  # fmt: skip
+        lost = sum(r["status"] in inventory.PROBLEMS for r in rows)
+        head = (
+            tx("settings.setup.inventory_lost", n=lost)
+            if lost
+            else tx("settings.setup.inventory_ok")
+        )
+        items = "".join(
+            f'<li{' class="err"' if r["status"] in inventory.PROBLEMS else ""}>'
+            f"{tx('settings.setup.inventory_status.' + r['status'])} · {_e(r['section'])}: "
+            f"{_e(r['detail'])}</li>" for r in changed)  # fmt: skip
+        same = tx("settings.setup.inventory_same", n=sum(r["status"] == "same" for r in rows))
+        result = (f'<p class="{"err" if lost else "msg"}">{head}</p><ul>{items}</ul>'
+                  f'<p class="hint">{same}</p>')  # fmt: skip
+    return f"""<section class="card"><h2>{tx("settings.setup.inventory")}</h2>
+<p class="hint">{tx("settings.setup.inventory_help")}</p><p>{status}</p><div class="row">
+<form method="post" action="/setup/inventory/save">{hidden}
+<button class="btn">{tx("settings.setup.inventory_save")}</button></form>
+<form method="post" action="/setup/inventory/compare">{hidden}
+<button class="btn">{tx("settings.setup.inventory_compare")}</button></form></div>
+{result}</section>"""
+
+
 def setup_page(app: App, s: dict, lang: str) -> str:
     cfg, csrf = app.setup, _e(s["csrf"])
     msg = _flash(s)
@@ -490,6 +547,7 @@ placeholder="telegram:-1001234567890, log:owner"></div>
 <form method="post" action="/setup/test">{hidden}
 <button class="btn">{tx("settings.setup.test_send")}</button></form></section>
 {leakradar_card(cfg.get("leakradar"), hidden, tx)}
+{inventory_card(cfg.get("state"), s, hidden, tx)}
 <section class="card"><h2>{tx("settings.setup.restart")}</h2>
 <p class="hint">{tx("settings.setup.restart_help")}</p><div class="row">{restarts}</div></section>
 </main>"""
@@ -710,7 +768,7 @@ def handler(app: App):
                 log.warning("SETUP refused for %s: %s (not an OpenCTI admin)", s["name"], path)
                 return self._send(403, page(lang, "403", "<p>403</p>"))
             try:
-                done, what = self._setup_act(path, form, lang)
+                done, what = self._setup_act(path, form, lang, s)
                 log.warning("SETUP by %s: %s", s["name"], what)
                 s["flash"] = ("msg", done)
             except rules.FormError as e:
@@ -725,7 +783,7 @@ def handler(app: App):
                 s["flash"] = ("err", t("settings.setup.error.failed", lang, error=type(e).__name__))
             self._redirect(to="/setup")
 
-        def _setup_act(self, path: str, form: dict, lang: str) -> tuple[str, str]:
+        def _setup_act(self, path: str, form: dict, lang: str, s: dict) -> tuple[str, str]:
             """-> (message for the page, line for the log)."""
             cfg = app.setup
 
@@ -765,6 +823,20 @@ def handler(app: App):
             if path == "/setup/leakradar/key" and cfg.get("leakradar"):
                 leakradar.replace_key(cfg["leakradar"], one("key"))
                 return t("settings.setup.done.leakradar_key", lang), "LeakRadar key replaced"
+            if path == "/setup/inventory/save" and cfg.get("state"):
+                snap = inventory.take(s["api"])  # as the signed-in admin
+                save_snapshot(cfg["state"], snap)
+                return (t("settings.setup.done.inventory_saved", lang, version=snap["version"]),
+                        f"upgrade check: snapshot saved (OpenCTI {snap['version']})")  # fmt: skip
+            if path == "/setup/inventory/compare" and cfg.get("state"):
+                snap = read_snapshot(cfg["state"])
+                if not snap:
+                    raise rules.FormError("settings.setup.inventory_none")
+                rows = inventory.compare(snap, inventory.take(s["api"]))
+                s["inventory_rows"] = rows
+                lost = sum(r["status"] in inventory.PROBLEMS for r in rows)
+                return (t("settings.setup.done.inventory_compared", lang, n=lost),
+                        f"upgrade check: compared, {lost} problem(s)")  # fmt: skip
             if path == "/setup/restart":
                 service = one("service")
                 if service not in cfg["containers"]:
