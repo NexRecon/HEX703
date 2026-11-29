@@ -15,6 +15,7 @@ import html
 import json
 import logging
 import os
+import re
 import secrets
 import tempfile
 import threading
@@ -118,7 +119,11 @@ def _e(value) -> str:
 
 
 TABS = (("/", "settings.watchlist"), ("/health", "settings.tab.health"))
-ADMIN_TABS = (("/search", "settings.tab.search"), ("/setup", "settings.tab.setup"))
+ADMIN_TABS = (
+    ("/search", "settings.tab.search"),
+    ("/upgrade", "settings.tab.upgrade"),
+    ("/setup", "settings.tab.setup"),
+)
 
 
 def page(lang: str, title: str, body: str, s: dict | None = None, tab: str = "") -> str:
@@ -500,11 +505,92 @@ def inventory_card(state_dir: str | None, s: dict, hidden: str, tx) -> str:
                   f'<p class="hint">{same}</p>')  # fmt: skip
     return f"""<section class="card"><h2>{tx("settings.setup.inventory")}</h2>
 <p class="hint">{tx("settings.setup.inventory_help")}</p><p>{status}</p><div class="row">
-<form method="post" action="/setup/inventory/save">{hidden}
+<form method="post" action="/upgrade/snapshot/save">{hidden}
 <button class="btn">{tx("settings.setup.inventory_save")}</button></form>
-<form method="post" action="/setup/inventory/compare">{hidden}
+<form method="post" action="/upgrade/snapshot/compare">{hidden}
 <button class="btn">{tx("settings.setup.inventory_compare")}</button></form></div>
 {result}</section>"""
+
+
+def _version(v) -> tuple | None:
+    return (
+        tuple(int(x) for x in v.split(".")) if isinstance(v, str) and VERSION.fullmatch(v) else None
+    )
+
+
+VERSION = re.compile(r"[0-9]{1,4}\.[0-9]{1,8}\.[0-9]{1,8}")
+
+
+def read_status(upgrade_dir: str) -> dict:
+    """What the server's upgrade job last wrote (deploy/upgrade/state/status.json, #170)."""
+    try:
+        with open(os.path.join(upgrade_dir, "state", "status.json"), encoding="utf-8") as f:
+            found = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def write_request(upgrade_dir: str, line: str) -> None:
+    """Ask the server's upgrade job (deploy/upgrade.sh): "check" or "upgrade X.Y.Z"."""
+    folder = os.path.join(upgrade_dir, "request")
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".request-")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(line + "\n")
+    os.replace(tmp, os.path.join(folder, "request"))
+
+
+def update_ready(st: dict) -> bool:
+    running, tested = _version(st.get("running")), _version(st.get("tested"))
+    return bool(running and tested and tested > running and st.get("state") != "running")
+
+
+def upgrade_card(upgrade_dir: str, hidden: str, tx) -> str:
+    """Check for updates and one-click update (#172). The page only writes a request; the
+    server's job does the upgrade, so this card shows what it reports."""
+    st = read_status(upgrade_dir)
+    rows = "".join(
+        f"<dt>{tx('settings.upgrade.' + k)}</dt><dd>{_e(st[k])}</dd>"
+        for k in ("running", "tested", "newest", "checked") if st.get(k)
+    )  # fmt: skip
+    state, notes = st.get("state"), ""
+    step, result = st.get("step", ""), st.get("result", "")
+    key = {"running": "settings.upgrade.state.running", "failed": "settings.upgrade.state.failed",
+           "done": "settings.upgrade.state.done"}.get(state)  # fmt: skip
+    if key:
+        kind = "err" if state == "failed" else "msg"
+        notes += f'<p class="{kind}">{tx(key, step=step, result=result)}</p>'
+    if not st.get("running"):
+        notes += f"<p>{tx('settings.upgrade.unchecked')}</p>"
+    elif update_ready(st):
+        notes += f"""<p class="msg">{tx("settings.upgrade.ready", version=st["tested"])}</p>
+<form method="post" action="/upgrade/run">{hidden}
+<button class="btn">{tx("settings.upgrade.update_now", version=st["tested"])}</button></form>"""
+    elif _version(st.get("newest")) and _version(st.get("tested")) and \
+            _version(st["newest"]) > _version(st["tested"]):  # fmt: skip
+        notes += f'<p class="hint">{tx("settings.upgrade.untested", version=st["newest"])}</p>'
+    elif state != "running":
+        notes += f"<p>{tx('settings.upgrade.up_to_date')}</p>"
+    check = (
+        ""
+        if state == "running"
+        else f"""<form method="post" action="/upgrade/check">{hidden}
+<button class="btn">{tx("settings.upgrade.check")}</button></form>"""
+    )
+    return f"""<section class="card"><h2>{tx("settings.upgrade.title")}</h2>
+<p class="hint">{tx("settings.upgrade.help")}</p><dl>{rows}</dl>{notes}{check}</section>"""
+
+
+def upgrade_page(app: App, s: dict, lang: str) -> str:
+    cfg, hidden = app.setup, f'<input type="hidden" name="csrf" value="{_e(s["csrf"])}">'
+
+    def tx(key: str, **kw) -> str:
+        return _e(t(key, lang, **kw))
+
+    body = f"""<main>{_flash(s)}<h1>{tx("settings.tab.upgrade")}</h1>
+{upgrade_card(cfg["upgrade"], hidden, tx) if cfg.get("upgrade") else ""}
+{inventory_card(cfg.get("state"), s, hidden, tx)}</main>"""
+    return page(lang, t("settings.title", lang), body, s, "/upgrade")
 
 
 def setup_page(app: App, s: dict, lang: str) -> str:
@@ -556,7 +642,6 @@ placeholder="telegram:-1001234567890, log:owner"></div>
 <form method="post" action="/setup/test">{hidden}
 <button class="btn">{tx("settings.setup.test_send")}</button></form></section>
 {leakradar_card(cfg.get("leakradar"), hidden, tx)}
-{inventory_card(cfg.get("state"), s, hidden, tx)}
 <section class="card"><h2>{tx("settings.setup.restart")}</h2>
 <p class="hint">{tx("settings.setup.restart_help")}</p><div class="row">{restarts}</div></section>
 </main>"""
@@ -618,7 +703,7 @@ def handler(app: App):
                 return self._send(421, page(lang, "421", "<p>421</p>"))
             set_lang = {"Set-Cookie": f"hex703_lang={lang}; Path=/; SameSite=Strict"}
             path = urlparse(self.path).path
-            if path not in ("/", "/health", "/setup", "/search", "/leakradar/post"):
+            if path not in ("/", "/health", "/setup", "/search", "/upgrade", "/leakradar/post"):
                 return self._send(404, page(lang, "404", "<p>404</p>"))
             s = app.session(self._cookie(COOKIE))
             if not s:
@@ -631,6 +716,10 @@ def handler(app: App):
                 return self._reveal(s, lang)
             if path == "/search":
                 return self._search(s, lang)
+            if path == "/upgrade":
+                if not (app.setup and self._still_admin(s)):
+                    return self._send(404, page(lang, "404", "<p>404</p>"))
+                return self._send(200, upgrade_page(app, s, lang), set_lang)
             if path == "/health":
                 try:
                     body = health_page(s, lang, read_health(app.health_file), app.wall())
@@ -676,7 +765,7 @@ def handler(app: App):
             if path == "/logout":
                 app.end(sid)
                 return self._redirect({"Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0"})
-            if path.startswith("/setup/"):
+            if path.startswith(("/setup/", "/upgrade/")):
                 return self._setup(path, form, s, lang)
             if path == "/search/save":
                 return self._save_search(form, s, lang)
@@ -790,7 +879,7 @@ def handler(app: App):
             except Exception as e:  # never the message: it could hold a path or a URL
                 log.error("SETUP %s failed: %s", path, type(e).__name__)
                 s["flash"] = ("err", t("settings.setup.error.failed", lang, error=type(e).__name__))
-            self._redirect(to="/setup")
+            self._redirect(to="/upgrade" if path.startswith("/upgrade/") else "/setup")
 
         def _setup_act(self, path: str, form: dict, lang: str, s: dict) -> tuple[str, str]:
             """-> (message for the page, line for the log)."""
@@ -832,12 +921,12 @@ def handler(app: App):
             if path == "/setup/leakradar/key" and cfg.get("leakradar"):
                 leakradar.replace_key(cfg["leakradar"], one("key"))
                 return t("settings.setup.done.leakradar_key", lang), "LeakRadar key replaced"
-            if path == "/setup/inventory/save" and cfg.get("state"):
+            if path == "/upgrade/snapshot/save" and cfg.get("state"):
                 snap = inventory.take(s["api"])  # as the signed-in admin
                 save_snapshot(cfg["state"], snap)
                 return (t("settings.setup.done.inventory_saved", lang, version=snap["version"]),
                         f"upgrade check: snapshot saved (OpenCTI {snap['version']})")  # fmt: skip
-            if path == "/setup/inventory/compare" and cfg.get("state"):
+            if path == "/upgrade/snapshot/compare" and cfg.get("state"):
                 snap = read_snapshot(cfg["state"])
                 if not snap:
                     raise rules.FormError("settings.setup.inventory_none")
@@ -846,6 +935,22 @@ def handler(app: App):
                 lost = sum(r["status"] in inventory.PROBLEMS for r in rows)
                 return (t("settings.setup.done.inventory_compared", lang, n=lost),
                         f"upgrade check: compared, {lost} problem(s)")  # fmt: skip
+            if path == "/upgrade/check" and cfg.get("upgrade"):
+                write_request(cfg["upgrade"], "check")
+                return t("settings.upgrade.done.check", lang), "update check requested"
+            if path == "/upgrade/run" and cfg.get("upgrade"):
+                st = read_status(cfg["upgrade"])
+                if not update_ready(st):
+                    raise rules.FormError("settings.upgrade.not_ready")
+                snap, note = read_snapshot(cfg["state"]) if cfg.get("state") else None, "kept"
+                if cfg.get("state") and (not snap or snap["version"] != st["running"]):
+                    save_snapshot(
+                        cfg["state"], inventory.take(s["api"])
+                    )  # none for this version yet
+                    note = "saved"
+                write_request(cfg["upgrade"], f"upgrade {st['tested']}")
+                done = t("settings.upgrade.done.run", lang, version=st["tested"])
+                return done, f"update to OpenCTI {st['tested']} requested (snapshot {note})"
             if path == "/setup/restart":
                 service = one("service")
                 if service not in cfg["containers"]:

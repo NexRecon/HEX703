@@ -56,6 +56,7 @@ def main() -> None:
                  "leakradar": settings.get("SETTINGS_LEAKRADAR_KEY_FILE", "") or None,
                  "reveal_url": settings.get("LEAKRADAR_REVEAL_URL", ""),  # full post links (#161)
                  "state": settings.get("SETTINGS_STATE_DIR", "") or None,  # upgrade check (#167)
+                 "upgrade": settings.get("SETTINGS_UPGRADE_DIR", "") or None,  # one-click (#172)
                  "alert_lang": settings.get("ALERT_LANG", "en")}  # fmt: skip
     app = web.App(functools.partial(make_api, url), channel_names(),
                   settings.get("SETTINGS_LANG", "en"),

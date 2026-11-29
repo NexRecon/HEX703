@@ -330,7 +330,9 @@ def setup_server(tmp_path, monkeypatch):
     cfg = {"channels": str(chans), "bot": str(bot), "restart_url": "http://proxy",
            "containers": {"alerting": "hex703-alerting-1", "monitor": "hex703-monitor-1"},
            "alert_lang": "en", "leakradar": str(tmp_path / "leakradar_token"),
-           "state": str(tmp_path)}  # fmt: skip
+           "state": str(tmp_path), "upgrade": str(tmp_path / "upgrade")}  # fmt: skip
+    (tmp_path / "upgrade" / "request").mkdir(parents=True)
+    (tmp_path / "upgrade" / "state").mkdir()
     app = web.App(lambda auth: Api(auth, []), [], "en", 60, setup=cfg)
     srv = web.serve(app, "127.0.0.1", 0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -688,42 +690,107 @@ def test_an_admin_saves_a_snapshot_and_compares_after_an_upgrade(setup_server, m
     now = {"value": SNAP}
     monkeypatch.setattr(web.inventory, "take", lambda api: now["value"])
     cookie, _, _ = sign_in(port, ADMIN)
-    page = call(port, "GET", "/setup", cookie=cookie)[2]
+    page = call(port, "GET", "/upgrade", cookie=cookie)[2]
     assert "Upgrade check" in page and "No snapshot saved yet." in page
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
-    call(port, "POST", "/setup/inventory/compare", {"csrf": csrf}, cookie)
-    assert "No snapshot saved yet." in call(port, "GET", "/setup", cookie=cookie)[2]
+    call(port, "POST", "/upgrade/snapshot/compare", {"csrf": csrf}, cookie)
+    assert "No snapshot saved yet." in call(port, "GET", "/upgrade", cookie=cookie)[2]
     with caplog.at_level("INFO"):
-        call(port, "POST", "/setup/inventory/save", {"csrf": csrf}, cookie)
+        call(port, "POST", "/upgrade/snapshot/save", {"csrf": csrf}, cookie)
     snap_file = state / "inventory.json"
     assert json.loads(snap_file.read_text())["version"] == "7.261127.0"
     assert stat.S_IMODE(os.stat(snap_file).st_mode) == 0o600
     assert "Snapshot saved 2026-11-29T10:00:00Z (OpenCTI 7.261127.0)." in call(
-        port, "GET", "/setup", cookie=cookie)[2]  # fmt: skip
+        port, "GET", "/upgrade", cookie=cookie)[2]  # fmt: skip
     assert "SETUP by boss: upgrade check: snapshot saved (OpenCTI 7.261127.0)" in caplog.text
     now["value"] = {**SNAP, "version": "7.3", "lists": {"labels": ["leakradar", "new"],
                     "roles": ["Connector"]}, "counts": {"Report": 12}}  # fmt: skip
-    call(port, "POST", "/setup/inventory/compare", {"csrf": csrf}, cookie)
-    page = call(port, "GET", "/setup", cookie=cookie)[2]
+    call(port, "POST", "/upgrade/snapshot/compare", {"csrf": csrf}, cookie)
+    page = call(port, "GET", "/upgrade", cookie=cookie)[2]
     assert "1 problem(s): something was removed or a count shrank." in page
     removed = page.index('<li class="err">removed · labels: hex-watch</li>')
     assert removed < page.index("added · labels: new") and "grew · Report: 10 -&gt; 12" in page
     assert "1 lists and counts unchanged." in page
-    assert "removed · labels" not in call(port, "GET", "/setup", cookie=cookie)[2]  # shown once
+    assert "removed · labels" not in call(port, "GET", "/upgrade", cookie=cookie)[2]  # shown once
 
 
 def test_analysts_cannot_use_the_upgrade_check(setup_server, monkeypatch):
     port, chans, _, _ = setup_server
     monkeypatch.setattr(web.inventory, "take", lambda api: SNAP)
     cookie, csrf, _ = sign_in(port)
-    for path in ("/setup/inventory/save", "/setup/inventory/compare"):
+    for path in ("/upgrade/snapshot/save", "/upgrade/snapshot/compare"):
         assert call(port, "POST", path, {"csrf": csrf}, cookie)[0] == 403
     assert not (chans.parent / "inventory.json").exists()
 
 
-def test_a_broken_snapshot_file_does_not_break_the_setup_page(setup_server):
+def test_a_broken_snapshot_file_does_not_break_the_upgrade_page(setup_server):
     port, chans, _, _ = setup_server
     (chans.parent / "inventory.json").write_text('{"lists": {}}')
     cookie, _, _ = sign_in(port, ADMIN)
-    status, _, page = call(port, "GET", "/setup", cookie=cookie)
+    status, _, page = call(port, "GET", "/upgrade", cookie=cookie)
     assert status == 200 and "No snapshot saved yet." in page
+
+
+def status(upgrade_dir, **st):
+    (upgrade_dir / "state" / "status.json").write_text(json.dumps(st))
+
+
+def test_the_upgrade_tab_checks_and_starts_a_tested_update(setup_server, monkeypatch, caplog):
+    port, chans, _, _ = setup_server
+    up = chans.parent / "upgrade"
+    taken = []
+    monkeypatch.setattr(
+        web.inventory, "take", lambda api: taken.append(1) or {**SNAP, "version": "7.1.0"}
+    )
+    cookie, _, _ = sign_in(port, ADMIN)
+    page = call(port, "GET", "/upgrade", cookie=cookie)[2]
+    assert 'href="/upgrade"' in page and "Not checked yet" in page and "Upgrade check" in page
+    assert "Upgrade check" not in call(port, "GET", "/setup", cookie=cookie)[2]  # moved here
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    call(port, "POST", "/upgrade/check", {"csrf": csrf}, cookie)
+    assert (up / "request" / "request").read_text() == "check\n"
+    status(up, running="7.1.0", tested="7.1.0", newest="7.2.0", state="idle")
+    page = call(port, "GET", "/upgrade", cookie=cookie)[2]
+    assert "OpenCTI 7.2.0 is out, but HEX703 is not tested on it yet" in page
+    assert 'action="/upgrade/run"' not in page
+    status(up, running="7.1.0", tested="7.2.0", newest="7.2.0", state="idle")
+    page = call(port, "GET", "/upgrade", cookie=cookie)[2]
+    assert "Update ready: OpenCTI 7.2.0" in page and "Update now to 7.2.0" in page
+    with caplog.at_level("INFO"):
+        call(port, "POST", "/upgrade/run", {"csrf": csrf}, cookie)
+    assert (up / "request" / "request").read_text() == "upgrade 7.2.0\n"
+    assert (
+        taken == [1]
+        and json.loads((chans.parent / "inventory.json").read_text())["version"] == "7.1.0"
+    )
+    assert "update to OpenCTI 7.2.0 requested (snapshot saved)" in caplog.text
+    call(port, "POST", "/upgrade/run", {"csrf": csrf}, cookie)  # a snapshot for 7.1.0 exists: kept
+    assert taken == [1] and "requested (snapshot kept)" in caplog.text
+
+
+def test_the_upgrade_tab_shows_a_running_or_failed_update_and_refuses_a_second(setup_server):
+    port, chans, _, _ = setup_server
+    up = chans.parent / "upgrade"
+    cookie, _, _ = sign_in(port, ADMIN)
+    status(up, running="7.1.0", tested="7.2.0", state="running", step="back up")
+    page = call(port, "GET", "/upgrade", cookie=cookie)[2]
+    assert "Updating now: back up." in page and 'action="/upgrade/run"' not in page
+    assert 'action="/upgrade/check"' not in page
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    call(port, "POST", "/upgrade/run", {"csrf": csrf}, cookie)
+    assert not (up / "request" / "request").exists()
+    assert "No tested update is ready" in call(port, "GET", "/upgrade", cookie=cookie)[2]
+    status(up, running="7.2.0", tested="7.2.0", state="failed", step="build our images",
+           result="see deploy/upgrade/state/upgrade.log")  # fmt: skip
+    page = call(port, "GET", "/upgrade", cookie=cookie)[2]
+    assert "The last update stopped at: build our images." in page and "Up to date." in page
+
+
+def test_analysts_cannot_see_or_use_the_upgrade_tab(setup_server):
+    port, chans, _, _ = setup_server
+    status(chans.parent / "upgrade", running="7.1.0", tested="7.2.0", state="idle")
+    cookie, csrf, _ = sign_in(port)
+    assert call(port, "GET", "/upgrade", cookie=cookie)[0] == 404
+    for path in ("/upgrade/check", "/upgrade/run"):
+        assert call(port, "POST", path, {"csrf": csrf}, cookie)[0] == 403
+    assert not (chans.parent / "upgrade" / "request" / "request").exists()
