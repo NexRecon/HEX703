@@ -3,7 +3,7 @@ name = "connector-telegram"
 version = "0.0.0"
 description = "HEX703 connector: watchlist hits in listed Telegram groups into OpenCTI (text only)"
 requires-python = "==3.12.*"
-dependencies = ["hex-common", "pycti==7.261109.0", "stix2==3.0.2", "telethon==1.45.0"]
+dependencies = ["hex-common", "pycti==7.261127.0", "stix2==3.0.2", "telethon==1.45.0"]
 
 [tool.uv.sources]
 hex-common = { workspace = true }

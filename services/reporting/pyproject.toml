@@ -3,7 +3,7 @@ name = "service-reporting"
 version = "0.0.0"
 description = "HEX703 service: PDF reports from OpenCTI data (#18)"
 requires-python = "==3.12.*"
-dependencies = ["hex-common", "pycti==7.261109.0", "fpdf2==2.8.9", "uharfbuzz==0.56.4"]
+dependencies = ["hex-common", "pycti==7.261127.0", "fpdf2==2.8.9", "uharfbuzz==0.56.4"]
 
 [tool.uv.sources]
 hex-common = { workspace = true }

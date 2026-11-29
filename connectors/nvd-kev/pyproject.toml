@@ -3,7 +3,7 @@ name = "connector-nvd-kev"
 version = "0.0.0"
 description = "HEX703 connector: NVD details (CVSS, CWE, advisories) for CISA KEV CVEs that lack them"
 requires-python = "==3.12.*"
-dependencies = ["hex-common", "pycti==7.261109.0", "stix2==3.0.2", "requests==2.33.1"]
+dependencies = ["hex-common", "pycti==7.261127.0", "stix2==3.0.2", "requests==2.33.1"]
 
 [tool.uv.sources]
 hex-common = { workspace = true }
