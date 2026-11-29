@@ -298,5 +298,6 @@
   "settings.logins.error.nothing": "Choose how many logins to unlock (1 or more).",
   "settings.logins.error.off": "Spending is off: set a daily cap first.",
   "settings.logins.error.over_cap": "That would go over today's points cap.",
-  "settings.logins.error.points": "Not enough points left for that many."
+  "settings.logins.error.points": "Not enough points left for that many.",
+  "settings.logins.error.ledger": "The spending ledger has a line that cannot be read, so unlocking is stopped. Check /state/leakradar-ledger.jsonl."
 }

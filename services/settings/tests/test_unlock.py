@@ -75,11 +75,14 @@ def test_no_spend_while_the_cap_is_zero(tmp_path):
 def test_an_unlock_spends_within_the_cap_and_ledgers_the_real_points(tmp_path):
     state, lr = str(tmp_path), LeakRadar(points=100, unlockable=3)
     unlock.set_cap(state, "10")
-    items = unlock.unlock(KEY, "corp.example", "employees", 5, state, "boss", NOW, session=lr)
-    assert len(items) == 3
+    items, spent = unlock.unlock(
+        KEY, "corp.example", "employees", 5, state, "boss", NOW, session=lr
+    )
+    assert len(items) == 3 and spent == 3
     assert lr.spent()[0][1].endswith("/search/domain/corp.example/employees/unlock?max=5")
     (row,) = unlock.ledger(state)
     assert row["points"] == 3 and row["points_before"] == 100 and row["points_after"] == 97
+    assert row["reserved"] == 5  # reserved before the call, settled after
     assert row["user"] == "boss" and row["max"] == 5 and row["at"].startswith("2026-11-30")
     assert unlock.spent_today(state, NOW) == 3
     with pytest.raises(FormError, match="over_cap"):  # 3 spent + 8 > 10
@@ -112,3 +115,35 @@ def test_the_cap_is_a_whole_number_in_range(tmp_path, bad):
 def test_a_broken_cap_file_means_spending_is_off(tmp_path):
     (tmp_path / unlock.CAP_FILE).write_text(json.dumps({"daily_cap": "lots"}))
     assert unlock.read_cap(str(tmp_path)) == 0
+
+
+def test_a_failure_after_the_charge_counts_the_whole_reservation(tmp_path):
+    state = str(tmp_path)
+    unlock.set_cap(state, "10")
+
+    class Timeout(LeakRadar):
+        def request(self, method, url, **kw):
+            if "/unlock" in url:
+                super().request(method, url, **kw)  # LeakRadar charged...
+                raise unlock.leakradar.requests.ConnectionError("timeout")  # ...but we never heard
+            return super().request(method, url, **kw)
+
+    lr = Timeout(points=100, unlockable=3)
+    with pytest.raises(unlock.leakradar.LeakRadarError):
+        unlock.unlock(KEY, "corp.example", "employees", 6, state, "boss", NOW, session=lr)
+    assert unlock.spent_today(state, NOW) == 6  # the reservation, not 0
+    with pytest.raises(FormError, match="over_cap"):  # a retry cannot go past the cap
+        unlock.unlock(KEY, "corp.example", "employees", 5, state, "boss", NOW, session=lr)
+
+
+def test_a_broken_ledger_line_stops_spending_but_not_the_page(tmp_path):
+    state = str(tmp_path)
+    unlock.set_cap(state, "10")
+    (tmp_path / unlock.LEDGER).write_text(
+        '{"id": "a", "at": "2026-11-30T09:00:00Z", "reserved": 4}\n{"id": "b", "at"'
+    )
+    with pytest.raises(FormError, match="ledger"):
+        unlock.unlock(KEY, "corp.example", "employees", 1, state, "boss", NOW, session=LeakRadar())
+    assert (
+        unlock.spent_today(state, NOW) == 4 and len(unlock.ledger(state)) == 1
+    )  # shown, bad line skipped

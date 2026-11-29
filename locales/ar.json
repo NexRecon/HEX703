@@ -298,5 +298,6 @@
   "settings.logins.error.nothing": "اختر كم سجلًا تريد فتحه (1 أو أكثر).",
   "settings.logins.error.off": "الإنفاق متوقف: عيّن حدًا يوميًا أولًا.",
   "settings.logins.error.over_cap": "هذا يتجاوز حد النقاط اليومي.",
-  "settings.logins.error.points": "لا تكفي النقاط المتبقية لهذا العدد."
+  "settings.logins.error.points": "لا تكفي النقاط المتبقية لهذا العدد.",
+  "settings.logins.error.ledger": "في سجل الإنفاق سطر لا يمكن قراءته، لذا توقف الفتح. افحص /state/leakradar-ledger.jsonl."
 }

@@ -6,7 +6,10 @@ A login is unlocked only when all of these hold:
 - the day's spend plus this unlock stays within the daily cap, which an admin sets in Settings
   (0, the default, means spending is off);
 - LeakRadar itself charges only newly unlocked logins (already unlocked ones are free again).
-Every unlock is written to the ledger with the real points spent (points before minus after).
+The ledger reserves before it spends: a "reserved, up to N points" row is written first and
+counts against the cap at once; the real points (before minus after) settle it afterwards. A
+failure in between (timeout, crash) leaves the whole reservation counted, never less. An
+unreadable ledger stops spending.
 Passwords are shown to admins on the page; they never go into OpenCTI.
 """
 
@@ -16,6 +19,7 @@ import re
 import tempfile
 import threading
 import urllib.parse
+import uuid
 from datetime import UTC, datetime
 
 from service_settings import leakradar
@@ -94,25 +98,56 @@ def set_cap(state_dir: str, value: str) -> int:
     return int(value)
 
 
-def ledger(state_dir: str) -> list[dict]:
+def _rows(state_dir: str, strict: bool) -> list[dict]:
+    """Ledger lines. strict: a line that cannot be read stops spending (it may be a reservation)."""
     try:
         with open(os.path.join(state_dir, LEDGER), encoding="utf-8") as f:
-            rows = [json.loads(line) for line in f if line.strip()]
-    except (OSError, ValueError):
+            lines = [line for line in f if line.strip()]
+    except FileNotFoundError:
         return []
-    return [r for r in rows if isinstance(r, dict)]
+    rows = []
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            row = None
+        if not isinstance(row, dict):
+            if strict:
+                raise FormError("settings.logins.error.ledger")
+            continue
+        rows.append(row)
+    return rows
 
 
-def spent_today(state_dir: str, now: datetime) -> int:
+def ledger(state_dir: str, strict: bool = False) -> list[dict]:
+    """One row per unlock: the reservation merged with its settlement, if any."""
+    merged: dict[str, dict] = {}
+    for row in _rows(state_dir, strict):
+        rid = str(row.get("id") or len(merged))
+        merged[rid] = {**merged.get(rid, {}), **row}
+    return list(merged.values())
+
+
+def spent_today(state_dir: str, now: datetime, strict: bool = False) -> int:
+    """Points spent today: the settled points, or the whole reservation when not settled."""
     day = now.astimezone(UTC).strftime("%Y-%m-%d")
-    return sum(int(r.get("points") or 0) for r in ledger(state_dir)
+    return sum(int(r.get("points", r.get("reserved", 0)) or 0) for r in ledger(state_dir, strict)
                if str(r.get("at", "")).startswith(day))  # fmt: skip
 
 
+def _append(state_dir: str, row: dict) -> None:
+    fd = os.open(os.path.join(state_dir, LEDGER), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
+        f.write(json.dumps(row) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
 def unlock(key: str, target: str, group: str, how_many: int, state_dir: str, user: str,
-           now: datetime | None = None, session=leakradar.requests) -> list[dict]:  # fmt: skip
-    """Unlock up to `how_many` locked logins, after the cap check; ledger the real spend.
-    -> the logins LeakRadar returned (with passwords: for the page only)."""
+           now: datetime | None = None, session=leakradar.requests,
+           ) -> tuple[list[dict], int]:  # fmt: skip
+    """Unlock up to `how_many` locked logins, after the cap check; reserve, spend, settle.
+    -> (the logins LeakRadar returned, with passwords for the page only; the points spent)."""
     now = now or datetime.now(UTC)
     kind = target_kind(target)
     target = target.strip().lower()
@@ -124,11 +159,16 @@ def unlock(key: str, target: str, group: str, how_many: int, state_dir: str, use
         cap = read_cap(state_dir)
         if cap == 0:
             raise FormError("settings.logins.error.off")
-        if spent_today(state_dir, now) + how_many > cap:
+        if spent_today(state_dir, now, strict=True) + how_many > cap:
             raise FormError("settings.logins.error.over_cap")
         before = leakradar.points(key, session=session)
         if how_many > before:
             raise FormError("settings.logins.error.points")
+        rid = uuid.uuid4().hex
+        reservation = {"id": rid, "at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "user": user,
+                       "target": target, "group": group if kind == "domain" else "",
+                       "max": how_many, "reserved": how_many, "points_before": before}  # fmt: skip
+        _append(state_dir, reservation)  # counts against the cap before anything is spent
         query = urllib.parse.urlencode({"max": how_many})
         if kind == "domain":
             path = f"/search/domain/{urllib.parse.quote(target, safe='')}/{group}/unlock?{query}"
@@ -136,14 +176,15 @@ def unlock(key: str, target: str, group: str, how_many: int, state_dir: str, use
         else:
             found = leakradar._call(key, "POST", f"/search/email/unlock?{query}",
                                     {"email": target}, session=session)  # fmt: skip
-        after = leakradar.points(key, session=session)
         items = [i for i in found if isinstance(i, dict)] if isinstance(found, list) else []
-        row = {"at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "user": user, "target": target,
-               "group": group if kind == "domain" else "", "max": how_many,
-               "unlocked": len(items), "points": max(0, before - after),
-               "points_before": before, "points_after": after}  # fmt: skip
-        path = os.path.join(state_dir, LEDGER)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-        with os.fdopen(fd, "a", encoding="utf-8") as f:
-            f.write(json.dumps(row) + "\n")
-    return items
+        try:
+            after = leakradar.points(key, session=session)
+            spent = min(how_many, max(0, before - after))
+        except (
+            leakradar.LeakRadarError
+        ):  # charged, but the balance is unknown: count the reservation
+            after, spent = None, how_many
+        _append(
+            state_dir, {"id": rid, "unlocked": len(items), "points": spent, "points_after": after}
+        )
+    return items, spent

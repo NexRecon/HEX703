@@ -1217,9 +1217,9 @@ def handler(app: App):
                 if not n.isascii() or not n.isdigit():
                     raise rules.FormError("settings.logins.error.nothing")
                 key = leakradar.read_key(cfg["leakradar"])
-                items = unlock.unlock(key, one("q"), one("group"), int(n), cfg["state"], s["name"])
+                items, spent = unlock.unlock(key, one("q"), one("group"), int(n), cfg["state"],
+                                             s["name"])  # fmt: skip
                 s["unlocked_logins"] = items  # shown once, on the page only
-                spent = unlock.ledger(cfg["state"])[-1]["points"]
                 done = t("settings.logins.done.unlock", lang, n=len(items), points=spent)
                 return (
                     done,

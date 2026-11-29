@@ -889,7 +889,7 @@ def test_an_admin_sets_the_cap_unlocks_on_confirm_and_sees_passwords_once(setup_
         with open(f"{state_dir}/{web.unlock.LEDGER}", "a") as f:
             f.write(json.dumps({"at": "2026-11-30T10:00:00Z", "user": user, "target": target,
                                 "group": group, "unlocked": 1, "points": 1}) + "\n")  # fmt: skip
-        return [{"username": "jdoe@corp.example", "password": "Hunter2", "unlocked": True}]
+        return [{"username": "jdoe@corp.example", "password": "Hunter2", "unlocked": True}], 1
 
     monkeypatch.setattr(web.unlock, "unlock", fake_unlock)
     cookie, _, _ = sign_in(port, ADMIN)
