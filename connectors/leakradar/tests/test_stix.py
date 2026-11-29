@@ -137,3 +137,12 @@ def test_a_dark_web_line_links_to_the_full_post_page():
     assert "full post" not in stix.line(POST)  # no page set: no link
     assert "full post" not in stix.line({k: v for k, v in POST.items() if k != "id"}, REVEAL)
     assert "full post" not in stix.line(LEAK_ITEM, REVEAL)
+
+
+def test_dark_web_findings_carry_the_dark_web_label():
+    assert stix.report(DARK_RUN, [])[1].labels == ["leakradar", "dark-web"]
+    assert stix.report(RAW_RUN, [POST])[1].labels == ["leakradar", "dark-web"]  # by its items
+    assert stix.report(RAW_RUN, [RAW_ITEM, LEAK_ITEM])[1].labels == ["leakradar"]
+    found = {"items": [POST], "total": 1}
+    search = stix.search_report("corp", stix.observable("corp").id, found, "", "2026-11-29")
+    assert search.labels == ["leakradar", "dark-web"]

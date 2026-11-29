@@ -34,6 +34,7 @@ AUTHOR = stix2.Identity(
     identity_class="organization",
 )
 LABEL = "leakradar"
+DARK_WEB = "dark-web"  # second label on dark web findings, so they can be listed alone (#151)
 MAX_LINES = 50  # results listed in the description; the rest are counted
 SNIPPET = 300  # characters of a dark web post shown in its line
 AMBER = [stix2.TLP_AMBER.id]  # leak findings name our own assets: not for sharing outside
@@ -121,6 +122,7 @@ def report(run: dict, items: list[dict], reveal: str = "") -> list:
         ]
     )
     name = f"LeakRadar alert {run['id']}: {value}"
+    dark = run.get("dataset") == "dark_web" or any(kind(i) == "dark_web" for i in items)
     return [
         obs,
         stix2.Report(
@@ -129,7 +131,7 @@ def report(run: dict, items: list[dict], reveal: str = "") -> list:
             published=run["sent_at"],
             description=description,
             report_types=["threat-report"],
-            labels=[LABEL],
+            labels=[LABEL, DARK_WEB] if dark else [LABEL],
             created_by_ref=AUTHOR.id,
             object_refs=[obs.id],
             object_marking_refs=AMBER,
@@ -157,7 +159,7 @@ def search_report(value: str, entity_id: str, found: dict, reveal: str, day: str
         published=f"{day}T00:00:00Z",
         description=description,
         report_types=["threat-report"],
-        labels=[LABEL],
+        labels=[LABEL, DARK_WEB],
         created_by_ref=AUTHOR.id,
         object_refs=[entity_id],
         object_marking_refs=AMBER,
