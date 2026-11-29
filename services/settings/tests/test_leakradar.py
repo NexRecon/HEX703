@@ -147,11 +147,16 @@ def test_watch_needs_a_channel_and_an_already_watched_term_is_said_plainly():
         leakradar.add_dark_web_watch("", "corp", session=Calls())
 
 
-def test_a_post_is_read_by_a_plain_id_only():
-    s = Session(body={"id": "a_B-9", "content": "x"})
-    assert leakradar.post(KEY, "a_B-9", session=s)["content"] == "x"
-    assert s.calls[0][:2] == ("GET", "https://api.leakradar.io/search/dark-web/post/a_B-9")
-    for bad in ["", "../profile", "a/b", "a?b=1", "x" * 129]:
+def test_a_post_is_read_by_its_id_fully_encoded_in_one_path_segment():
+    s = Session(body={"id": "x", "content": "x"})
+    assert leakradar.post(KEY, "forum:t/12.html?p=1%20", session=s)["content"] == "x"
+    assert s.calls[0][:2] == (
+        "GET",
+        "https://api.leakradar.io/search/dark-web/post/forum%3At%2F12.html%3Fp%3D1%2520",
+    )
+    leakradar.post(KEY, "../profile", session=s)  # stays inside the post path
+    assert s.calls[1][1].endswith("/search/dark-web/post/..%2Fprofile")  # fmt: skip
+    for bad in ["", ".", "..", "a b", "a\nb", "x" * 513, chr(0x661)]:
         with pytest.raises(FormError):
             leakradar.post(KEY, bad, session=Session(body={}))
     with pytest.raises(leakradar.LeakRadarError):

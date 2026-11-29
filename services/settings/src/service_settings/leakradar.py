@@ -11,6 +11,7 @@ response body or the key.
 """
 
 import re
+import urllib.parse
 
 import requests
 
@@ -21,7 +22,7 @@ BASE_URL = "https://api.leakradar.io"
 KEY = re.compile(r"[A-Za-z0-9._~+/=-]{20,512}")  # one token, no space or line break
 
 
-POST_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")  # a dark web post id: one path segment
+POST_ID = re.compile(r"[!-~]{1,512}")  # a dark web post id: printable, no space (real: ":./%")
 
 
 class LeakRadarError(RuntimeError):
@@ -111,9 +112,10 @@ def post(key: str, post_id: str, session=requests) -> dict:
     """One dark web post in full, for the reveal page: shown, never stored."""
     if not key:
         raise FormError("settings.setup.leakradar_key_unset")
-    if not POST_ID.fullmatch(post_id):
+    if not POST_ID.fullmatch(post_id) or post_id in (".", ".."):  # dot segments stay unencoded
         raise FormError("settings.error.unknown")
-    found = _call(key, "GET", f"/search/dark-web/post/{post_id}", session=session)
+    segment = urllib.parse.quote(post_id, safe="")  # fully encoded: "/" or ".." stay inside
+    found = _call(key, "GET", f"/search/dark-web/post/{segment}", session=session)
     if not isinstance(found, dict):
         raise LeakRadarError("LeakRadar GET /search/dark-web/post: not a post")
     return found
