@@ -3,6 +3,9 @@ import pytest
 from connector_leakradar.redact import redact, snippet
 
 KEY = "PRIVATE " + "KEY"  # split so secret scanners do not flag the test itself
+AR_PASSWORD = "\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631"  # kalimat al-murur
+AR_SECRET = "\u0643\u0644\u0645\u0647 \u0627\u0644\u0633\u0631"  # kalimah al-sirr (ha form)
+AR_BASWARD = "\u0628\u0627\u0633\u0648\u0631\u062f"  # basward
 
 
 @pytest.mark.parametrize(
@@ -29,6 +32,16 @@ KEY = "PRIVATE " + "KEY"  # split so secret scanners do not flag the test itself
         ("jdoe@corp.example,Summer2026!", "Summer2026"),
         ("jdoe@corp.example Summer2026!", "Summer2026"),
         ("jdoe:Hunter2@corp.example", "Hunter2"),
+        # #142: Arabic password words (by code point), other separators, multi-word values
+        (AR_PASSWORD + ": Hunter2", "Hunter2"),
+        (AR_SECRET + " = Hunter2", "Hunter2"),
+        (AR_BASWARD + ": Hunter2", "Hunter2"),
+        ("password - Hunter2", "Hunter2"),
+        ("password / Hunter2", "Hunter2"),
+        ("login admin / Hunter2", "Hunter2"),
+        ("user: admin | Hunter2", "Hunter2"),
+        ("Password: my secret phrase", "secret phrase"),
+        ("password\uff1aHunter2", "Hunter2"),  # full-width colon
     ],
 )
 def test_secrets_are_removed(text, secret):
@@ -54,3 +67,10 @@ def test_snippet_is_one_line_and_never_cuts_a_secret_in_half():
     out = snippet(text, 30)
     assert "\n" not in out and "Summer" not in out and len(out) <= 30
     assert snippet("short\n\ttext", 30) == "short text"
+
+
+def test_a_password_value_stops_at_a_comma_and_keeps_the_rest():
+    assert redact("password: Hunter2, then the price is 500$") == (
+        "password: [redacted], then the price is 500$")  # fmt: skip
+    ar = AR_PASSWORD + ": Hunter2\u060c " + "\u0627\u0644\u0633\u0639\u0631"  # , the price
+    assert redact(ar) == AR_PASSWORD + ": [redacted]\u060c \u0627\u0644\u0633\u0639\u0631"
