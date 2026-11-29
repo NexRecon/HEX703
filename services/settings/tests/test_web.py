@@ -4,7 +4,7 @@ import json
 import re
 import threading
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import pytest
 
@@ -559,14 +559,21 @@ def test_an_admin_reveals_a_full_post_and_it_is_logged(setup_server, monkeypatch
     assert "Summer2026" not in caplog.text
 
 
-def test_reveal_is_admins_only_and_takes_a_plain_post_id(setup_server):
+def test_reveal_is_admins_only_and_takes_real_post_ids(setup_server, monkeypatch):
     port, chans, _, _ = setup_server
     (chans.parent / "leakradar_token").write_text("lr_old_key_not_real_0123456789abc\n")
+    asked = []
+    monkeypatch.setattr(
+        web.leakradar, "_call", lambda key, m, path, **kw: asked.append(path) or POST
+    )
     cookie, _, _ = sign_in(port)  # an analyst
-    assert call(port, "GET", "/leakradar/post?id=p_1", cookie=cookie)[0] == 404
+    assert call(port, "GET", "/leakradar/post?id=p_1", cookie=cookie)[0] == 404 and not asked
     admin, _, _ = sign_in(port, ADMIN)
-    assert call(port, "GET", "/leakradar/post?id=../profile", cookie=admin)[0] == 404
-    assert call(port, "GET", "/leakradar/post", cookie=admin)[0] == 404
+    real = "/leakradar/post?id=" + quote("darkforums:thread/12.html%20", safe="")
+    assert call(port, "GET", real, cookie=admin)[0] == 200  # as the connector links it (#153)
+    assert asked == ["/search/dark-web/post/darkforums%3Athread%2F12.html%2520"]
+    assert call(port, "GET", "/leakradar/post?id=a%20b", cookie=admin)[0] == 404
+    assert call(port, "GET", "/leakradar/post", cookie=admin)[0] == 404 and len(asked) == 1
 
 
 def test_every_setup_field_is_styled_and_forms_are_spaced(setup_server, monkeypatch):
