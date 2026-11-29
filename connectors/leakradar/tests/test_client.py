@@ -104,8 +104,25 @@ def test_unlock_parameters_are_refused(param):
 
 def test_no_spending_call_exists():
     assert not [n for n in dir(LeakRadarClient) if "unlock" in n.lower()]
-    source = open(client_mod.__file__).read()
-    assert "POST" not in source and "data=" not in source
+    assert client_mod.FREE_POSTS == ["/search/dark-web"]  # the only POST: a free search
+
+
+@pytest.mark.parametrize("path", ["/unlock", "/search/raw", "/notifications", "/search/dark-web/x"])
+def test_a_post_anywhere_but_the_dark_web_search_never_leaves_the_client(path):
+    c, api = make()
+    with pytest.raises(SpendRefused):
+        c._get(path, body={"query": "x"})
+    assert api.requests == []
+
+
+def test_dark_web_search_posts_only_the_query():
+    c, api = make({"/search/dark-web": {"items": [], "total": 0}})
+    assert c.dark_web_search("corp example", page_size=10) == {"items": [], "total": 0}
+    (r,) = api.requests
+    assert r.get_method() == "POST" and json.loads(r.data) == {"query": "corp example"}
+    assert urllib.parse.urlsplit(r.full_url).query == "page_size=10"
+    with pytest.raises(SpendRefused):
+        c._get("/search/dark-web", body={"query": "x", "auto_unlock": True})
 
 
 def test_run_id_must_be_an_integer():

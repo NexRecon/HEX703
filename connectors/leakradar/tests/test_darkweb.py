@@ -1,0 +1,67 @@
+import json
+from datetime import UTC, datetime
+
+import pytest
+
+from connector_leakradar.darkweb import handle, value_of
+
+NOW = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
+POST = {"id": "p1", "title": "Selling corp.example access", "author": "seller01",
+        "source_name": "Forum A", "content": "jdoe@corp.example:Summer2026! fresh"}  # fmt: skip
+
+
+class Client:
+    def __init__(self, found):
+        self.found, self.asked = found, []
+
+    def dark_web_search(self, query, page_size):
+        self.asked.append((query, page_size))
+        return self.found
+
+
+def entity(**kw):
+    return {"standard_id": "domain-name--0b5a6a43-6b1a-5d3c-9b0f-1d2c3e4f5a6b",
+            "observable_value": "corp.example", "objectMarking": [], **kw}  # fmt: skip
+
+
+def run(ent, found=None):
+    client, sent = Client(found or {"items": [POST], "total": 7}), []
+    status = handle({"enrichment_entity": ent}, client, sent.append, "http://r/post", 25, NOW)
+    return status, client.asked, sent
+
+
+@pytest.mark.parametrize(
+    "ent, value",
+    [({"observable_value": " corp.example "}, "corp.example"),
+     ({"observable_value": "ceo@corp.example"}, "ceo@corp.example"),
+     ({"name": "Corp Example"}, "Corp Example")],
+)  # fmt: skip
+def test_value_per_entity_type(ent, value):
+    assert value_of(ent) == value
+
+
+def test_a_click_sends_one_redacted_report_on_the_entity():
+    status, asked, sent = run(entity())
+    assert asked == [("corp.example", 25)] and status.startswith("1 of 7")
+    (report,) = [o for o in json.loads(sent[0])["objects"] if o["type"] == "report"]
+    assert report["object_refs"] == [entity()["standard_id"]]
+    assert report["name"] == "LeakRadar dark web search: corp.example"
+    assert "7 dark web posts mention" in report["description"]
+    assert "[full post](http://r/post?id=p1)" in report["description"]
+    assert "Summer2026" not in sent[0] and "jdoe@" not in sent[0]
+
+
+def test_tlp_red_is_never_sent_to_leakradar():
+    red = entity(objectMarking=[{"definition_type": "TLP", "definition": "TLP:RED"}])
+    status, asked, sent = run(red)
+    assert asked == [] and sent == [] and "TLP:RED" in status
+
+
+def test_no_posts_no_report():
+    status, _, sent = run(entity(), {"items": [], "total": 0})
+    assert sent == [] and status == "No dark web posts mention corp.example"
+
+
+def test_nothing_to_search_for_calls_nothing():
+    status, asked, _ = run(entity(observable_value="", name=None))
+    assert asked == [] and status == "Nothing to search for"

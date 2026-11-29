@@ -323,6 +323,28 @@ services:
       opencti:
         condition: service_healthy
 
+  connector-leakradar-darkweb: # our connector (connectors/leakradar): Enrichment > LeakRadar dark web, on a click (#149)
+    image: hex703/connector-leakradar:${OPENCTI_VERSION:?} # the image connector-leakradar builds
+    command: ["python", "-m", "connector_leakradar.darkweb"]
+    profiles: [leakradar]
+    logging: *logging
+    restart: always
+    env_file: # OPENCTI_TOKEN: its own user in OpenCTI's Connectors group, which may register an enrichment connector (#69)
+      - {path: secrets/connector_leakradar-darkweb.env, required: false}
+    secrets: [leakradar_token]
+    environment:
+      - OPENCTI_URL=http://opencti:8080
+      - LEAKRADAR_TOKEN_FILE=/run/secrets/leakradar_token
+      - CONNECTOR_ID=9685180b-5a24-4522-8864-6913b83b95ce
+      - LEAKRADAR_DARKWEB_MAX=${LEAKRADAR_DARKWEB_MAX-25}
+      - LEAKRADAR_REVEAL_URL=${LEAKRADAR_REVEAL_URL-http://127.0.0.1:8090/leakradar/post}
+      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI if it moves to https (pycti default off, warns)
+    depends_on:
+      opencti:
+        condition: service_healthy
+      connector-leakradar:
+        condition: service_started # builds the image this one runs
+
   connector-nvd-kev: # our connector (connectors/nvd-kev): NVD details for KEV CVEs (#77), CISA notes (#75), exploits (#76)
     build:
       context: ..
