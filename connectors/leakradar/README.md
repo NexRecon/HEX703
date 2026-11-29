@@ -17,7 +17,7 @@ for each such monitor, so turn it off in LeakRadar unless you mean it.
 | The monitored term | An observable in the Report: Domain-Name, Email-Addr, or Text (raw-file monitors search free text) |
 | A raw-file result | A line: path in the leaked file, container, block number, when LeakRadar saw it. Locked: no content |
 | A credential result | A line: masked username, URL, date, password strength. **Never the password or the full username** |
-| A dark-web result | A line: title, forum, date, link. Not the post text |
+| A dark-web result | A line: title, author, target, forum, date, link, and the first 300 characters of the post. Secrets are removed first (`redact.py`): credential pairs, password, token and key values, keys, hashes; e-mail addresses are masked (`j***@corp.example`) |
 
 Only the fields listed in `stix.py` (`ITEM_FIELDS`) are read from a result, so nothing else
 LeakRadar sends can reach OpenCTI. Ids are stable (from run id, term and send time): a second
@@ -30,8 +30,9 @@ our account.
 | Step | Issue |
 |---|---|
 | Free-read client | #10 |
-| Alerts to OpenCTI as reports (this) | #11 |
-| Score against the watchlist, redact secrets | #12 |
+| Alerts to OpenCTI as reports | #11 |
+| Dark web posts with redacted text | #139 |
+| Score against the watchlist | #12 |
 | Paid unlocks on analyst approval, daily cap, ledger | #56 |
 
 ## Setup

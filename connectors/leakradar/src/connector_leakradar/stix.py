@@ -7,10 +7,12 @@ checked against a free read of our account (field names only):
         notification_label, new_leaks_count, unlocked_count, points_spent
   item: raw files: item_type, container_id, entry_path, seq, ingested_at
         leaks (LeakDetails): username_masked, url, added_at, password_strength, password...
-        dark web (DarkWebItem): title, source_name, published_at, source_ref
+        dark web (DarkWebItem): title, author, target, source_name, published_at, source_ref,
+                                content (checked on a live search, #139)
 
-Only the fields in ITEM_FIELDS are ever read from an item, so a password, a full username or
-post content never reaches OpenCTI, whatever LeakRadar sends (redaction of unlocked text: #12).
+Only the fields in ITEM_FIELDS are ever read from an item, so a password or a full username
+never reaches OpenCTI, whatever LeakRadar sends. A dark web post's own text (title, author,
+target, a short snippet of its content) goes through redact.py first (#139).
 
 The Report id comes from its name (run id + monitored term) and send time, so importing the
 same run again updates the same Report; the observable's id comes from its value.
@@ -22,6 +24,8 @@ import urllib.parse
 import pycti
 import stix2
 
+from connector_leakradar.redact import redact, snippet
+
 AUTHOR = stix2.Identity(
     id=pycti.Identity.generate_id("LeakRadar", "organization"),
     name="LeakRadar",
@@ -29,13 +33,22 @@ AUTHOR = stix2.Identity(
 )
 LABEL = "leakradar"
 MAX_LINES = 50  # results listed in the description; the rest are counted
+SNIPPET = 300  # characters of a dark web post shown in its line
 AMBER = [stix2.TLP_AMBER.id]  # leak findings name our own assets: not for sharing outside
 
 # item_type -> the only fields read from such an item, in display order
 ITEM_FIELDS = {
     "raw": ("entry_path", "container_id", "seq", "ingested_at"),
     "leak": ("username_masked", "url", "added_at", "password_strength"),
-    "dark_web": ("title", "source_name", "published_at", "source_ref"),
+    "dark_web": (
+        "title",
+        "author",
+        "target",
+        "source_name",
+        "published_at",
+        "source_ref",
+        "content",
+    ),
 }
 _DOMAIN = re.compile(r"(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 
@@ -69,10 +82,17 @@ def bare_url(url: str) -> str:
     return urllib.parse.urlunsplit((parts.scheme, parts.hostname or "", parts.path, "", ""))
 
 
+def _shown(item_kind: str, field: str, value):
+    if field in ("url", "source_ref"):
+        return bare_url(value)
+    if item_kind != "dark_web":
+        return value  # leak and raw fields are structured and already safe
+    return snippet(value, SNIPPET) if field == "content" else redact(" ".join(str(value).split()))
+
+
 def line(item: dict) -> str:
-    fields = ITEM_FIELDS[kind(item)]
-    shown = {f: bare_url(item[f]) if f in ("url", "source_ref") else item[f] for f in fields
-             if item.get(f) not in (None, "")}  # fmt: skip
+    k = kind(item)
+    shown = {f: _shown(k, f, item[f]) for f in ITEM_FIELDS[k] if item.get(f) not in (None, "")}
     return "- " + ", ".join(f"{f}: {v}" for f, v in shown.items())
 
 
