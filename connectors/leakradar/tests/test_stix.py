@@ -1,0 +1,94 @@
+import json
+
+import pycti
+import stix2
+
+from connector_leakradar import stix
+
+RAW_RUN = {
+    "id": 7,
+    "sent_at": "2026-11-05T23:27:05.539600Z",
+    "notification_type": "raw",
+    "dataset": "raw_files",
+    "notification_value": None,
+    "notification_filters": {"q": "corp.example"},
+    "notification_label": "corp raw",
+    "new_leaks_count": 2,
+    "unlocked_count": 0,
+    "points_spent": 0,
+}
+RAW_ITEM = {
+    "id": "a1",
+    "item_type": "raw",
+    "container_id": 12,
+    "entry_path": "logs/host1/passwords.txt",
+    "seq": 3,
+    "ingested_at": "2026-11-05T20:00:00Z",
+}
+LEAK_ITEM = {
+    "username": "jdoe@corp.example",
+    "username_masked": "j***@corp.example",
+    "password": "Summer2026!",
+    "url": "https://vpn.corp.example/login",
+    "added_at": "2026-11-01T00:00:00Z",
+    "password_strength": 3,
+}
+
+
+def objects(run, items):
+    return json.loads(stix.bundle(stix.report(run, items)))["objects"]
+
+
+def test_raw_monitor_term_comes_from_its_filters():
+    assert stix.monitored(RAW_RUN) == "corp.example"
+    assert stix.monitored({**RAW_RUN, "notification_value": "mail@corp.example"}) == (
+        "mail@corp.example"
+    )
+    assert stix.monitored({"notification_filters": None}) == ""
+
+
+def test_monitored_term_becomes_the_right_observable():
+    assert isinstance(stix.observable("Corp.Example"), stix2.DomainName)
+    assert stix.observable("Corp.Example").value == "corp.example"
+    assert isinstance(stix.observable("ceo@corp.example"), stix2.EmailAddress)
+    assert stix.observable("project falcon").type == "text"
+
+
+def test_one_report_per_run_containing_the_term_and_listing_where_it_was_found():
+    obs, report = stix.report(RAW_RUN, [RAW_ITEM])
+    assert report.object_refs == [obs.id] and report.labels == ["leakradar"]
+    assert report.name == "LeakRadar alert 7: corp.example"
+    assert "logs/host1/passwords.txt" in report.description and "seq: 3" in report.description
+    assert report.object_marking_refs == [stix2.TLP_AMBER.id]
+
+
+def test_same_run_gives_the_same_ids_so_a_rerun_creates_nothing_new():
+    first = {o["id"] for o in objects(RAW_RUN, [RAW_ITEM])}
+    again = {o["id"] for o in objects(RAW_RUN, [RAW_ITEM, RAW_ITEM])}
+    assert first == again
+    _, report = stix.report(RAW_RUN, [])
+    assert report.id == pycti.Report.generate_id(report.name, RAW_RUN["sent_at"])
+
+
+def test_password_and_full_username_never_reach_the_bundle():
+    run = {**RAW_RUN, "dataset": "stealer_logs", "notification_value": "corp.example"}
+    text = stix.bundle(stix.report(run, [LEAK_ITEM]))
+    assert "Summer2026" not in text and "jdoe@" not in text
+    assert "j***@corp.example" in text and "vpn.corp.example/login" in text
+
+
+def test_item_kind_without_item_type():
+    assert stix.kind(LEAK_ITEM) == "leak"
+    assert stix.kind({"title": "x", "content": "secret post"}) == "dark_web"
+    assert "secret post" not in stix.line({"title": "x", "content": "secret post"})
+
+
+def test_long_runs_are_cut_and_counted():
+    _, report = stix.report(RAW_RUN, [RAW_ITEM] * (stix.MAX_LINES + 5))
+    assert report.description.count("entry_path:") == stix.MAX_LINES
+    assert "and 5 more" in report.description
+
+
+def test_monitor_without_term_falls_back_to_its_label():
+    _, report = stix.report({**RAW_RUN, "notification_filters": {}}, [])
+    assert report.name == "LeakRadar alert 7: corp raw"

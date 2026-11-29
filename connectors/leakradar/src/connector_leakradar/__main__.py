@@ -1,45 +1,79 @@
-"""Dry run: read what LeakRadar has for us and log a summary; nothing is sent anywhere.
+"""Send LeakRadar alerts to OpenCTI, one Report per alert (#11). Free reads only. Setup: README.
 
-    LEAKRADAR_TOKEN_FILE=... uv run python -m connector_leakradar
-
-Sending to OpenCTI comes with the STIX mapping (#11).
+uv run python -m connector_leakradar
 """
 
+import json
 import logging
+import time
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
+import pycti
+
+from connector_leakradar import stix
 from connector_leakradar.client import LeakRadarClient
 from hex_common import settings
 
 log = logging.getLogger("connector_leakradar")
 
 
-def dry_run(client: LeakRadarClient, runs: int) -> None:
+def warn_auto_unlock(client: LeakRadarClient) -> None:
+    """LeakRadar spends points on its own for a monitor with auto_unlock on; we cannot stop it."""
     for n in client.notifications():
         if n.get("auto_unlock"):
             log.warning(
-                "LeakRadar monitor %s (%s) has auto_unlock on: LeakRadar itself spends up to "
-                "%s points a day on it. Turn it off in LeakRadar unless that is intended.",
+                "LeakRadar monitor %s has auto_unlock on: LeakRadar itself spends up to %s "
+                "points a day on it. Turn it off in LeakRadar unless that is intended.",
                 n.get("id"),
-                n.get("value"),
                 n.get("max_points"),
             )
-    for run in client.notification_runs(page_size=runs):
-        items = client.run_items(run["id"])
-        log.info(
-            "run %s %s: %s %s, %d new, %d items read (dry run, nothing sent)",
-            run["id"],
-            run.get("sent_at"),
-            run.get("notification_type"),
-            run.get("notification_value"),
-            run.get("new_leaks_count", 0),
-            len(items),
-        )
+
+
+def load_since(path: Path, first_run_days: int, now: datetime) -> str:
+    """sent_at of the newest run already sent; on the first run, now - first_run_days."""
+    try:
+        return json.loads(path.read_text())["since"]
+    except (OSError, ValueError, KeyError):
+        return (now - timedelta(days=first_run_days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def poll(client: LeakRadarClient, send, since: str) -> tuple[int, str]:
+    """Send every run sent since `since`, oldest first; returns (runs sent, new since).
+    sent_after is inclusive, so the newest run comes again next pass: same ids, an update."""
+    runs = sorted(client.notification_runs(since), key=lambda r: r["sent_at"])
+    for run in runs:
+        send(stix.bundle(stix.report(run, client.run_items(run["id"]))))
+        since = run["sent_at"]
+    return len(runs), since
 
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     client = LeakRadarClient(settings.secret("LEAKRADAR_TOKEN"))
-    dry_run(client, settings.get_int("LEAKRADAR_RUNS", 20))
+    api = pycti.OpenCTIApiClient(
+        settings.get("OPENCTI_URL", "http://127.0.0.1:8080"),
+        settings.secret("OPENCTI_TOKEN"),
+        log_level="error",
+    )
+    state = Path(settings.get("LEAKRADAR_STATE_FILE", "leakradar-state.json"))
+    every = settings.get_int("LEAKRADAR_POLL_MINUTES", 60) * 60
+    first_run_days = settings.get_int("LEAKRADAR_FIRST_RUN_DAYS", 60)
+
+    def send(bundle_json: str) -> None:
+        api.stix2.import_bundle_from_json(bundle_json, update=True)
+
+    while True:
+        since = load_since(state, first_run_days, datetime.now(UTC))
+        try:
+            warn_auto_unlock(client)
+            sent, since = poll(client, send, since)
+        except Exception as e:  # LeakRadar or OpenCTI down for a moment: retry next pass
+            log.error("pass skipped: %s: %s", type(e).__name__, e)
+        else:
+            state.write_text(json.dumps({"since": since}))
+            log.info("%d LeakRadar alerts sent to OpenCTI", sent)
+        time.sleep(every)
 
 
 if __name__ == "__main__":

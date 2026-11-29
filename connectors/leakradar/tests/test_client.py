@@ -1,7 +1,6 @@
 import http.server
 import io
 import json
-import logging
 import threading
 import urllib.error
 import urllib.parse
@@ -9,7 +8,6 @@ import urllib.parse
 import pytest
 
 from connector_leakradar import client as client_mod
-from connector_leakradar.__main__ import dry_run
 from connector_leakradar.client import LeakRadarClient, LeakRadarError, SpendRefused
 
 TOKEN = "test-token-not-real"
@@ -64,7 +62,7 @@ def make(routes=ROUTES, **kw):
 def test_every_call_is_a_body_less_get_to_a_free_path():
     c, api = make()
     c.notifications()
-    c.notification_runs()
+    c.notification_runs("2026-11-01T00:00:00Z")
     c.run_items(7, page_size=2)
     assert api.requests
     for r in api.requests:
@@ -146,21 +144,17 @@ def test_empty_token_is_refused():
         LeakRadarClient("")
 
 
-def test_dry_run_reads_and_summarises_only(caplog):
-    routes = dict(
-        ROUTES,
-        **{
-            "/notifications": [
-                {"id": 1, "value": "corp.example", "auto_unlock": True, "max_points": 5}
-            ]
-        },
-    )
-    c, api = make(routes)
-    with caplog.at_level(logging.INFO):
-        dry_run(c, runs=5)
-    assert "auto_unlock on" in caplog.text and "corp.example" in caplog.text
-    assert "run 7" in caplog.text and "3 items read" in caplog.text
-    assert {r.get_method() for r in api.requests} == {"GET"}
+def test_notification_runs_asks_since_and_follows_pages():
+    def answer(q):
+        page = int(q["page"])
+        return {"items": [{"id": page}], "total": 2, "page": page, "page_size": 1}
+
+    c, api = make({"/notification_runs": answer})
+    assert [r["id"] for r in c.notification_runs("2026-11-01T00:00:00Z", page_size=1)] == [1, 2]
+    queries = [
+        dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(r.full_url).query)) for r in api.requests
+    ]
+    assert [q["sent_after"] for q in queries] == ["2026-11-01T00:00:00Z"] * 2
 
 
 def test_default_opener_refuses_redirects():

@@ -108,9 +108,18 @@ class LeakRadarClient:
             raise LeakRadarError("LeakRadar /notifications did not return a list")
         return data
 
-    def notification_runs(self, page_size: int = 20) -> list[dict]:
-        """The newest notification runs (what fired), newest first."""
-        return self._get("/notification_runs", {"page": 1, "page_size": page_size})["items"]
+    def notification_runs(self, sent_after: str, page_size: int = 100) -> list[dict]:
+        """Every notification run (what fired) sent at or after `sent_after` (ISO time)."""
+        runs, page = [], 1
+        while True:
+            data = self._get(
+                "/notification_runs",
+                {"page": page, "page_size": page_size, "sent_after": sent_after},
+            )
+            runs += data["items"]
+            if not data["items"] or len(runs) >= data["total"]:
+                return runs
+            page += 1
 
     def run_items(self, run_id: int, page_size: int = 100) -> list[dict]:
         """Every item of one run. Items arrive locked: no password."""

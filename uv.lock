@@ -189,10 +189,16 @@ version = "0.0.0"
 source = { editable = "connectors/leakradar" }
 dependencies = [
     { name = "hex-common" },
+    { name = "pycti" },
+    { name = "stix2" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "hex-common", editable = "libs/hex_common" }]
+requires-dist = [
+    { name = "hex-common", editable = "libs/hex_common" },
+    { name = "pycti", specifier = "==7.261109.0" },
+    { name = "stix2", specifier = "==3.0.2" },
+]
 
 [[package]]
 name = "connector-nvd-kev"

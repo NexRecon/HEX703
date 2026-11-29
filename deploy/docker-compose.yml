@@ -299,6 +299,29 @@ services:
       opencti:
         condition: service_healthy
 
+  connector-leakradar: # our connector (connectors/leakradar): LeakRadar alerts as reports, free reads only (#11)
+    build:
+      context: ..
+      dockerfile: connectors/leakradar/Dockerfile
+      args: { HEX_UID: "${HEX_UID:?}" } # the deploy user's uid: it reads the 600 secret files (#87)
+    image: hex703/connector-leakradar:${OPENCTI_VERSION:?} # built here, tagged with the pycti it pins
+    profiles: [leakradar]
+    logging: *logging
+    restart: always
+    secrets: [connector_leakradar_token, leakradar_token] # its own OpenCTI user; the LeakRadar key
+    environment:
+      - OPENCTI_URL=http://opencti:8080
+      - OPENCTI_TOKEN_FILE=/run/secrets/connector_leakradar_token
+      - LEAKRADAR_TOKEN_FILE=/run/secrets/leakradar_token
+      - LEAKRADAR_POLL_MINUTES=${LEAKRADAR_POLL_MINUTES:?}
+      - LEAKRADAR_FIRST_RUN_DAYS=${LEAKRADAR_FIRST_RUN_DAYS:?}
+      - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI if it moves to https (pycti default off, warns)
+    volumes:
+      - leakradarstate:/state # when the newest alert sent was, so a restart sends no old alerts
+    depends_on:
+      opencti:
+        condition: service_healthy
+
   connector-nvd-kev: # our connector (connectors/nvd-kev): NVD details for KEV CVEs (#77), CISA notes (#75), exploits (#76)
     build:
       context: ..
@@ -521,6 +544,10 @@ secrets:
     file: ./secrets/connector_reporting_token
   connector_monitor_token:
     file: ./secrets/connector_monitor_token
+  connector_leakradar_token:
+    file: ./secrets/connector_leakradar_token
+  leakradar_token: # the LeakRadar API key, filled in by hand
+    file: ./secrets/leakradar_token
   telegram_alerting_bot_token: # the alert bot (#17), raw token; empty if no telegram: chat is set
     file: ./secrets/telegram_alerting_bot_token
 
@@ -534,6 +561,7 @@ volumes:
   alertingstate:
   monitorstate:
   nvdkevstate:
+  leakradarstate:
 
 networks:
   default: {}

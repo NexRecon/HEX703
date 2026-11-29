@@ -1,0 +1,107 @@
+"""A LeakRadar alert (a notification run) -> STIX 2.1: one Report per run (#11).
+
+Field names come from LeakRadar's API spec (docs.leakradar.io/openapi.json, 1.0.0) and were
+checked against a free read of our account (field names only):
+  run:  id, sent_at, notification_type, dataset, notification_value (domain/email monitors),
+        notification_filters.q (raw/advanced monitors keep their search term there),
+        notification_label, new_leaks_count, unlocked_count, points_spent
+  item: raw files: item_type, container_id, entry_path, seq, ingested_at
+        leaks (LeakDetails): username_masked, url, added_at, password_strength, password...
+        dark web (DarkWebItem): title, source_name, published_at, source_ref
+
+Only the fields in ITEM_FIELDS are ever read from an item, so a password, a full username or
+post content never reaches OpenCTI, whatever LeakRadar sends (redaction of unlocked text: #12).
+
+The Report id comes from its name (run id + monitored term) and send time, so importing the
+same run again updates the same Report; the observable's id comes from its value.
+"""
+
+import re
+
+import pycti
+import stix2
+
+AUTHOR = stix2.Identity(
+    id=pycti.Identity.generate_id("LeakRadar", "organization"),
+    name="LeakRadar",
+    identity_class="organization",
+)
+LABEL = "leakradar"
+MAX_LINES = 50  # results listed in the description; the rest are counted
+AMBER = [stix2.TLP_AMBER.id]  # leak findings name our own assets: not for sharing outside
+
+# item_type -> the only fields read from such an item, in display order
+ITEM_FIELDS = {
+    "raw": ("entry_path", "container_id", "seq", "ingested_at"),
+    "leak": ("username_masked", "url", "added_at", "password_strength"),
+    "dark_web": ("title", "source_name", "published_at", "source_ref"),
+}
+_DOMAIN = re.compile(r"(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
+
+
+def monitored(run: dict) -> str:
+    """The term the alert fired for: the monitor's value, or a raw monitor's search term."""
+    filters = run.get("notification_filters")
+    q = filters.get("q") if isinstance(filters, dict) else None
+    return str(run.get("notification_value") or q or "").strip()
+
+
+def observable(value: str):
+    """The monitored term as an observable: e-mail, domain, or free text."""
+    if "@" in value and " " not in value:
+        return stix2.EmailAddress(value=value, object_marking_refs=AMBER)
+    if _DOMAIN.fullmatch(value.lower()):
+        return stix2.DomainName(value=value.lower(), object_marking_refs=AMBER)
+    return pycti.CustomObservableText(value=value, object_marking_refs=AMBER)
+
+
+def kind(item: dict) -> str:
+    """raw, leak or dark_web: LeakRadar's item_type when given, else told by its fields."""
+    if item.get("item_type") in ITEM_FIELDS:
+        return item["item_type"]
+    return "raw" if "entry_path" in item else "dark_web" if "title" in item else "leak"
+
+
+def line(item: dict) -> str:
+    fields = ITEM_FIELDS[kind(item)]
+    return "- " + ", ".join(f"{f}: {item[f]}" for f in fields if item.get(f) not in (None, ""))
+
+
+def report(run: dict, items: list[dict]) -> list:
+    """[observable, Report] for one run; the Report contains the observable."""
+    value = monitored(run) or run.get("notification_label") or "unknown monitor"
+    obs = observable(value)
+    shown = [line(i) for i in items[:MAX_LINES]]
+    if len(items) > MAX_LINES:
+        shown.append(f"- and {len(items) - MAX_LINES} more")
+    description = "\n".join(
+        [
+            f"LeakRadar alert for '{value}' ({run.get('notification_type')} monitor, "
+            f"dataset {run.get('dataset')}), sent {run['sent_at']}.",
+            f"{run.get('new_leaks_count', 0)} new results, {run.get('unlocked_count', 0)} "
+            f"unlocked, {run.get('points_spent', 0)} points spent.",
+            "",
+            "Results (where they were found; locked results carry no content):",
+            *shown,
+        ]
+    )
+    name = f"LeakRadar alert {run['id']}: {value}"
+    return [
+        obs,
+        stix2.Report(
+            id=pycti.Report.generate_id(name, run["sent_at"]),
+            name=name,
+            published=run["sent_at"],
+            description=description,
+            report_types=["threat-report"],
+            labels=[LABEL],
+            created_by_ref=AUTHOR.id,
+            object_refs=[obs.id],
+            object_marking_refs=AMBER,
+            external_references=[{"source_name": "LeakRadar", "external_id": str(run["id"])}],
+        ),
+    ]
+
+
+def bundle(objects: list) -> str:
+    return stix2.Bundle(objects=[AUTHOR, *objects], allow_custom=True).serialize()
