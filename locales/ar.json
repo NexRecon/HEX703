@@ -193,5 +193,16 @@
   "settings.post.target": "الهدف",
   "settings.post.published_at": "تاريخ النشر",
   "settings.post.ingested_at": "رآه LeakRadar في",
-  "settings.post.source_ref": "العنوان الأصلي"
+  "settings.post.source_ref": "العنوان الأصلي",
+  "settings.tab.search": "بحث",
+  "settings.search.title": "البحث في الويب المظلم",
+  "settings.search.help": "ابحث في فهرس LeakRadar للويب المظلم عن أي كلمة: شركة أو نطاق أو بريد إلكتروني أو اسم أو كلمة مفتاحية. البحث مجاني. تُعرض المنشورات بعد حجب البيانات السرية؛ افتح المنشور كاملًا لرؤيته كما كُتب. زر الحفظ في OpenCTI يخزّن الكلمة والمنشورات كتقرير، مثل الإثراء > LeakRadar dark web.",
+  "settings.search.query": "الكلمة المراد البحث عنها",
+  "settings.search.submit": "بحث",
+  "settings.search.total": "{n} منشورًا في الويب المظلم تذكر {q}؛ الأحدث {shown} أدناه.",
+  "settings.search.none": "لا توجد منشورات في الويب المظلم تذكر {q}.",
+  "settings.search.save": "حفظ في OpenCTI",
+  "settings.search.saved": "حُفظ في OpenCTI: {n} منشورًا عن {q}، في التقرير \"LeakRadar dark web search: {q}\".",
+  "settings.search.nothing_to_save": "لا شيء للحفظ: لا توجد منشورات في الويب المظلم تذكر هذه الكلمة.",
+  "settings.search.full_post": "المنشور كاملًا"
 }

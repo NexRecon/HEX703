@@ -10,17 +10,21 @@ page is published on 127.0.0.1 only (compose).
 """
 
 import base64
+import functools
 import html
 import json
 import logging
 import secrets
 import threading
 import time
+from datetime import UTC, datetime
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlencode, urlparse
 
+from connector_leakradar import stix as lr_stix
+from connector_leakradar.redact import redact, snippet
 from hex_common.i18n import LANGS, t
 from hex_common.watchlist import KINDS, SEVERITIES, WATCH_LABEL
 from service_alerting.channels import ChannelError
@@ -111,7 +115,7 @@ def _e(value) -> str:
 
 
 TABS = (("/", "settings.watchlist"), ("/health", "settings.tab.health"))
-ADMIN_TABS = (("/setup", "settings.tab.setup"),)
+ADMIN_TABS = (("/search", "settings.tab.search"), ("/setup", "settings.tab.setup"))
 
 
 def page(lang: str, title: str, body: str, s: dict | None = None, tab: str = "") -> str:
@@ -379,6 +383,64 @@ def post_page(s: dict, lang: str, post: dict | None, error: str = "") -> str:
     return page(lang, t("settings.post.title", lang), body, s)
 
 
+SEARCH_FIELDS = ("author", "source_name", "target", "published_at", "source_ref")
+
+
+def _post_card(post: dict, lang: str) -> str:
+    """One search result, redacted as in OpenCTI, with a link to its full post."""
+    rows = ""
+    for f in SEARCH_FIELDS:
+        if post.get(f) not in (None, ""):
+            value = lr_stix.bare_url(post[f]) if f == "source_ref" else redact(str(post[f]))
+            rows += f"<dt>{_e(t('settings.post.' + f, lang))}</dt><dd>{_e(value)}</dd>"
+    link = ""
+    if post.get("id"):
+        href = "/leakradar/post?id=" + quote(str(post["id"]), safe="")
+        link = f'<p><a href="{href}">{_e(t("settings.search.full_post", lang))}</a></p>'
+    title = _e(redact(str(post.get("title") or "")))
+    text = _e(snippet(post.get("content") or "", 600))
+    return f'<section class="card"><h2>{title}</h2><dl>{rows}</dl><p>{text}</p>{link}</section>'
+
+
+def search_page(s: dict, lang: str, query: str, found: dict | None, error: str = "") -> str:
+    """The dark web Search tab (#161). Posts are shown redacted, as in OpenCTI; each links to
+    its full post. Save stores the same Report as Enrichment > LeakRadar dark web."""
+    tx = functools.partial(t, lang=lang)
+    body = f"""<main>{_flash(s)}<h1>{_e(tx("settings.search.title"))}</h1>
+<p class="hint">{_e(tx("settings.search.help"))}</p>
+<section class="card"><form method="get" action="/search" class="add">
+<div class="wide"><label class="field" for="q">{_e(tx("settings.search.query"))}</label>
+<input id="q" type="text" name="q" value="{_e(query)}" minlength="2" maxlength="254" required></div>
+<button class="btn">{_e(tx("settings.search.submit"))}</button></form></section>"""
+    if error:
+        body += f'<section class="card"><p class="err">{_e(error)}</p></section>'
+    posts = (found or {}).get("items") or []
+    if found is not None and not posts:
+        body += f'<section class="card"><p>{_e(tx("settings.search.none", q=query))}</p></section>'
+    elif posts:
+        total = tx("settings.search.total", n=found.get("total", len(posts)), shown=len(posts),
+                   q=query)  # fmt: skip
+        body += f"""<section class="card"><p>{_e(total)}</p>
+<form method="post" action="/search/save"><input type="hidden" name="csrf" value="{_e(s["csrf"])}">
+<input type="hidden" name="q" value="{_e(query)}">
+<button class="btn">{_e(tx("settings.search.save"))}</button></form></section>"""
+        body += "".join(_post_card(post, lang) for post in posts)
+    return page(lang, tx("settings.search.title"), body + "</main>", s, "/search")
+
+
+def save_search(api, key: str, query: str, reveal: str, now: datetime) -> int:
+    """Store a search in OpenCTI as the signed-in user: the word as an observable and one Report
+    on it, as Enrichment > LeakRadar dark web does (#149). -> posts stored."""
+    query = query.strip()
+    found = leakradar.dark_web_search(key, query)
+    if not found["items"]:
+        raise rules.FormError("settings.search.nothing_to_save")
+    obs = lr_stix.observable(query)
+    report = lr_stix.search_report(query, obs.id, found, reveal, now.strftime("%Y-%m-%d"))
+    api.stix2.import_bundle_from_json(lr_stix.bundle([obs, report]), update=True)
+    return len(found["items"])
+
+
 def setup_page(app: App, s: dict, lang: str) -> str:
     cfg, csrf = app.setup, _e(s["csrf"])
     msg = _flash(s)
@@ -489,7 +551,7 @@ def handler(app: App):
                 return self._send(421, page(lang, "421", "<p>421</p>"))
             set_lang = {"Set-Cookie": f"hex703_lang={lang}; Path=/; SameSite=Strict"}
             path = urlparse(self.path).path
-            if path not in ("/", "/health", "/setup", "/leakradar/post"):
+            if path not in ("/", "/health", "/setup", "/search", "/leakradar/post"):
                 return self._send(404, page(lang, "404", "<p>404</p>"))
             s = app.session(self._cookie(COOKIE))
             if not s:
@@ -500,6 +562,8 @@ def handler(app: App):
                 return self._send(200, setup_page(app, s, lang), set_lang)
             if path == "/leakradar/post":
                 return self._reveal(s, lang)
+            if path == "/search":
+                return self._search(s, lang)
             if path == "/health":
                 try:
                     body = health_page(s, lang, read_health(app.health_file), app.wall())
@@ -547,6 +611,8 @@ def handler(app: App):
                 return self._redirect({"Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0"})
             if path.startswith("/setup/"):
                 return self._setup(path, form, s, lang)
+            if path == "/search/save":
+                return self._save_search(form, s, lang)
             try:
                 s["flash"] = ("msg", self._act(path, form, s, lang))
             except rules.FormError as e:
@@ -592,6 +658,42 @@ def handler(app: App):
                 return self._send(502, post_page(s, lang, None, error))
             log.warning("REVEAL by %s: LeakRadar dark web post %s", s["name"], post_id)
             self._send(200, post_page(s, lang, found))
+
+        def _search(self, s: dict, lang: str) -> None:
+            """The Search tab: admins only, like Setup. A search spends no points."""
+            key_file = (app.setup or {}).get("leakradar")
+            if not (key_file and self._still_admin(s)):  # not shown, not there
+                return self._send(404, page(lang, "404", "<p>404</p>"))
+            query = parse_qs(urlparse(self.path).query).get("q", [""])[0].strip()
+            found, error = None, ""
+            if query:
+                try:
+                    found = leakradar.dark_web_search(leakradar.read_key(key_file), query)
+                except rules.FormError as e:
+                    error = t(str(e), lang)
+                except leakradar.LeakRadarError as e:
+                    error = t("settings.setup.leakradar_error", lang, error=e)
+            self._send(200, search_page(s, lang, query, found, error))
+
+        def _save_search(self, form: dict, s: dict, lang: str) -> None:
+            key_file = (app.setup or {}).get("leakradar")
+            if not (key_file and self._still_admin(s)):
+                log.warning("SEARCH SAVE refused for %s (not an OpenCTI admin)", s["name"])
+                return self._send(403, page(lang, "403", "<p>403</p>"))
+            query = (form.get("q") or [""])[0].strip()
+            try:
+                n = save_search(s["api"], leakradar.read_key(key_file), query,
+                                app.setup.get("reveal_url", ""), datetime.now(UTC))  # fmt: skip
+                log.warning("SEARCH SAVE by %s: %r (%d posts)", s["name"], query, n)
+                s["flash"] = ("msg", t("settings.search.saved", lang, q=query, n=n))
+            except rules.FormError as e:
+                s["flash"] = ("err", t(str(e), lang))
+            except leakradar.LeakRadarError as e:
+                s["flash"] = ("err", t("settings.setup.leakradar_error", lang, error=e))
+            except Exception as e:  # OpenCTI refused the import: say so, never the body
+                log.error("SEARCH SAVE failed: %s", type(e).__name__)
+                s["flash"] = ("err", t("settings.error.opencti", lang, error=type(e).__name__))
+            self._redirect(to="/search?" + urlencode({"q": query}))
 
         def _still_admin(self, s: dict) -> bool:
             """Asked of OpenCTI each time: an admin right taken away mid-session counts at once."""

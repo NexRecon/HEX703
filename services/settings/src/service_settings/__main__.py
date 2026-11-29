@@ -54,6 +54,7 @@ def main() -> None:
                  "containers": {s: f"{project}-{s}-1"
                                 for s in ("alerting", "monitor", "connector-leakradar")},
                  "leakradar": settings.get("SETTINGS_LEAKRADAR_KEY_FILE", "") or None,
+                 "reveal_url": settings.get("LEAKRADAR_REVEAL_URL", ""),  # full post links (#161)
                  "alert_lang": settings.get("ALERT_LANG", "en")}  # fmt: skip
     app = web.App(functools.partial(make_api, url), channel_names(),
                   settings.get("SETTINGS_LANG", "en"),

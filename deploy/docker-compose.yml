@@ -487,6 +487,7 @@ services:
       - ALERT_CHANNELS_FILE=/alerts/alert-channels.env
       - SETTINGS_BOT_FILE=/bot/telegram_alerting_bot_token
       - SETTINGS_LEAKRADAR_KEY_FILE=/leakradar/leakradar_token # LeakRadar card (#137)
+      - LEAKRADAR_REVEAL_URL=${LEAKRADAR_REVEAL_URL-http://127.0.0.1:8090/leakradar/post} # full post links in saved searches (#161)
       - SETTINGS_RESTART_URL=http://restart-proxy:2375
       - SETTINGS_PROJECT=hex703 # the compose project name: containers hex703-alerting-1, -monitor-1
       - ALERT_LANG=${ALERT_LANG:?} # the test message's languages, as alerts are sent

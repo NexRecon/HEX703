@@ -30,7 +30,7 @@ def who(auth: str) -> str:
 class Api:
     def __init__(self, auth, log):
         self.token, self.log = who(auth), log
-        self.stix_cyber_observable = self.identity = self.tool = self
+        self.stix_cyber_observable = self.identity = self.tool = self.stix2 = self
 
     def query(self, q, v):
         self.log.append((self.token, q.split()[1].split("(")[0], v))
@@ -50,6 +50,9 @@ class Api:
             return {"data": {"labelAdd": {"id": "l-new", "value": v["v"]}}}
         return {"data": {"me": {"name": "analyst"}, "stixCoreObjectEdit": {"x": {"id": "ok"}},
                          "labels": {"edges": []}}}  # fmt: skip
+
+    def import_bundle_from_json(self, bundle, update=False):
+        self.log.append((self.token, "import", json.loads(bundle)))
 
     def create(self, **kw):
         self.log.append((self.token, "create", kw))
@@ -590,3 +593,80 @@ def test_every_setup_field_is_styled_and_forms_are_spaced(setup_server, monkeypa
     shown = set(re.findall(r'<input [^>]*type="(\w+)"', page)) - {"hidden", "checkbox", "radio"}
     assert shown and all(f"input[type={k}]" in CSS for k in shown)
     assert ".add+.add{margin-top" in CSS
+
+
+FOUND = {"total": 40, "items": [{"id": "darkforums:t/1", "title": "Selling corp.example access",
+         "author": "seller01", "source_name": "Forum A", "source_ref": "http://f.example/t/1?s=x",
+         "content": "jdoe@corp.example:Summer2026! <script>x</script>"}]}  # fmt: skip
+
+
+def search_server(setup_server, monkeypatch):
+    port, chans, _, _ = setup_server
+    (chans.parent / "leakradar_token").write_text("lr_old_key_not_real_0123456789abc\n")
+    asked = []
+    monkeypatch.setattr(web.leakradar, "dark_web_search", lambda key, q: asked.append(q) or FOUND)
+    return port, asked
+
+
+def test_an_admin_searches_and_sees_redacted_posts_with_full_post_links(setup_server, monkeypatch):
+    port, asked = search_server(setup_server, monkeypatch)
+    cookie, _, _ = sign_in(port, ADMIN)
+    assert 'href="/search"' in call(port, "GET", "/setup", cookie=cookie)[2]  # the tab
+    status, _, body = call(port, "GET", "/search?q=corp.example", cookie=cookie)
+    assert status == 200 and asked == ["corp.example"]
+    assert "40 dark web posts mention corp.example" in body and "seller01" in body
+    assert "Summer2026" not in body and "jdoe@" not in body and "<script>" not in body
+    assert 'href="/leakradar/post?id=darkforums%3At%2F1"' in body and "s=x" not in body
+    assert 'action="/search/save"' in body
+    assert call(port, "GET", "/search", cookie=cookie)[0] == 200 and len(asked) == 1  # no query
+
+
+def test_search_and_save_are_for_admins_only(setup_server, monkeypatch):
+    port, asked = search_server(setup_server, monkeypatch)
+    cookie, csrf, _ = sign_in(port)  # an analyst
+    assert 'href="/search"' not in call(port, "GET", "/", cookie=cookie)[2]
+    assert call(port, "GET", "/search?q=corp", cookie=cookie)[0] == 404
+    assert call(port, "POST", "/search/save", {"csrf": csrf, "q": "corp"}, cookie)[0] == 403
+    assert asked == []
+
+
+def test_save_stores_the_word_and_one_report_as_the_signed_in_user(setup_server, monkeypatch,
+                                                                    caplog):  # fmt: skip
+    port, asked = search_server(setup_server, monkeypatch)
+    cookie, _, _ = sign_in(port, ADMIN)
+    page = call(port, "GET", "/search?q=corp.example", cookie=cookie)[2]
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    with caplog.at_level("INFO"):
+        status, headers, _ = call(port, "POST", "/search/save",
+                                  {"csrf": csrf, "q": "corp.example"}, cookie)  # fmt: skip
+    assert status == 303 and headers["Location"] == "/search?q=corp.example"
+    assert "SEARCH SAVE by boss: 'corp.example' (1 posts)" in caplog.text
+    assert "Saved to OpenCTI: 1 posts about corp.example" in call(
+        port, "GET", "/search?q=corp.example", cookie=cookie)[2]  # fmt: skip
+
+
+def test_save_search_sends_one_observable_and_one_redacted_report(monkeypatch):
+    from datetime import UTC, datetime
+
+    monkeypatch.setattr(web.leakradar, "dark_web_search", lambda key, q: FOUND)
+    sent = []
+
+    class Stix2:
+        def import_bundle_from_json(self, bundle, update=False):
+            sent.append((json.loads(bundle), update))
+
+    api = type("Api", (), {"stix2": Stix2()})()
+    n = web.save_search(
+        api, "key", " corp.example ", "http://r/post", datetime(2026, 11, 29, tzinfo=UTC)
+    )
+    ((bundle, update),) = sent
+    kinds = sorted(o["type"] for o in bundle["objects"])
+    assert n == 1 and update and kinds == ["domain-name", "identity", "report"]
+    (report,) = [o for o in bundle["objects"] if o["type"] == "report"]
+    assert report["name"] == "LeakRadar dark web search: corp.example"
+    assert report["labels"] == ["leakradar", "dark-web"]
+    assert "[full post](http://r/post?id=darkforums%3At%2F1)" in report["description"]
+    assert "Summer2026" not in json.dumps(bundle)
+    monkeypatch.setattr(web.leakradar, "dark_web_search", lambda key, q: {"items": [], "total": 0})
+    with pytest.raises(web.rules.FormError):
+        web.save_search(api, "key", "corp", "", datetime(2026, 11, 29, tzinfo=UTC))

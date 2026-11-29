@@ -161,3 +161,17 @@ def test_a_post_is_read_by_its_id_fully_encoded_in_one_path_segment():
             leakradar.post(KEY, bad, session=Session(body={}))
     with pytest.raises(leakradar.LeakRadarError):
         leakradar.post(KEY, "a", session=Session(body=["not a post"]))
+
+
+def test_dark_web_search_posts_only_the_query_and_refuses_bad_words():
+    s = Session(body={"items": [], "total": 0})
+    assert leakradar.dark_web_search(KEY, " corp ", session=s) == {"items": [], "total": 0}
+    ((method, url, kw),) = s.calls
+    assert (method, url) == ("POST", "https://api.leakradar.io/search/dark-web?page_size=25")
+    assert kw["json"] == {"query": "corp"}
+    for bad in ["x", "a" * 255, "a\nb"]:
+        with pytest.raises(FormError):
+            leakradar.dark_web_search(KEY, bad, session=s)
+    assert len(s.calls) == 1
+    with pytest.raises(leakradar.LeakRadarError):
+        leakradar.dark_web_search(KEY, "corp", session=Session(body=["no"]))

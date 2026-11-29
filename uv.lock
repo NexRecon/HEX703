@@ -947,6 +947,7 @@ name = "service-settings"
 version = "0.0.0"
 source = { editable = "services/settings" }
 dependencies = [
+    { name = "connector-leakradar" },
     { name = "hex-common" },
     { name = "pycti" },
     { name = "requests" },
@@ -955,6 +956,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "connector-leakradar", editable = "connectors/leakradar" },
     { name = "hex-common", editable = "libs/hex_common" },
     { name = "pycti", specifier = "==7.261127.0" },
     { name = "requests", specifier = "==2.33.1" },
