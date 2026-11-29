@@ -18,6 +18,15 @@ class Api:
         self.labels, self.totals, self.version = labels, totals or {}, version
 
     def query(self, q, v):
+        if "HexInventoryLabels" in q:  # two pages, to prove paging
+            labels = [{"id": "id-" + x, "value": x} for x in self.labels]
+            first = v["after"] is None
+            part = labels[:1] if first else labels[1:]
+            info = {"endCursor": "c1", "hasNextPage": first and len(labels) > 1}
+            return {"data": {"labels": {**edges(*part), "pageInfo": info}}}
+        if "HexInventoryUsers" in q:
+            user = {"user_email": "a@x", "groups": edges({"name": "Default"})}
+            return {"data": {"users": {**edges(user), "pageInfo": {"hasNextPage": False}}}}
         if "HexInventoryCount" in q:
             value = v["filters"]["filters"][0]["values"][0]
             return {"data": {"stixCoreObjectsNumber": {"total": self.totals.get(value, 0)}}}
@@ -25,8 +34,6 @@ class Api:
             "about": {"version": self.version},
             "workspaces": edges({"name": "Threat overview", "type": "dashboard",
                                  "manifest": MANIFEST}),
-            "labels": edges(*[{"id": "id-" + x, "value": x} for x in self.labels]),
-            "users": edges({"user_email": "a@x", "groups": edges({"name": "Default"})}),
             "groups": edges({"name": "Default", "default_dashboard": {"name": "Threat overview"}},
                             {"name": "Connectors", "default_dashboard": None}),
             "roles": edges({"name": "Connector"}),
@@ -92,3 +99,45 @@ def test_a_changed_dashboard_shows_as_removed_and_added():
 def test_main_needs_save_or_compare_and_a_file(capsys):
     assert inventory.main([]) == 2 and inventory.main(["bogus", "x"]) == 2
     assert "usage" in capsys.readouterr().out
+
+
+def test_labels_are_read_page_by_page_and_a_full_page_fails_loudly():
+    inv = inventory.take(Api(labels=("a", "b", "c")), NOW)
+    assert inv["lists"]["labels"] == ["a", "b", "c"]
+
+    class Full(Api):
+        def query(self, q, v):
+            answer = super().query(q, v)
+            if "HexInventory {" in q or q.startswith("query HexInventory {"):
+                answer["data"]["roles"]["pageInfo"] = {"hasNextPage": True}
+            return answer
+
+    import pytest
+
+    with pytest.raises(RuntimeError, match="too many roles"):
+        inventory.take(Full(), NOW)
+
+
+def test_compare_exit_codes_lost_one_none_zero_broken_two(tmp_path, monkeypatch, capsys):
+    import pycti
+
+    from hex_common import settings
+
+    monkeypatch.setattr(pycti, "OpenCTIApiClient", lambda *a, **k: None)
+    monkeypatch.setattr(settings, "secret", lambda name: "token")
+    saved = inventory.take(Api(totals={"Report": 5}), NOW)
+    f = tmp_path / "before.json"
+    f.write_text(json.dumps(saved))
+    monkeypatch.setattr(inventory, "take", lambda api: saved)
+    assert inventory.main(["compare", str(f)]) == 0
+    shrunk = json.loads(json.dumps(saved))
+    shrunk["counts"]["Report"] = 4
+    monkeypatch.setattr(inventory, "take", lambda api: shrunk)
+    assert inventory.main(["compare", str(f)]) == 1
+
+    def broken(api):
+        raise RuntimeError("OpenCTI down")
+
+    monkeypatch.setattr(inventory, "take", broken)
+    assert inventory.main(["compare", str(f)]) == 2
+    assert "OpenCTI down" in capsys.readouterr().err

@@ -5,7 +5,7 @@ groups, connectors and our reports should all survive. take() lists them; compar
 was removed or shrank (a problem) and what was added or grew (information: data keeps coming).
 
 uv run python -m hex_common.inventory save before.json   # needs OPENCTI_URL, OPENCTI_TOKEN_FILE
-uv run python -m hex_common.inventory compare before.json  # exit 1 when something was lost
+uv run python -m hex_common.inventory compare before.json  # exit 1: lost; 2: could not run
 deploy/inventory.sh wraps both on the server (docs/runbook.md, Upgrade OpenCTI).
 """
 
@@ -18,15 +18,26 @@ from datetime import UTC, datetime
 # Lists compared item by item. Each node is turned into one line by LINES below.
 _QUERY = """query HexInventory {
   about { version }
-  workspaces(first: 500) { edges { node { name type manifest } } }
-  labels(first: 5000) { edges { node { id value } } }
-  users(first: 1000) { edges { node { user_email groups { edges { node { name } } } } } }
-  groups(first: 500) { edges { node { name default_dashboard { name } } } }
-  roles(first: 500) { edges { node { name } } }
+  workspaces(first: 500) { edges { node { name type manifest } } pageInfo { hasNextPage } }
+  groups(first: 500) { edges { node { name default_dashboard { name } } } pageInfo { hasNextPage } }
+  roles(first: 500) { edges { node { name } } pageInfo { hasNextPage } }
   connectors { name connector_type }
-  streamCollections(first: 100) { edges { node { name } } }
-  retentionRules(first: 100) { edges { node { name } } }
-  triggersKnowledge(first: 500) { edges { node { name } } }
+  streamCollections(first: 100) { edges { node { name } } pageInfo { hasNextPage } }
+  retentionRules(first: 100) { edges { node { name } } pageInfo { hasNextPage } }
+  triggersKnowledge(first: 500) { edges { node { name } } pageInfo { hasNextPage } }
+}"""
+# Labels (feeds add them daily) and users are read page by page.
+_LABELS = """query HexInventoryLabels($after: ID) {
+  labels(first: 1000, after: $after) {
+    edges { node { id value } }
+    pageInfo { endCursor hasNextPage }
+  }
+}"""
+_USERS = """query HexInventoryUsers($after: ID) {
+  users(first: 500, after: $after) {
+    edges { node { user_email groups { edges { node { name } } } } }
+    pageInfo { endCursor hasNextPage }
+  }
 }"""
 _COUNT = """query HexInventoryCount($filters: FilterGroup) {
   stixCoreObjectsNumber(filters: $filters) { total }
@@ -85,10 +96,30 @@ def _query(api, query: str, variables: dict | None = None) -> dict:
     return answer["data"]
 
 
+def _all(api, query: str, key: str) -> dict:
+    """Every page of one connection, as {key: {"edges": [...]}}."""
+    edges, after = [], None
+    while True:
+        page = _query(api, query, {"after": after})[key]
+        edges += page["edges"]
+        if not page["pageInfo"]["hasNextPage"]:
+            return {key: {"edges": edges}}
+        after = page["pageInfo"]["endCursor"]
+
+
 def take(api, now: datetime | None = None) -> dict:
     """The inventory, as JSON-ready data. `api` is a pycti OpenCTIApiClient (anything with
-    .query); it must be an admin, since users, groups and roles are read."""
+    .query); it must be an admin, since users, groups and roles are read. A list longer than
+    its page fails loudly instead of being cut short (a cut list would hide what was lost)."""
     data = _query(api, _QUERY)
+    full = [
+        k
+        for k, v in data.items()
+        if isinstance(v, dict) and v.get("pageInfo", {}).get("hasNextPage")
+    ]
+    if full:
+        raise RuntimeError(f"too many {', '.join(full)} to list in one page")
+    data |= _all(api, _LABELS, "labels") | _all(api, _USERS, "users")
 
     def count(filters: list) -> int:
         fg = {"mode": "and", "filterGroups": [], "filters": filters}
@@ -139,7 +170,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     api = pycti.OpenCTIApiClient(settings.get("OPENCTI_URL", "http://127.0.0.1:8080"),
                                  settings.secret("OPENCTI_TOKEN"), log_level="error")  # fmt: skip
-    now = take(api)
+    try:
+        now = take(api)
+    except Exception as e:  # could not run: 2, never 1 (1 means something was lost)
+        print(f"inventory failed: {type(e).__name__}: {e}", file=sys.stderr)
+        return 2
     if args[0] == "save":
         text = json.dumps(now, indent=1, ensure_ascii=False)
         if args[1] == "-":

@@ -14,6 +14,6 @@ code() { set +e; "$here/inventory.sh" "$@" >/dev/null 2>&1; echo $?; set -e; }
 [ "$(code wipe x)" = 2 ] || fail "unknown command accepted"
 [ "$(code compare "$t/none.json")" = 2 ] || fail "compare without a saved inventory accepted"
 printf 'APP__ADMIN__TOKEN=CHANGE_ME\n' >"$t/secrets/opencti.env"
-[ "$(code save "$t/x.json")" = 1 ] || fail "a placeholder admin token was used"
+[ "$(code save "$t/x.json")" = 2 ] || fail "a placeholder admin token was used"
 [ ! -e "$t/x.json" ] && [ ! -e "$t/x.json.partial" ] || fail "a refused save left a file"
 echo "inventory.sh: ok"

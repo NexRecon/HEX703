@@ -15,7 +15,7 @@ case $cmd in save | compare) ;; *) usage ;; esac
 [ "$cmd" = save ] || [ -r "$file" ] || { echo "no saved inventory at $file" >&2; exit 2; }
 
 token=$(grep '^APP__ADMIN__TOKEN=' "$deploy/secrets/opencti.env" | cut -d= -f2-) || true
-[[ -n $token && $token != CHANGE_ME* ]] || { echo "APP__ADMIN__TOKEN is missing or a placeholder" >&2; exit 1; }
+[[ -n $token && $token != CHANGE_ME* ]] || { echo "APP__ADMIN__TOKEN is missing or a placeholder" >&2; exit 2; }
 tok=$(mktemp)
 trap 'rm -f "$tok" "$file.partial"' EXIT
 chmod 600 "$tok"

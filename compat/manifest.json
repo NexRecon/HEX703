@@ -216,6 +216,18 @@
       "used_by": "libs/hex_common/src/hex_common/inventory.py (deploy/inventory.sh, Setup tab; #165)",
       "python": "hex_common.inventory:_COUNT",
       "variables": { "filters": "hex_common.inventory:_COUNT_SAMPLE" }
+    },
+    {
+      "name": "upgrade inventory: every label, page by page",
+      "used_by": "libs/hex_common/src/hex_common/inventory.py (deploy/inventory.sh, Setup tab; #165)",
+      "python": "hex_common.inventory:_LABELS",
+      "variables": { "after": null }
+    },
+    {
+      "name": "upgrade inventory: every user and their groups, page by page",
+      "used_by": "libs/hex_common/src/hex_common/inventory.py (deploy/inventory.sh, Setup tab; #165)",
+      "python": "hex_common.inventory:_USERS",
+      "variables": { "after": null }
     }
   ]
 }

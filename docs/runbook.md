@@ -161,7 +161,9 @@ sudo deploy/inventory.sh compare backups/inventory-before.json   # after: exit 1
 It lists dashboards (name, widget count, manifest checksum), labels, users and their groups,
 groups and their Home dashboard, roles, connectors, live streams, retention rules and
 notification triggers, and counts reports, notes, vulnerabilities, intrusion sets, malware,
-indicators and our labels. `removed` lines and `shrank` counts are problems. `added` and `grew`
+indicators and our labels. `removed` lines and `shrank` counts are problems (exit 1; exit 2 means the check could not
+run). A count can also shrink because a retention rule deleted old data on purpose
+(`deploy/retention.sh`); read it before calling it a loss. `added` and `grew`
 are new data arriving and are fine. A dashboard edited between the two runs shows as one
 `removed` and one `added` line. The file lists user e-mails, so it is written 600. Done for 7.261127.0 (#157): nothing changed but
 the version.
