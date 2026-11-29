@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import secrets
+import tempfile
 import threading
 import time
 from datetime import UTC, datetime
@@ -447,20 +448,28 @@ SNAPSHOT = "inventory.json"  # the Upgrade check's saved snapshot, in the settin
 
 
 def read_snapshot(state_dir: str) -> dict | None:
+    """The saved snapshot, or None when missing or not of the expected shape."""
     try:
         with open(os.path.join(state_dir, SNAPSHOT), encoding="utf-8") as f:
-            return json.load(f)
+            snap = json.load(f)
     except (OSError, ValueError):
         return None
+    shape = isinstance(snap, dict) and all(
+        k in snap for k in ("taken", "version", "lists", "counts")
+    )
+    return snap if shape else None
 
 
 def save_snapshot(state_dir: str, data: dict) -> None:
     """Written 600 and swapped in whole: it lists user e-mails."""
-    path = os.path.join(state_dir, SNAPSHOT)
-    fd = os.open(path + ".partial", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
-    os.replace(path + ".partial", path)
+    fd, partial = tempfile.mkstemp(dir=state_dir, prefix=".inventory-")  # 600, its own name
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=1)
+        os.replace(partial, os.path.join(state_dir, SNAPSHOT))
+    except BaseException:
+        os.unlink(partial)
+        raise
 
 
 def inventory_card(state_dir: str | None, s: dict, hidden: str, tx) -> str:

@@ -719,3 +719,11 @@ def test_analysts_cannot_use_the_upgrade_check(setup_server, monkeypatch):
     for path in ("/setup/inventory/save", "/setup/inventory/compare"):
         assert call(port, "POST", path, {"csrf": csrf}, cookie)[0] == 403
     assert not (chans.parent / "inventory.json").exists()
+
+
+def test_a_broken_snapshot_file_does_not_break_the_setup_page(setup_server):
+    port, chans, _, _ = setup_server
+    (chans.parent / "inventory.json").write_text('{"lists": {}}')
+    cookie, _, _ = sign_in(port, ADMIN)
+    status, _, page = call(port, "GET", "/setup", cookie=cookie)
+    assert status == 200 and "No snapshot saved yet." in page
