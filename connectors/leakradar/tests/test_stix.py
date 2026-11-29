@@ -134,6 +134,8 @@ def test_dark_web_post_is_a_block_one_field_per_line_redacted():
     assert "jdoe@" not in text
     assert stix.line({"title": "", "content": "x"}).startswith("- **untitled post**")
     assert "\n" not in stix.line(RAW_ITEM)  # raw-file and credential results stay on one line
+    tricky = stix.line({"title": "a\n- b", "content": "line one\n- fake item\n\nline two"})
+    assert tricky.splitlines() == ["- **a - b**", "  - text: line one - fake item line two"]
 
 
 REVEAL = "http://127.0.0.1:8090/leakradar/post"
