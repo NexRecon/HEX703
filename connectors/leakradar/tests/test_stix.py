@@ -92,3 +92,10 @@ def test_long_runs_are_cut_and_counted():
 def test_monitor_without_term_falls_back_to_its_label():
     _, report = stix.report({**RAW_RUN, "notification_filters": {}}, [])
     assert report.name == "LeakRadar alert 7: corp raw"
+
+
+def test_credentials_in_a_leaked_url_are_dropped():
+    item = {**LEAK_ITEM, "url": "https://jdoe:Hunter2@vpn.corp.example:8443/login?user=jdoe#t"}
+    text = stix.line(item)
+    assert "Hunter2" not in text and "jdoe" not in text.replace("j***", "")
+    assert "url: https://vpn.corp.example/login" in text

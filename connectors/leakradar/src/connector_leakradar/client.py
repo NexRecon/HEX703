@@ -110,15 +110,17 @@ class LeakRadarClient:
 
     def notification_runs(self, sent_after: str, page_size: int = 100) -> list[dict]:
         """Every notification run (what fired) sent at or after `sent_after` (ISO time)."""
-        runs, page = [], 1
+        # Read until an empty or short page, not until `total`: a run arriving mid-read shifts
+        # pages, so one run shows twice (deduplicated by id) and counting would stop too early.
+        runs, page = {}, 1
         while True:
             data = self._get(
                 "/notification_runs",
                 {"page": page, "page_size": page_size, "sent_after": sent_after},
             )
-            runs += data["items"]
-            if not data["items"] or len(runs) >= data["total"]:
-                return runs
+            runs.update((r["id"], r) for r in data["items"])
+            if len(data["items"]) < page_size:
+                return list(runs.values())
             page += 1
 
     def run_items(self, run_id: int, page_size: int = 100) -> list[dict]:

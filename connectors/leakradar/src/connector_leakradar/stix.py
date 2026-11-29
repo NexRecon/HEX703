@@ -17,6 +17,7 @@ same run again updates the same Report; the observable's id comes from its value
 """
 
 import re
+import urllib.parse
 
 import pycti
 import stix2
@@ -62,9 +63,17 @@ def kind(item: dict) -> str:
     return "raw" if "entry_path" in item else "dark_web" if "title" in item else "leak"
 
 
+def bare_url(url: str) -> str:
+    """Scheme, host and path only: a leaked URL can carry user:password@ or ?user=...#token."""
+    parts = urllib.parse.urlsplit(str(url))
+    return urllib.parse.urlunsplit((parts.scheme, parts.hostname or "", parts.path, "", ""))
+
+
 def line(item: dict) -> str:
     fields = ITEM_FIELDS[kind(item)]
-    return "- " + ", ".join(f"{f}: {item[f]}" for f in fields if item.get(f) not in (None, ""))
+    shown = {f: bare_url(item[f]) if f in ("url", "source_ref") else item[f] for f in fields
+             if item.get(f) not in (None, "")}  # fmt: skip
+    return "- " + ", ".join(f"{f}: {v}" for f, v in shown.items())
 
 
 def report(run: dict, items: list[dict]) -> list:

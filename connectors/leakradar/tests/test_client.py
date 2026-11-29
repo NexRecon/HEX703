@@ -145,16 +145,18 @@ def test_empty_token_is_refused():
 
 
 def test_notification_runs_asks_since_and_follows_pages():
+    pages = {1: [{"id": 3}, {"id": 2}], 2: [{"id": 2}, {"id": 1}], 3: []}  # run 3 arrived mid-read
+
     def answer(q):
-        page = int(q["page"])
-        return {"items": [{"id": page}], "total": 2, "page": page, "page_size": 1}
+        return {"items": pages[int(q["page"])], "total": 3, "page": int(q["page"]), "page_size": 2}
 
     c, api = make({"/notification_runs": answer})
-    assert [r["id"] for r in c.notification_runs("2026-11-01T00:00:00Z", page_size=1)] == [1, 2]
+    runs = c.notification_runs("2026-11-01T00:00:00Z", page_size=2)
+    assert [r["id"] for r in runs] == [3, 2, 1]  # none lost, none twice
     queries = [
         dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(r.full_url).query)) for r in api.requests
     ]
-    assert [q["sent_after"] for q in queries] == ["2026-11-01T00:00:00Z"] * 2
+    assert [q["sent_after"] for q in queries] == ["2026-11-01T00:00:00Z"] * 3
 
 
 def test_default_opener_refuses_redirects():
