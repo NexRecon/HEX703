@@ -5,13 +5,16 @@ watch, and one dark web post read in full for the reveal page.
 Only these LeakRadar calls exist here, and none spends points (LeakRadar API 1.0.0):
 GET /notifications, GET /profile, PATCH /notifications/{id}/active {"is_active": bool},
 GET /notification_methods, POST /notifications (type dark_web, auto_unlock false),
-GET /search/dark-web/post/{id}, POST /search/dark-web (the Search tab, #161).
+GET /search/dark-web/post/{id}, POST /search/dark-web and GET /search/dark-web/sources (the
+Search tab, #161, #176).
 Redirects are not followed (they would carry the key elsewhere), and no error message holds a
 response body or the key.
 """
 
 import re
 import urllib.parse
+from dataclasses import dataclass
+from datetime import datetime
 
 import requests
 
@@ -122,17 +125,83 @@ def post(key: str, post_id: str, session=requests) -> dict:
 
 
 SEARCH_PAGE = 25  # newest posts shown per search
+SAVE_PAGE = 100  # posts read per call when saving (LeakRadar's page maximum)
+SAVE_CAP = 1000  # "all" saves at most this many posts at once
+FIELDS = ("all", "title", "content", "author")  # where the word is looked for (#176)
+SORTS = {"indexed": "ingested_at", "published": "published_at"}
+COUNTS = ("25", "100", "250", "all")
+_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
-def dark_web_search(key: str, query: str, session=requests) -> dict:
-    """The newest dark web posts that mention `query`: {"items": [...], "total": n}. Free."""
-    query = query.strip()
-    if not key:
-        raise FormError("settings.setup.leakradar_key_unset")
+@dataclass(frozen=True)
+class Search:
+    """One dark web search with its options, validated (#176)."""
+
+    query: str
+    field: str = "all"
+    date_from: str = ""
+    date_to: str = ""
+    sources: tuple[str, ...] = ()
+    sort: str = "indexed"
+    count: str = "25"
+
+    def wanted(self, total: int) -> int:
+        """How many posts a save takes."""
+        return min(total, SAVE_CAP if self.count == "all" else int(self.count))
+
+
+def _real_date(text: str) -> bool:
+    try:
+        return bool(_DATE.fullmatch(text)) and bool(datetime.strptime(text, "%Y-%m-%d"))
+    except ValueError:
+        return False
+
+
+def search_from(form: dict) -> Search:
+    """The options from a query string or form ({name: [values]}); refused before any call."""
+
+    def one(name: str, default: str = "") -> str:
+        return (form.get(name) or [default])[0].strip()
+
+    query = one("q")
     if not 2 <= len(query) <= 254 or not query.isprintable():
         raise FormError("settings.setup.error.leakradar_term")
-    found = _call(key, "POST", f"/search/dark-web?page_size={SEARCH_PAGE}", {"query": query},
-                  session=session)  # fmt: skip
+    sources = tuple(dict.fromkeys(v.strip() for v in form.get("source", []) if v.strip()))
+    found = Search(query, one("field", "all"), one("from"), one("to"), sources,
+                   one("sort", "indexed"), one("count", "25"))  # fmt: skip
+    dates_ok = all(not d or _real_date(d) for d in (found.date_from, found.date_to))
+    sources_ok = len(sources) <= 20 and all(
+        len(x) <= 100 and x.isprintable() and "," not in x for x in sources
+    )  # "," splits them
+    if found.field not in FIELDS or found.sort not in SORTS or found.count not in COUNTS \
+            or not dates_ok or not sources_ok:  # fmt: skip
+        raise FormError("settings.search.error.options")
+    return found
+
+
+def dark_web_search(key: str, search: Search, page: int = 1, page_size: int = SEARCH_PAGE,
+                    session=requests) -> dict:  # fmt: skip
+    """One page of dark web posts for `search`: {"items": [...], "total": n}. Free."""
+    if not key:
+        raise FormError("settings.setup.leakradar_key_unset")
+    body = {"query": search.query} if search.field == "all" else {search.field: search.query}
+    params = {"page": page, "page_size": page_size, "sort_by": SORTS[search.sort],
+              "sort_order": "desc"}  # fmt: skip
+    if search.date_from:
+        params["date_from"] = f"{search.date_from}T00:00:00Z"
+    if search.date_to:
+        params["date_to"] = f"{search.date_to}T23:59:59Z"
+    if search.sources:
+        params["sources"] = ",".join(search.sources)
+    path = "/search/dark-web?" + urllib.parse.urlencode(params)
+    found = _call(key, "POST", path, body, session=session)
     if not isinstance(found, dict) or not isinstance(found.get("items"), list):
         raise LeakRadarError("LeakRadar POST /search/dark-web: not a search result")
     return found
+
+
+def dark_web_sources(key: str, session=requests) -> list[str]:
+    """The forums LeakRadar indexes, for the forum filter."""
+    found = _call(key, "GET", "/search/dark-web/sources", session=session)
+    names = [x.get("name") for x in (found or {}).get("sources", []) if isinstance(x, dict)]
+    return sorted(n for n in names if isinstance(n, str) and n)

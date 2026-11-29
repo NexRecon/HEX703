@@ -607,8 +607,24 @@ def search_server(setup_server, monkeypatch):
     port, chans, _, _ = setup_server
     (chans.parent / "leakradar_token").write_text("lr_old_key_not_real_0123456789abc\n")
     asked = []
-    monkeypatch.setattr(web.leakradar, "dark_web_search", lambda key, q: asked.append(q) or FOUND)
+
+    def search(key, s, page=1, page_size=25):
+        asked.append(s)
+        return FOUND
+
+    monkeypatch.setattr(web.leakradar, "dark_web_search", search)
+    monkeypatch.setattr(web.leakradar, "dark_web_sources", lambda key: ["Cracked", "Forum A"])
+    monkeypatch.setattr(web.leakradar, "points", lambda key: 900)
     return port, asked
+
+
+def wait_for(cond, seconds=3.0):
+    import time
+
+    end = time.monotonic() + seconds
+    while not cond() and time.monotonic() < end:
+        time.sleep(0.05)
+    return cond()
 
 
 def test_an_admin_searches_and_sees_redacted_posts_with_full_post_links(setup_server, monkeypatch):
@@ -616,12 +632,20 @@ def test_an_admin_searches_and_sees_redacted_posts_with_full_post_links(setup_se
     cookie, _, _ = sign_in(port, ADMIN)
     assert 'href="/search"' in call(port, "GET", "/setup", cookie=cookie)[2]  # the tab
     status, _, body = call(port, "GET", "/search?q=corp.example", cookie=cookie)
-    assert status == 200 and asked == ["corp.example"]
+    assert status == 200 and [a.query for a in asked] == ["corp.example"]
+    assert "costs 0 points" in body and "Points left: 900" in body and "Save 25 posts" in body
+    assert 'name="source" value="Forum A"' in body and 'type="date"' in body
     assert "40 dark web posts mention corp.example" in body and "seller01" in body
     assert "Summer2026" not in body and "jdoe@" not in body and "<script>" not in body
     assert 'href="/leakradar/post?id=darkforums%3At%2F1"' in body and "s=x" not in body
     assert 'action="/search/save"' in body
     assert call(port, "GET", "/search", cookie=cookie)[0] == 200 and len(asked) == 1  # no query
+    url = "/search?q=syria&field=title&from=2026-01-01&to=2026-11-30&sort=published&count=all"
+    call(port, "GET", url + "&source=Cracked", cookie=cookie)
+    assert asked[-1] == web.leakradar.Search("syria", "title", "2026-01-01", "2026-11-30",
+                                             ("Cracked",), "published", "all")  # fmt: skip
+    bad = call(port, "GET", "/search?q=syria&field=everything", cookie=cookie)[2]
+    assert "One of the search options is not valid." in bad and len(asked) == 2
 
 
 def test_search_and_save_are_for_admins_only(setup_server, monkeypatch):
@@ -642,21 +666,26 @@ def test_save_stores_the_word_and_one_report_as_the_signed_in_user(setup_server,
     with caplog.at_level("INFO"):
         status, headers, _ = call(port, "POST", "/search/save",
                                   {"csrf": csrf, "q": "corp.example"}, cookie)  # fmt: skip
-    assert status == 303 and headers["Location"] == "/search?q=corp.example"
-    assert "SEARCH SAVE by boss: 'corp.example' (1 posts)" in caplog.text
+        assert status == 303 and headers["Location"] == "/search?q=corp.example"
+        assert wait_for(lambda: "SEARCH SAVE by boss: 'corp.example' (1 posts)" in caplog.text)
     assert "Saved to OpenCTI: 1 posts about corp.example" in call(
         port, "GET", "/search?q=corp.example", cookie=cookie)[2]  # fmt: skip
 
 
-def test_save_search_sends_the_word_and_one_report_per_post(monkeypatch):
-    from datetime import UTC, datetime
+def test_save_search_takes_the_chosen_number_page_by_page_one_report_per_post(monkeypatch):
+    def post(n, **kw):
+        return {**FOUND["items"][0], "id": f"p{n}", **kw}
 
-    found = {"total": 2, "items": [FOUND["items"][0], {**FOUND["items"][0], "id": "p2",
-             "truncated": True, "content": "cut"}]}  # fmt: skip
-    monkeypatch.setattr(web.leakradar, "dark_web_search", lambda key, q: found)
-    monkeypatch.setattr(
-        web.leakradar, "post", lambda key, pid: {**found["items"][1], "content": "whole"}
-    )
+    pages = {1: [post(n) for n in range(100)], 2: [post(n) for n in range(100, 150)]}
+    pages[2][0] = post(100, truncated=True, content="cut")
+    asked = []
+
+    def search(key, s, page=1, page_size=25):
+        asked.append((page, page_size))
+        return {"total": 150, "items": pages[page]}
+
+    monkeypatch.setattr(web.leakradar, "dark_web_search", search)
+    monkeypatch.setattr(web.leakradar, "post", lambda key, pid: post(100, content="whole"))
     sent = []
 
     class Stix2:
@@ -664,19 +693,19 @@ def test_save_search_sends_the_word_and_one_report_per_post(monkeypatch):
             sent.append((json.loads(bundle), update))
 
     api = type("Api", (), {"stix2": Stix2()})()
-    n = web.save_search(
-        api, "key", " corp.example ", "http://r/post", datetime(2026, 11, 29, tzinfo=UTC)
-    )
-    ((bundle, update),) = sent
-    reports = [o for o in bundle["objects"] if o["type"] == "report"]
-    assert n == 2 and update and len(reports) == 2
-    assert [o["type"] for o in bundle["objects"]].count("domain-name") == 1
-    assert all(r["labels"] == ["leakradar", "dark-web"] for r in reports)
-    assert "whole" in reports[1]["description"] and "cut" not in reports[1]["description"]
-    assert "Summer2026" not in json.dumps(bundle)
-    monkeypatch.setattr(web.leakradar, "dark_web_search", lambda key, q: {"items": [], "total": 0})
+    job = {"done": 0, "total": 0}
+    s = web.leakradar.Search("corp.example", count="all")
+    assert web.save_search(api, "key", s, "http://r/post", job) == 150 and job["total"] == 150
+    assert asked == [(1, 100), (2, 100)] and all(update for _, update in sent)
+    reports = [o for b, _ in sent for o in b["objects"] if o["type"] == "report"]
+    assert len(reports) == 150 and len({r["id"] for r in reports}) == 150
+    assert "whole" in json.dumps(sent) and "Summer2026" not in json.dumps(sent)
+    job, asked[:] = {"done": 0, "total": 0}, []
+    assert web.save_search(api, "key", web.leakradar.Search("x" * 3, count="25"), "", job) == 25
+    assert asked == [(1, 100)]  # 25 wanted: one page, cut
+    monkeypatch.setattr(web.leakradar, "dark_web_search", lambda *a, **k: {"items": [], "total": 0})
     with pytest.raises(web.rules.FormError):
-        web.save_search(api, "key", "corp", "", datetime(2026, 11, 29, tzinfo=UTC))
+        web.save_search(api, "key", s, "", {"done": 0, "total": 0})
 
 
 SNAP = {"taken": "2026-11-29T10:00:00Z", "version": "7.261127.0",
@@ -810,3 +839,14 @@ def test_a_missing_request_folder_is_said_plainly(setup_server):
     call(port, "POST", "/upgrade/check", {"csrf": csrf}, cookie)
     assert "deploy/upgrade/request) is missing or not writable" in call(
         port, "GET", "/upgrade", cookie=cookie)[2]  # fmt: skip
+
+
+def test_a_save_stops_when_the_user_is_gone(monkeypatch):
+    monkeypatch.setattr(web.leakradar, "dark_web_search",
+                        lambda *a, **k: {"total": 5, "items": [FOUND["items"][0]]})  # fmt: skip
+    api = type(
+        "Api", (), {"stix2": type("S", (), {"import_bundle_from_json": lambda *a, **k: 0})()}
+    )()
+    with pytest.raises(web.rules.FormError, match="stopped"):
+        web.save_search(api, "key", web.leakradar.Search("corp"), "", {"done": 0, "total": 0},
+                        keep_going=lambda: False)  # fmt: skip

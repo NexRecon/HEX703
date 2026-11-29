@@ -67,7 +67,16 @@ What it can do, and nothing more:
   not redacted, read live from LeakRadar. It is admins only, never stored or cached, and each
   reveal is logged (`REVEAL by <user>: LeakRadar dark web post <id>`). OpenCTI keeps only the
   redacted snippet.
-- **Search** (#161, admins): search LeakRadar's dark web index for any word and see the newest
+- **Search** (#161, #176, admins): search LeakRadar's dark web index for any word, with options:
+  - where to search (everything, title, text, or author by exact name);
+  - publish dates;
+  - forums;
+  - order (newest found or newest published);
+  - how many to save (25, 100, 250 or all, up to 1,000).
+
+  The page shows the cost before saving: 0 points, since dark web posts are free on our plan, with
+  the points left. Save runs in the background a page at a time, and the tab shows its progress.
+  It shows the newest
   25 posts, with secrets removed as in OpenCTI and a link to each full post. **Save to OpenCTI**
   stores the word as an observable and each post as its own Report (#174), labelled `leakradar`
   and `dark-web`, with the whole text minus secrets. A post already in OpenCTI is updated, never
