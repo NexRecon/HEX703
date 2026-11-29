@@ -53,6 +53,8 @@ jobs:
         run: deploy/test-connector-user.sh
       - name: alert tests
         run: deploy/test-alert.sh
+      - name: inventory tests
+        run: deploy/test-inventory.sh
       - name: Compose file is valid with the example settings
         run: |
           cp deploy/.env.example deploy/.env

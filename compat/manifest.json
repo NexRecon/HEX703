@@ -205,6 +205,17 @@
       "name": "settings page: who signed in, and whether they are an admin (BYPASS)",
       "used_by": "services/settings/src/service_settings/opencti.py (sign-in; Setup tab, #117)",
       "python": "service_settings.opencti:_ME"
+    },
+    {
+      "name": "upgrade inventory: dashboards, labels, users, groups, roles, connectors, streams, retention, triggers",
+      "used_by": "libs/hex_common/src/hex_common/inventory.py (deploy/inventory.sh, Setup tab; #165)",
+      "python": "hex_common.inventory:_QUERY"
+    },
+    {
+      "name": "upgrade inventory: counts by type and label",
+      "used_by": "libs/hex_common/src/hex_common/inventory.py (deploy/inventory.sh, Setup tab; #165)",
+      "python": "hex_common.inventory:_COUNT",
+      "variables": { "filters": "hex_common.inventory:_COUNT_SAMPLE" }
     }
   ]
 }
