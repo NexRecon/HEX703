@@ -315,6 +315,7 @@ services:
       - LEAKRADAR_TOKEN_FILE=/run/secrets/leakradar_token
       - LEAKRADAR_POLL_MINUTES=${LEAKRADAR_POLL_MINUTES:?}
       - LEAKRADAR_FIRST_RUN_DAYS=${LEAKRADAR_FIRST_RUN_DAYS:?}
+      - LEAKRADAR_REVEAL_URL=${LEAKRADAR_REVEAL_URL-http://127.0.0.1:8090/leakradar/post} # empty: no link (#145)
       - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI if it moves to https (pycti default off, warns)
     volumes:
       - leakradarstate:/state # when the newest alert sent was, so a restart sends no old alerts

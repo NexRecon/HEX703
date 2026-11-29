@@ -12,7 +12,9 @@ checked against a free read of our account (field names only):
 
 Only the fields in ITEM_FIELDS are ever read from an item, so a password or a full username
 never reaches OpenCTI, whatever LeakRadar sends. A dark web post's own text (title, author,
-target, a short snippet of its content) goes through redact.py first (#139).
+target, a short snippet of its content) goes through redact.py first (#139). The full post is
+one click away instead: each dark web line links to the settings reveal page (#145), which reads
+it live from LeakRadar for admins and stores nothing.
 
 The Report id comes from its name (run id + monitored term) and send time, so importing the
 same run again updates the same Report; the observable's id comes from its value.
@@ -90,17 +92,21 @@ def _shown(item_kind: str, field: str, value):
     return snippet(value, SNIPPET) if field == "content" else redact(" ".join(str(value).split()))
 
 
-def line(item: dict) -> str:
+def line(item: dict, reveal: str = "") -> str:
+    """One result; a dark web post with an id also links to the reveal page at `reveal`."""
     k = kind(item)
     shown = {f: _shown(k, f, item[f]) for f in ITEM_FIELDS[k] if item.get(f) not in (None, "")}
-    return "- " + ", ".join(f"{f}: {v}" for f, v in shown.items())
+    text = "- " + ", ".join(f"{f}: {v}" for f, v in shown.items())
+    if k == "dark_web" and reveal and item.get("id"):
+        text += f", [full post]({reveal}?id={urllib.parse.quote(str(item['id']), safe='')})"
+    return text
 
 
-def report(run: dict, items: list[dict]) -> list:
+def report(run: dict, items: list[dict], reveal: str = "") -> list:
     """[observable, Report] for one run; the Report contains the observable."""
     value = monitored(run) or run.get("notification_label") or "unknown monitor"
     obs = observable(value)
-    shown = [line(i) for i in items[:MAX_LINES]]
+    shown = [line(i, reveal) for i in items[:MAX_LINES]]
     if len(items) > MAX_LINES:
         shown.append(f"- and {len(items) - MAX_LINES} more")
     description = "\n".join(
