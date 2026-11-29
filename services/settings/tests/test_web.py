@@ -326,7 +326,7 @@ def setup_server(tmp_path, monkeypatch):
     monkeypatch.setattr(web.setup, "restart", lambda url, name: restarted.append((url, name)))
     cfg = {"channels": str(chans), "bot": str(bot), "restart_url": "http://proxy",
            "containers": {"alerting": "hex703-alerting-1", "monitor": "hex703-monitor-1"},
-           "alert_lang": "en"}  # fmt: skip
+           "alert_lang": "en", "leakradar": str(tmp_path / "leakradar_token")}  # fmt: skip
     app = web.App(lambda auth: Api(auth, []), [], "en", 60, setup=cfg)
     srv = web.serve(app, "127.0.0.1", 0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -460,3 +460,57 @@ def test_every_sign_in_field_is_styled():
 
     kinds = set(re.findall(r'<input [^>]*type="(\w+)"', web.login_page("en", "x"))) - {"hidden"}
     assert kinds and all(f"input[type={k}]" in CSS for k in kinds)
+
+
+def test_an_admin_switches_a_leakradar_monitor_and_replaces_the_key(setup_server, monkeypatch,
+                                                                     caplog):  # fmt: skip
+    port, chans, _, _ = setup_server
+    cookie, _, _ = sign_in(port, ADMIN)
+    assert "No key" in call(port, "GET", "/setup", cookie=cookie)[2]  # file not made yet
+    key_file = chans.parent / "leakradar_token"
+    key_file.write_text("lr_old_key_not_real_0123456789abc\n")
+    calls = []
+    monitors = [{"id": 14914, "label": "corp domain", "type": "domain", "dataset": "stealer_logs",
+                 "is_active": False, "auto_unlock": True}]  # fmt: skip
+    monkeypatch.setattr(web.leakradar, "monitors", lambda key: monitors)
+    monkeypatch.setattr(web.leakradar, "points", lambda key: 1234)
+    monkeypatch.setattr(web.leakradar, "set_active",
+                        lambda key, mid, on: calls.append((key, mid, on)))  # fmt: skip
+    page = call(port, "GET", "/setup", cookie=cookie)[2]
+    assert "corp domain" in page and "Points left: 1234" in page and "Key set" in page
+    assert "Auto unlock on" in page and "lr_old_key" not in page
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    form = {"csrf": csrf, "id": "14914", "name": "corp domain", "on": "1"}
+    new = "lr_new_key_not_real_0123456789abc"
+    with caplog.at_level("INFO"):
+        assert call(port, "POST", "/setup/leakradar/monitor", form, cookie)[0] == 303
+        call(port, "POST", "/setup/leakradar/key", {"csrf": csrf, "key": new}, cookie)
+    assert calls == [("lr_old_key_not_real_0123456789abc", "14914", True)]
+    assert key_file.read_text() == new + "\n"
+    page = call(port, "GET", "/setup", cookie=cookie)[2]
+    assert "LeakRadar key replaced" in page
+    assert new not in page and new not in caplog.text
+    assert "SETUP by boss: LeakRadar monitor 14914 switched on" in caplog.text
+
+
+def test_an_analyst_cannot_switch_leakradar_monitors(setup_server, monkeypatch):
+    port, chans, _, _ = setup_server
+    (chans.parent / "leakradar_token").write_text("lr_old_key_not_real_0123456789abc\n")
+    calls = []
+    monkeypatch.setattr(web.leakradar, "set_active", lambda *a: calls.append(a))
+    cookie, csrf, _ = sign_in(port)
+    form = {"csrf": csrf, "id": "14914", "name": "x", "on": "1"}
+    assert call(port, "POST", "/setup/leakradar/monitor", form, cookie)[0] == 403 and not calls
+
+
+def test_leakradar_unreachable_keeps_the_setup_tab_working(setup_server, monkeypatch):
+    port, chans, _, _ = setup_server
+    (chans.parent / "leakradar_token").write_text("lr_old_key_not_real_0123456789abc\n")
+
+    def down(key):
+        raise web.leakradar.LeakRadarError("LeakRadar GET /notifications: HTTP 503")
+
+    monkeypatch.setattr(web.leakradar, "monitors", down)
+    cookie, _, _ = sign_in(port, ADMIN)
+    page = call(port, "GET", "/setup", cookie=cookie)[2]
+    assert "LeakRadar cannot be reached" in page and "Alert channels" in page

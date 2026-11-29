@@ -24,7 +24,7 @@ from urllib.parse import parse_qs, urlparse
 from hex_common.i18n import LANGS, t
 from hex_common.watchlist import KINDS, SEVERITIES, WATCH_LABEL
 from service_alerting.channels import ChannelError
-from service_settings import opencti, rules, setup
+from service_settings import leakradar, opencti, rules, setup
 from service_settings.style import CSS, LOGO
 
 log = logging.getLogger("service_settings")
@@ -312,6 +312,49 @@ def health_page(s: dict, lang: str, state: dict | None, now: float) -> str:
     return page(lang, t("settings.title", lang), body_of(content), s, "/health")
 
 
+def leakradar_card(key_file: str | None, hidden: str, tx) -> str:
+    """Monitors with their on/off switch, points left, and the key (#137). Read from LeakRadar
+    on each view; if it cannot be reached the card says so and the rest of the page works."""
+    if not key_file:
+        return ""
+    key = leakradar.read_key(key_file)
+    pill = ("good", "settings.setup.leakradar_key_set") if key else (
+        "bad", "settings.setup.leakradar_key_unset")  # fmt: skip
+    state = ""
+    if key:
+        try:
+            found, left = leakradar.monitors(key), leakradar.points(key)
+        except leakradar.LeakRadarError as e:
+            state = f'<p class="err">{tx("settings.setup.leakradar_error", error=e)}</p>'
+        else:
+            rows = []
+            for m in found:
+                on = bool(m.get("is_active"))
+                auto = tx("settings.setup.leakradar_auto_unlock")
+                warn = (
+                    f'<span class="status-pill bad">{auto}</span>' if m.get("auto_unlock") else ""
+                )
+                rows.append(f"""<form method="post" action="/setup/leakradar/monitor" class="chan">
+{hidden}<input type="hidden" name="id" value="{_e(m.get("id"))}">
+<input type="hidden" name="name" value="{_e(m.get("label") or m.get("id"))}">
+<span class="term-value">{_e(m.get("label") or m.get("id"))}</span>
+<span class="hint">{_e(m.get("type"))} · {_e(m.get("dataset"))}</span>
+<span class="status-pill {"good" if on else "bad"}">{tx("settings.setup.leakradar_on" if on
+else "settings.setup.leakradar_off")}</span>{warn}
+<button class="btn" name="on" value="{"0" if on else "1"}">{tx("settings.setup.leakradar_switch_off"
+if on else "settings.setup.leakradar_switch_on")}</button></form>""")  # fmt: skip
+            none = f'<p class="hint">{tx("settings.setup.leakradar_none")}</p>'
+            state = (f'<p>{tx("settings.setup.leakradar_points", n=left)}</p>'
+                     f'<div class="stack">{"".join(rows) or none}</div>')  # fmt: skip
+    return f"""<section class="card"><h2>{tx("settings.setup.leakradar")}</h2>
+<p class="hint">{tx("settings.setup.leakradar_help")}</p>
+<p><span class="status-pill {pill[0]}">{tx(pill[1])}</span></p>{state}
+<form method="post" action="/setup/leakradar/key" class="add">{hidden}
+<div class="wide"><label class="field" for="lrkey">{tx("settings.setup.leakradar_key_new")}</label>
+<input id="lrkey" type="password" name="key" autocomplete="off" required></div>
+<button class="btn">{tx("settings.setup.leakradar_key_replace")}</button></form></section>"""
+
+
 def setup_page(app: App, s: dict, lang: str) -> str:
     cfg, csrf = app.setup, _e(s["csrf"])
     msg = _flash(s)
@@ -360,6 +403,7 @@ placeholder="telegram:-1001234567890, log:owner"></div>
 <p class="hint">{tx("settings.setup.test_help")}</p>
 <form method="post" action="/setup/test">{hidden}
 <button class="btn">{tx("settings.setup.test_send")}</button></form></section>
+{leakradar_card(cfg.get("leakradar"), hidden, tx)}
 <section class="card"><h2>{tx("settings.setup.restart")}</h2>
 <p class="hint">{tx("settings.setup.restart_help")}</p><div class="row">{restarts}</div></section>
 </main>"""
@@ -558,6 +602,17 @@ def handler(app: App):
                 n, failed = setup.send_test(cfg["channels"], cfg["bot"], cfg["alert_lang"])
                 return (t("settings.setup.done.test", lang, n=n, failed=failed),
                         f"test message to {n} destinations, {failed} failed")  # fmt: skip
+            if path == "/setup/leakradar/monitor" and cfg.get("leakradar"):
+                on, name = one("on") == "1", one("name")
+                leakradar.set_active(leakradar.read_key(cfg["leakradar"]), one("id"), on)
+                if on:
+                    return (t("settings.setup.done.leakradar_on", lang, name=name),
+                            f"LeakRadar monitor {one('id')} switched on")  # fmt: skip
+                return (t("settings.setup.done.leakradar_off", lang, name=name),
+                        f"LeakRadar monitor {one('id')} switched off")  # fmt: skip
+            if path == "/setup/leakradar/key" and cfg.get("leakradar"):
+                leakradar.replace_key(cfg["leakradar"], one("key"))
+                return t("settings.setup.done.leakradar_key", lang), "LeakRadar key replaced"
             if path == "/setup/restart":
                 service = one("service")
                 if service not in cfg["containers"]:
