@@ -437,16 +437,19 @@ def search_page(s: dict, lang: str, query: str, found: dict | None, error: str =
 
 
 def save_search(api, key: str, query: str, reveal: str, now: datetime) -> int:
-    """Store a search in OpenCTI as the signed-in user: the word as an observable and one Report
-    on it, as Enrichment > LeakRadar dark web does (#149). -> posts stored."""
+    """Store a search in OpenCTI as the signed-in user: the word as an observable and each post
+    as its own Report (#174), so a post saved again is updated, never duplicated. A post the
+    search returned truncated is read in full first. -> posts stored."""
     query = query.strip()
     found = leakradar.dark_web_search(key, query)
-    if not found["items"]:
+    posts = [p for p in found["items"] if p.get("id")]
+    if not posts:
         raise rules.FormError("settings.search.nothing_to_save")
+    posts = [leakradar.post(key, str(p["id"])) if p.get("truncated") else p for p in posts]
     obs = lr_stix.observable(query)
-    report = lr_stix.search_report(query, obs.id, found, reveal, now.strftime("%Y-%m-%d"))
-    api.stix2.import_bundle_from_json(lr_stix.bundle([obs, report]), update=True)
-    return len(found["items"])
+    reports = [lr_stix.post_report(p, [obs.id], reveal) for p in posts]
+    api.stix2.import_bundle_from_json(lr_stix.bundle([obs, *reports]), update=True)
+    return len(reports)
 
 
 SNAPSHOT = "inventory.json"  # the Upgrade check's saved snapshot, in the settings volume (#167)

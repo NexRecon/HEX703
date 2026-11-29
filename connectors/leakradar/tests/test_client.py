@@ -206,3 +206,15 @@ def test_notifications_that_are_not_a_list_fail_loudly():
     c, _ = make({"/notifications": {"items": [{"auto_unlock": True}]}})
     with pytest.raises(LeakRadarError):
         c.notifications()
+
+
+def test_one_full_post_is_a_free_get_with_its_id_encoded():
+    c, api = make({"/search/dark-web/post/darkforums%3At%2F1": {"id": "darkforums:t/1"}})
+    assert c.dark_web_post("darkforums:t/1") == {"id": "darkforums:t/1"}
+    (r,) = api.requests
+    assert r.get_method() == "GET" and r.full_url.endswith(
+        "/search/dark-web/post/darkforums%3At%2F1"
+    )
+    for bad in ("", ".", "..", "../unlock", "a/../b"):
+        with pytest.raises(SpendRefused):
+            c.dark_web_post(bad)

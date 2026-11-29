@@ -648,10 +648,15 @@ def test_save_stores_the_word_and_one_report_as_the_signed_in_user(setup_server,
         port, "GET", "/search?q=corp.example", cookie=cookie)[2]  # fmt: skip
 
 
-def test_save_search_sends_one_observable_and_one_redacted_report(monkeypatch):
+def test_save_search_sends_the_word_and_one_report_per_post(monkeypatch):
     from datetime import UTC, datetime
 
-    monkeypatch.setattr(web.leakradar, "dark_web_search", lambda key, q: FOUND)
+    found = {"total": 2, "items": [FOUND["items"][0], {**FOUND["items"][0], "id": "p2",
+             "truncated": True, "content": "cut"}]}  # fmt: skip
+    monkeypatch.setattr(web.leakradar, "dark_web_search", lambda key, q: found)
+    monkeypatch.setattr(
+        web.leakradar, "post", lambda key, pid: {**found["items"][1], "content": "whole"}
+    )
     sent = []
 
     class Stix2:
@@ -663,12 +668,11 @@ def test_save_search_sends_one_observable_and_one_redacted_report(monkeypatch):
         api, "key", " corp.example ", "http://r/post", datetime(2026, 11, 29, tzinfo=UTC)
     )
     ((bundle, update),) = sent
-    kinds = sorted(o["type"] for o in bundle["objects"])
-    assert n == 1 and update and kinds == ["domain-name", "identity", "report"]
-    (report,) = [o for o in bundle["objects"] if o["type"] == "report"]
-    assert report["name"] == "LeakRadar dark web search: corp.example"
-    assert report["labels"] == ["leakradar", "dark-web"]
-    assert "[full post](http://r/post?id=darkforums%3At%2F1)" in report["description"]
+    reports = [o for o in bundle["objects"] if o["type"] == "report"]
+    assert n == 2 and update and len(reports) == 2
+    assert [o["type"] for o in bundle["objects"]].count("domain-name") == 1
+    assert all(r["labels"] == ["leakradar", "dark-web"] for r in reports)
+    assert "whole" in reports[1]["description"] and "cut" not in reports[1]["description"]
     assert "Summer2026" not in json.dumps(bundle)
     monkeypatch.setattr(web.leakradar, "dark_web_search", lambda key, q: {"items": [], "total": 0})
     with pytest.raises(web.rules.FormError):

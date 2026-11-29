@@ -40,15 +40,25 @@ def test_value_per_entity_type(ent, value):
     assert value_of(ent) == value
 
 
-def test_a_click_sends_one_redacted_report_on_the_entity():
+def test_a_click_saves_each_post_as_its_own_redacted_report_on_the_entity():
     status, asked, sent = run(entity())
-    assert asked == [("corp.example", 25)] and status.startswith("1 of 7")
+    assert asked == [("corp.example", 25)] and status.startswith("1 of 7 dark web posts saved")
     (report,) = [o for o in json.loads(sent[0])["objects"] if o["type"] == "report"]
     assert report["object_refs"] == [entity()["standard_id"]]
-    assert report["name"] == "LeakRadar dark web search: corp.example"
-    assert "7 dark web posts mention" in report["description"]
-    assert "[full post](http://r/post?id=p1)" in report["description"]
+    assert report["name"] == "Dark web: Selling corp.example access"
+    assert any(r.get("url") == "http://r/post?id=p1" for r in report["external_references"])
     assert "Summer2026" not in sent[0] and "jdoe@" not in sent[0]
+
+
+def test_a_truncated_post_is_read_in_full_first():
+    client, sent = (
+        Client({"items": [{**POST, "truncated": True, "content": "cut"}], "total": 1}),
+        [],
+    )
+    client.dark_web_post = lambda pid: {**POST, "content": "the whole post " * 3}
+    handle({"enrichment_entity": entity()}, client, sent.append, "", 25, NOW)
+    (report,) = [o for o in json.loads(sent[0])["objects"] if o["type"] == "report"]
+    assert report["description"].count("the whole post") == 3 and "cut" not in report["description"]
 
 
 @pytest.mark.parametrize("marking", ["TLP:RED", "TLP:AMBER+STRICT", "PAP:RED"])

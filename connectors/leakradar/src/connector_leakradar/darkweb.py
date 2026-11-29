@@ -1,7 +1,8 @@
 """On-demand dark web search from inside OpenCTI (#149): Enrichment > LeakRadar dark web on a
 Domain-Name, Email-Addr, Text or Organization searches LeakRadar's dark web index for its value
-and sends back one Report on that entity. Free (a search unlocks nothing). Never for an entity
-marked TLP:RED, TLP:AMBER+STRICT or PAP:RED. Setup: README.
+and sends back one Report per post, linked to that entity (#174: never duplicated). Free (a
+search unlocks nothing). Never for an entity marked TLP:RED, TLP:AMBER+STRICT or PAP:RED.
+Setup: README.
 
 uv run python -m connector_leakradar.darkweb
 """
@@ -42,12 +43,15 @@ def handle(data: dict, client, send, reveal: str, limit: int, now: datetime) -> 
     if not 2 <= len(value) <= 254:
         return "Nothing to search for"
     found = client.dark_web_search(value, limit)
-    if not found.get("items"):
+    posts = [p for p in found.get("items") or [] if p.get("id")]
+    if not posts:
         return f"No dark web posts mention {value}"
-    report = stix.search_report(value, entity["standard_id"], found, reveal,
-                                now.strftime("%Y-%m-%d"))  # fmt: skip
-    send(stix.bundle([report]))
-    return f"{len(found['items'])} of {found.get('total')} dark web posts sent as a report"
+    posts = [client.dark_web_post(p["id"]) if p.get("truncated") else p for p in posts]
+    send(stix.bundle([stix.post_report(p, [entity["standard_id"]], reveal) for p in posts]))
+    return (
+        f"{len(posts)} of {found.get('total')} dark web posts saved, one report each "
+        "(a post already in OpenCTI is updated, not duplicated)"
+    )
 
 
 def main() -> None:

@@ -69,9 +69,10 @@ What it can do, and nothing more:
   redacted snippet.
 - **Search** (#161, admins): search LeakRadar's dark web index for any word and see the newest
   25 posts, with secrets removed as in OpenCTI and a link to each full post. **Save to OpenCTI**
-  stores the word as an observable and the posts as one Report, labelled `leakradar` and
-  `dark-web`. It is the same Report as Enrichment > LeakRadar dark web, made as the signed-in
-  admin. The redaction and Report code come from `connectors/leakradar`, not a copy.
+  stores the word as an observable and each post as its own Report (#174), labelled `leakradar`
+  and `dark-web`, with the whole text minus secrets. A post already in OpenCTI is updated, never
+  duplicated. These are the same Reports as Enrichment > LeakRadar dark web, made as the
+  signed-in admin. The redaction and Report code come from `connectors/leakradar`, not a copy.
   `LEAKRADAR_REVEAL_URL` sets the full post links stored in saved Reports.
   The page makes these LeakRadar calls and no other, and none spends points:
   `GET /notifications`, `GET /profile`, `PATCH /notifications/<id>/active`,

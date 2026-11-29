@@ -202,7 +202,7 @@
   "settings.search.total": "{n} dark web posts mention {q}; the newest {shown} are below.",
   "settings.search.none": "No dark web posts mention {q}.",
   "settings.search.save": "Save to OpenCTI",
-  "settings.search.saved": "Saved to OpenCTI: {n} posts about {q}, as the report \"LeakRadar dark web search: {q}\".",
+  "settings.search.saved": "Saved to OpenCTI: {n} posts about {q}, one report each (posts already in OpenCTI were updated, not duplicated).",
   "settings.search.nothing_to_save": "Nothing to save: no dark web posts mention that word.",
   "settings.search.full_post": "Full post",
   "settings.setup.inventory": "Upgrade check",

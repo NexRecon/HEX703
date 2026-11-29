@@ -23,7 +23,12 @@ USER_AGENT = "hex703-connector-leakradar"
 # Free GET endpoints (LeakRadar.io API 1.0.0). Several other GETs take auto_unlock and spend.
 FREE_PATHS = [
     re.compile(p)
-    for p in (r"/notifications", r"/notification_runs", r"/notification_runs/\d+/items")
+    for p in (
+        r"/notifications",
+        r"/notification_runs",
+        r"/notification_runs/\d+/items",
+        r"/search/dark-web/post/[A-Za-z0-9%._~-]+",
+    )  # one post in full (#174), id encoded
 ]
 FREE_POSTS = ["/search/dark-web"]  # a search: returns posts, unlocks nothing
 
@@ -148,3 +153,11 @@ class LeakRadarClient:
         """The newest dark web posts that mention `query` (by when LeakRadar indexed them: many
         posts have no publish date). {"items": [...], "total": n}. Free."""
         return self._get("/search/dark-web", {"page_size": page_size}, {"query": query})
+
+    def dark_web_post(self, post_id: str) -> dict:
+        """One dark web post in full (search results can be truncated). Free."""
+        segment = urllib.parse.quote(str(post_id), safe="")
+        # real ids hold "/" (sent encoded, LeakRadar keeps it in the id); never a dot segment
+        if not segment or any(part in (".", "..") for part in str(post_id).split("/")):
+            raise SpendRefused(f"refusing post id {post_id!r}")
+        return self._get(f"/search/dark-web/post/{segment}")
