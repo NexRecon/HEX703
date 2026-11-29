@@ -16,12 +16,21 @@ The file is OpenCTI's own export (Dashboard > ⋮ > Export), so countries and la
 stored by their STIX ids and the import works on any HEX703 platform. To change the
 dashboard: edit it in OpenCTI, export it, and replace the file in a PR.
 
+## Make it everyone's Home
+
+After the import, as an admin:
+1. Dashboard > ⋮ > **Manage access**: add **Everyone** with *Can view*, so every user can open it.
+2. Settings > Security > Groups > **Default** (and **Administrators**) > Update > **Default dashboard**: HEX703 Threat overview.
+
+A user's own choice (Profile > Default dashboard) still wins over the group's.
+
 ## What it shows
 
 From the top:
 
 | Panel | Data |
 |---|---|
+| HEX703 tools | Links to the settings page: dark web Search, Watchlist and alert rules, Setup (alerts, LeakRadar watches), Health. The links use `http://127.0.0.1:8090`; edit the text widget if people reach the settings page at another address |
 | Counts | Intrusion sets, malware, reports, indicators, known-exploited CVEs, HEX703 alerts (Notes labelled `hex-alert`), each with its 24-hour change |
 | How to read | One line: "last 3 months" counts by when data was added to OpenCTI (see Known limits) |
 | Most active threats / targeted victims / active malware | `targets` and `uses` relationships of the last 3 months, by source or target (bars, polar chart) |

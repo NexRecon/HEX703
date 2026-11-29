@@ -145,9 +145,14 @@ Only after the compat check passes against the new release (M3) and a backup exi
 
 ```bash
 sed -i 's/^OPENCTI_VERSION=.*/OPENCTI_VERSION=<new release>/' deploy/.env
-sudo docker compose -f deploy/docker-compose.yml pull opencti worker
+sudo docker compose -f deploy/docker-compose.yml pull     # an error for hex703/* is expected: our images are built here
+sudo docker compose -f deploy/docker-compose.yml build    # our images, on the new pycti; before up, or two services building one image race
 sudo docker compose -f deploy/docker-compose.yml up -d --wait --wait-timeout 600
 ```
+
+Before and after, list what we set up inside OpenCTI (dashboards, labels, users, groups,
+connectors, streams, retention rules, counts by label) and compare. Done for 7.261127.0 (#157):
+nothing changed but the version.
 
 ## Known
 
