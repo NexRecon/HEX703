@@ -77,8 +77,17 @@ What it can do, and nothing more:
   `GET /notifications`, `GET /profile`, `PATCH /notifications/<id>/active`,
   `GET /notification_methods`, `POST /notifications`, `GET /search/dark-web/post/<id>` and
   `POST /search/dark-web`.
-- **Upgrade check** (#167): **Save snapshot** before an OpenCTI upgrade and **Compare with
-  snapshot** after. It lists what we set up inside OpenCTI: dashboards, labels, users, groups,
+- **Upgrade tab** (#172, admins):
+  - **OpenCTI version** shows the running, tested and newest versions, with **Check for updates**.
+  - When the version HEX703 is tested on is newer than the running one, **Update now** saves a
+    snapshot (if none for this version) and asks the server's job (`deploy/upgrade.sh`, #170) to
+    back up, upgrade, rebuild our add-ons and compare.
+  - The page only writes `deploy/upgrade/request/request` and reads `deploy/upgrade/state/`
+    read-only. Compose mounts exactly those two folders.
+  - While an update runs, the card shows the step; afterwards, the result or the failed step.
+    The stack stops for a few minutes during the backup, so this page does too.
+- **Upgrade check** (#167, on the Upgrade tab): **Save snapshot** before an OpenCTI upgrade and
+  **Compare with snapshot** after. It lists what we set up inside OpenCTI: dashboards, labels, users, groups,
   roles, connectors, live streams, retention rules, triggers and counts. Anything removed or a
   count that shrank shows in red; added and grew are new data. It acts as the signed-in admin.
   The snapshot is kept in the `settingsstate` volume (`/state/inventory.json`, 600, part of every
