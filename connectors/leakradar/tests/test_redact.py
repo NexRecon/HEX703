@@ -41,6 +41,7 @@ AR_BASWARD = "\u0628\u0627\u0633\u0648\u0631\u062f"  # basward
         ("login admin / Hunter2", "Hunter2"),
         ("user: admin | Hunter2", "Hunter2"),
         ("Password: my secret phrase", "secret phrase"),
+        ("password\uff1aHunter2", "Hunter2"),  # full-width colon
     ],
 )
 def test_secrets_are_removed(text, secret):

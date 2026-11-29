@@ -40,7 +40,7 @@ _RULES = [
     (
         re.compile(
             r"(?i)\b(pass(?:word|wd|code)?s?|pwd|pin|secret|token|api[ _-]?key|cookie"
-            rf"|session[ _-]?(?:id|token)|{_AR_PASSWORD})\s*(?:[:=\-/]|\bis\b)\s*{_SECRET}"
+            rf"|session[ _-]?(?:id|token)|{_AR_PASSWORD})\s*(?:[:=\-/\uff1a]|\bis\b)\s*{_SECRET}"
         ),
         r"\1: [redacted]",
     ),  # fmt: skip
