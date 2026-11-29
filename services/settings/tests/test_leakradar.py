@@ -39,7 +39,7 @@ def test_monitor_switch_is_a_patch_of_active_only():
     assert kw["headers"]["Authorization"] == f"Bearer {KEY}"
 
 
-@pytest.mark.parametrize("bad", ["14914/../unlock", "1 2", "", "١٢"])
+@pytest.mark.parametrize("bad", ["14914/../unlock", "1 2", "", chr(0x661) + chr(0x662)])
 def test_monitor_id_must_be_plain_digits(bad):
     s = Session(body={})
     with pytest.raises(FormError):
@@ -80,3 +80,29 @@ def test_key_is_read_only_when_set_and_replaced_in_place(tmp_path):
         with pytest.raises(FormError):
             leakradar.replace_key(str(f), bad)
     assert f.read_text() == KEY + "\n"
+
+
+@pytest.mark.parametrize("body", [{"items": []}, ["not a monitor"], "x"])
+def test_an_unexpected_monitor_list_is_a_leakradar_error(body):
+    with pytest.raises(leakradar.LeakRadarError):
+        leakradar.monitors(KEY, session=Session(body=body))
+
+
+def test_a_reply_that_is_not_json_is_a_leakradar_error():
+    class Broken(Session):
+        def request(self, method, url, **kw):
+            r = super().request(method, url, **kw)
+            r.json = lambda: (_ for _ in ()).throw(ValueError("not json"))
+            return r
+
+    with pytest.raises(leakradar.LeakRadarError):
+        leakradar.points(KEY, session=Broken())
+    with pytest.raises(leakradar.LeakRadarError):
+        leakradar.points(KEY, session=Session(body={"subscription_points": "lots"}))
+
+
+def test_no_switch_without_a_key():
+    s = Session(body={})
+    with pytest.raises(FormError):
+        leakradar.set_active("", "14914", True, session=s)
+    assert s.calls == []

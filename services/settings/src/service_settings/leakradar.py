@@ -24,27 +24,38 @@ class LeakRadarError(RuntimeError):
 
 def _call(key: str, method: str, path: str, body=None, session=requests):
     try:
-        r = session.request(method, BASE_URL + path, json=body, timeout=30, allow_redirects=False,
+        r = session.request(method, BASE_URL + path, json=body, timeout=10, allow_redirects=False,
                             headers={"Authorization": f"Bearer {key}",
                                      "Accept": "application/json"})  # fmt: skip
     except requests.RequestException as e:
         raise LeakRadarError(f"LeakRadar {method} {path}: {type(e).__name__}") from None
     if r.status_code != 200:
         raise LeakRadarError(f"LeakRadar {method} {path}: HTTP {r.status_code}")
-    return r.json()
+    try:
+        return r.json()
+    except ValueError:
+        raise LeakRadarError(f"LeakRadar {method} {path}: not JSON") from None
 
 
 def monitors(key: str, session=requests) -> list[dict]:
-    return _call(key, "GET", "/notifications", session=session)
+    found = _call(key, "GET", "/notifications", session=session)
+    if not isinstance(found, list) or not all(isinstance(m, dict) for m in found):
+        raise LeakRadarError("LeakRadar GET /notifications: not a list of monitors")
+    return found
 
 
 def points(key: str, session=requests) -> int:
     """Points left: the plan's for this period, then those bought on top."""
     p = _call(key, "GET", "/profile", session=session)
-    return (p.get("subscription_points") or 0) + (p.get("extra_points") or 0)
+    try:
+        return int(p.get("subscription_points") or 0) + int(p.get("extra_points") or 0)
+    except (AttributeError, TypeError, ValueError):
+        raise LeakRadarError("LeakRadar GET /profile: no points in the reply") from None
 
 
 def set_active(key: str, monitor_id: str, on: bool, session=requests) -> None:
+    if not key:
+        raise FormError("settings.setup.leakradar_key_unset")
     if not monitor_id.isascii() or not monitor_id.isdigit():
         raise FormError("settings.error.unknown")
     _call(key, "PATCH", f"/notifications/{int(monitor_id)}/active", {"is_active": on},
