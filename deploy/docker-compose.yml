@@ -458,10 +458,12 @@ services:
     logging: *logging
     restart: always
     # no OpenCTI token: each person signs in with their own (README.md). The Setup tab (#117,
-    # OpenCTI admins only) may write the channels file and the alert bot token, nothing else.
+    # OpenCTI admins only) may write the channels file, the alert bot token and the LeakRadar
+    # key, nothing else.
     environment:
       - ALERT_CHANNELS_FILE=/alerts/alert-channels.env
       - SETTINGS_BOT_FILE=/bot/telegram_alerting_bot_token
+      - SETTINGS_LEAKRADAR_KEY_FILE=/leakradar/leakradar_token # LeakRadar card (#137)
       - SETTINGS_RESTART_URL=http://restart-proxy:2375
       - SETTINGS_PROJECT=hex703 # the compose project name: containers hex703-alerting-1, -monitor-1
       - ALERT_LANG=${ALERT_LANG:?} # the test message's languages, as alerts are sent
@@ -480,6 +482,10 @@ services:
         source: ./secrets/telegram_alerting_bot_token
         target: /bot/telegram_alerting_bot_token
         bind: { create_host_path: false }
+      - type: bind # the LeakRadar key (#137): replaced in place, never read back to the page
+        source: ./secrets/leakradar_token
+        target: /leakradar/leakradar_token
+        bind: { create_host_path: false }
     networks: [default, restartapi]
     ports:
       - "${OPENCTI_BIND:?}:${SETTINGS_PORT:?}:8090" # same exposure as the OpenCTI UI
@@ -489,7 +495,7 @@ services:
       restart-proxy:
         condition: service_started
 
-  restart-proxy: # Docker API for the settings page (#117): restart alerting or monitor, nothing else
+  restart-proxy: # Docker API for the settings page (#117): restart alerting, monitor or connector-leakradar, nothing else
     image: tecnativa/docker-socket-proxy:v0.5.0
     profiles: [settings]
     logging: *logging

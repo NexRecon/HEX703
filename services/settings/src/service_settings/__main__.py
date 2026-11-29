@@ -51,7 +51,9 @@ def main() -> None:
         setup = {"channels": settings.get("ALERT_CHANNELS_FILE"),
                  "bot": settings.get("SETTINGS_BOT_FILE"),
                  "restart_url": settings.get("SETTINGS_RESTART_URL"),
-                 "containers": {s: f"{project}-{s}-1" for s in ("alerting", "monitor")},
+                 "containers": {s: f"{project}-{s}-1"
+                                for s in ("alerting", "monitor", "connector-leakradar")},
+                 "leakradar": settings.get("SETTINGS_LEAKRADAR_KEY_FILE", "") or None,
                  "alert_lang": settings.get("ALERT_LANG", "en")}  # fmt: skip
     app = web.App(functools.partial(make_api, url), channel_names(),
                   settings.get("SETTINGS_LANG", "en"),

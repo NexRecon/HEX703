@@ -116,9 +116,12 @@ Consumers column shows it ([services/alerting/README.md](../services/alerting/RE
 
 The bot token file must exist before `alerting`, `monitor` or `settings` is in
 `COMPOSE_PROFILES` (they mount it). It may stay empty while no `telegram:` destination is set.
+The LeakRadar key file must exist too (`settings` mounts it for its LeakRadar card); it may stay
+empty while LeakRadar is not used.
 
 ```bash
 install -m 600 /dev/null deploy/secrets/telegram_alerting_bot_token
+[ -e deploy/secrets/leakradar_token ] || install -m 600 /dev/null deploy/secrets/leakradar_token
 cp deploy/alert-channels.env.example deploy/alerts/alert-channels.env
 ```
 

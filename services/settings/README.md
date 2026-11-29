@@ -55,13 +55,19 @@ What it can do, and nothing more:
 - **Alert bot:** replace the Telegram bot token (`deploy/secrets/telegram_alerting_bot_token`).
   The page shows only whether a token is set; it never reads the token back to the browser and
   never logs it. The file is rewritten in place and stays 600.
+- **LeakRadar** (#137): the account's monitors (label, type, dataset, on or off, and a warning
+  when auto unlock is on, since LeakRadar then spends points by itself), an **on/off switch** per
+  monitor, and the points left. Replace the LeakRadar key the same way as the bot token: the
+  page shows only whether a key is set. The page makes three LeakRadar calls and no other:
+  `GET /notifications`, `GET /profile` and `PATCH /notifications/<id>/active`. None of them
+  spends points. After replacing the key, restart `connector-leakradar` (button below).
 - **Test message:** sends the test message to every destination, in the `ALERT_LANG`
   languages, with the saved channels and token. The result per destination is in the settings
   service log.
-- **Restart** alerting or monitor, which read the channels and the token when they start. This
+- **Restart** alerting, monitor or connector-leakradar, which read their files when they start. This
   goes through its own Docker API proxy (`restart-proxy`, `deploy/restart-proxy.cfg`) that
-  answers exactly two requests, `POST /containers/hex703-alerting-1/restart` and the same for
-  `hex703-monitor-1`, on an internal network only the settings page joins. Anything else gets
+  answers exactly three requests, `POST /containers/hex703-alerting-1/restart` and the same for
+  `hex703-monitor-1` and `hex703-connector-leakradar-1`, on an internal network only the settings page joins. Anything else gets
   403.
 
 Every action is logged with who did it:
