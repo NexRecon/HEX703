@@ -196,7 +196,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "hex-common", editable = "libs/hex_common" },
-    { name = "pycti", specifier = "==7.261109.0" },
+    { name = "pycti", specifier = "==7.261127.0" },
     { name = "stix2", specifier = "==3.0.2" },
 ]
 
@@ -214,7 +214,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "hex-common", editable = "libs/hex_common" },
-    { name = "pycti", specifier = "==7.261109.0" },
+    { name = "pycti", specifier = "==7.261127.0" },
     { name = "requests", specifier = "==2.33.1" },
     { name = "stix2", specifier = "==3.0.2" },
 ]
@@ -232,7 +232,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "hex-common", editable = "libs/hex_common" },
-    { name = "pycti", specifier = "==7.261109.0" },
+    { name = "pycti", specifier = "==7.261127.0" },
     { name = "stix2", specifier = "==3.0.2" },
 ]
 
@@ -250,7 +250,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "hex-common", editable = "libs/hex_common" },
-    { name = "pycti", specifier = "==7.261109.0" },
+    { name = "pycti", specifier = "==7.261127.0" },
     { name = "stix2", specifier = "==3.0.2" },
     { name = "telethon", specifier = "==1.45.0" },
 ]
@@ -648,7 +648,7 @@ wheels = [
 
 [[package]]
 name = "pycti"
-version = "7.261109.0"
+version = "7.261127.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "boto3" },
@@ -670,9 +670,9 @@ dependencies = [
     { name = "stix2" },
     { name = "uvicorn", extra = ["standard"] },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b3/0f/2019c5a2879be04dbd46fd96600934643933dd0c198375dc8ab6c8b3c002/pycti-7.261109.0.tar.gz", hash = "sha256:d2fcd8b3ede8feac5edc524ab016fb39914b23298816ad6b1fa001b5a549705e", size = 285676, upload-time = "2026-11-09T20:09:53.522Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e0/37/dfa4dd14e1bfa33a46958c6136924d8cc5c1a73df654f4b8b57f125dce74/pycti-7.261127.0.tar.gz", hash = "sha256:ea7ee019b4475a1292c2ec9a6288a8a9719a58bfd7f80612bf89da587e5d167c", size = 304162, upload-time = "2026-11-27T10:02:41.48Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/87/cd/f875ae0c2ab65ea2b84fc707ab217108a97d5e18ef2601713c0eab7d5578/pycti-7.261109.0-py3-none-any.whl", hash = "sha256:8533fafa83fb43de9c0a7bc0a8aa1365477825b3f119bbd8554ab176296f132e", size = 380079, upload-time = "2026-11-09T20:09:52.147Z" },
+    { url = "https://files.pythonhosted.org/packages/bc/26/96770362baa3d13485aab838b1037a4b87b2d9411b14a67e09f5b6be7583/pycti-7.261127.0-py3-none-any.whl", hash = "sha256:7dcdcebef5a47f5ac1450bcd8d55147906cb1b52d3e8c05ca38d61922c7bca9b", size = 396899, upload-time = "2026-11-27T10:02:39.792Z" },
 ]
 
 [[package]]
@@ -918,7 +918,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "hex-common", editable = "libs/hex_common" },
-    { name = "pycti", specifier = "==7.261109.0" },
+    { name = "pycti", specifier = "==7.261127.0" },
     { name = "requests", specifier = "==2.33.1" },
     { name = "stix2", specifier = "==3.0.2" },
 ]
@@ -938,7 +938,7 @@ dependencies = [
 requires-dist = [
     { name = "fpdf2", specifier = "==2.8.9" },
     { name = "hex-common", editable = "libs/hex_common" },
-    { name = "pycti", specifier = "==7.261109.0" },
+    { name = "pycti", specifier = "==7.261127.0" },
     { name = "uharfbuzz", specifier = "==0.56.4" },
 ]
 
@@ -956,7 +956,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "hex-common", editable = "libs/hex_common" },
-    { name = "pycti", specifier = "==7.261109.0" },
+    { name = "pycti", specifier = "==7.261127.0" },
     { name = "requests", specifier = "==2.33.1" },
     { name = "service-alerting", editable = "services/alerting" },
 ]

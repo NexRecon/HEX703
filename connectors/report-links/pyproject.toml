@@ -3,7 +3,7 @@ name = "connector-report-links"
 version = "0.0.0"
 description = "HEX703 add-on: link the CVEs, countries and marked indicators named in report text"
 requires-python = "==3.12.*"
-dependencies = ["hex-common", "pycti==7.261109.0", "stix2==3.0.2"]
+dependencies = ["hex-common", "pycti==7.261127.0", "stix2==3.0.2"]
 
 [tool.uv.sources]
 hex-common = { workspace = true }
