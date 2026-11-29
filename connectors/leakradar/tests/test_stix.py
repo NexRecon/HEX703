@@ -128,7 +128,7 @@ def test_dark_web_post_is_a_block_one_field_per_line_redacted():
         "  - link: http://forum.example/t/1",
     ]
     snippet = block[6].removeprefix("  - text: ")
-    assert snippet.startswith("Fresh access.") and len(snippet) == stix.SNIPPET
+    assert snippet.startswith("Fresh access.") and len(snippet.replace("\\", "")) == stix.SNIPPET
     assert snippet.endswith("…") and block[7] == "  - [full post](http://r/post?id=p1)"
     assert "sid=" not in text and "Summer2026" not in text and "Hunter2" not in text
     assert "jdoe@" not in text
@@ -180,3 +180,20 @@ def test_a_dark_web_alert_contains_its_posts_each_kept_once():
     posts = [o for o in objs if o.type == "report" and o.name.startswith("Dark web: ")]
     run = objs[-1]
     assert len(posts) == 2 and set(run.object_refs) >= {p.id for p in posts}
+
+
+def test_forum_text_cannot_render_images_links_or_html_in_opencti():
+    body = "hi ![](http://t.example/b.png) <img src=y> ``` [link](http://z)"
+    evil = {
+        **POST,
+        "author": "![x](http://t.example/a.png)",
+        "title": "<img src=x>",
+        "content": body,
+    }
+    report = stix.post_report(evil, [stix.observable("corp").id])
+    head, body = report.description.split("```text\n", 1)
+    assert "](http" not in head.replace("\\]", "")  # the author field is escaped
+    assert body.endswith("\n```") and body.count("```") == 1  # one plain-text block, not broken
+    import re
+
+    assert not re.search(r"(?<!\\)[<!\[]", stix.line(evil).removeprefix("- **"))  # all escaped

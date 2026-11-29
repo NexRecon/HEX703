@@ -215,6 +215,6 @@ def test_one_full_post_is_a_free_get_with_its_id_encoded():
     assert r.get_method() == "GET" and r.full_url.endswith(
         "/search/dark-web/post/darkforums%3At%2F1"
     )
-    for bad in ("", ".", ".."):
+    for bad in ("", ".", "..", "../unlock", "a/../b"):
         with pytest.raises(SpendRefused):
             c.dark_web_post(bad)

@@ -157,6 +157,7 @@ class LeakRadarClient:
     def dark_web_post(self, post_id: str) -> dict:
         """One dark web post in full (search results can be truncated). Free."""
         segment = urllib.parse.quote(str(post_id), safe="")
-        if segment in ("", ".", ".."):
+        # real ids hold "/" (sent encoded, LeakRadar keeps it in the id); never a dot segment
+        if not segment or any(part in (".", "..") for part in str(post_id).split("/")):
             raise SpendRefused(f"refusing post id {post_id!r}")
         return self._get(f"/search/dark-web/post/{segment}")

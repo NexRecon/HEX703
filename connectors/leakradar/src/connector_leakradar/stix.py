@@ -86,12 +86,21 @@ def bare_url(url: str) -> str:
     return urllib.parse.urlunsplit((parts.scheme, parts.hostname or "", parts.path, "", ""))
 
 
+def md_safe(text: str) -> str:
+    """Forum text shown as text in OpenCTI's markdown: no image (an image a post links to would be
+    fetched by the analyst's browser and tell the poster who reads it), no link, no HTML."""
+    for c in "\\`*_[]<>!":
+        text = text.replace(c, "\\" + c)
+    return text
+
+
 def _shown(item_kind: str, field: str, value):
     if field in ("url", "source_ref"):
         return bare_url(value)
     if item_kind != "dark_web":
         return value  # leak and raw fields are structured and already safe
-    return snippet(value, SNIPPET) if field == "content" else redact(" ".join(str(value).split()))
+    text = snippet(value, SNIPPET) if field == "content" else redact(" ".join(str(value).split()))
+    return md_safe(text)
 
 
 # dark web field -> its name in a Report (#159)
@@ -177,8 +186,10 @@ def post_report(post: dict, entity_ids: list[str], reveal: str = "") -> stix2.Re
     fields = [f"**{DARK_WEB_NAMES[f]}:** {_shown('dark_web', f, post[f])}"
               for f in ("author", "source_name", "published_at", "target", "source_ref")
               if post.get(f) not in (None, "")]  # fmt: skip
-    text = redact(str(post.get("content") or ""))[:FULL_TEXT]
-    forum = {"source_name": str(post.get("source_name") or "dark web"), "external_id": pid}
+    # the post itself in a plain-text block: nothing in it renders (images, links, HTML)
+    text = redact(str(post.get("content") or ""))[:FULL_TEXT].replace("`" * 3, "` ` `")
+    name = redact(str(post.get("source_name") or "dark web"))[:100]
+    forum = {"source_name": name, "external_id": pid}
     if post.get("source_ref"):
         forum["url"] = bare_url(post["source_ref"])
     refs = [forum]
@@ -189,7 +200,7 @@ def post_report(post: dict, entity_ids: list[str], reveal: str = "") -> stix2.Re
         id=pycti.Report.generate_id(f"leakradar dark web post {pid}", "2000-01-01T00:00:00Z"),
         name=f"Dark web: {title}",
         published=_when(post),
-        description="  \n".join(fields) + "\n\n" + text.replace("\n", "  \n"),
+        description="  \n".join(fields) + "\n\n" + "`" * 3 + "text\n" + text + "\n" + "`" * 3,
         report_types=["threat-report"],
         labels=[LABEL, DARK_WEB],
         created_by_ref=AUTHOR.id,
