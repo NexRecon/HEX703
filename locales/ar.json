@@ -202,7 +202,7 @@
   "settings.search.total": "{n} منشورًا في الويب المظلم تذكر {q}؛ الأحدث {shown} أدناه.",
   "settings.search.none": "لا توجد منشورات في الويب المظلم تذكر {q}.",
   "settings.search.save": "حفظ في OpenCTI",
-  "settings.search.saved": "حُفظ في OpenCTI: {n} منشورًا عن {q}، في التقرير \"LeakRadar dark web search: {q}\".",
+  "settings.search.saved": "حُفظ في OpenCTI: {n} منشورًا عن {q}، تقرير لكل منشور (المنشورات الموجودة مسبقًا حُدّثت ولم تتكرر).",
   "settings.search.nothing_to_save": "لا شيء للحفظ: لا توجد منشورات في الويب المظلم تذكر هذه الكلمة.",
   "settings.search.full_post": "المنشور كاملًا",
   "settings.setup.inventory": "فحص الترقية",

@@ -116,7 +116,7 @@ POST = {
 
 
 def test_dark_web_post_is_a_block_one_field_per_line_redacted():
-    _, report = stix.report(DARK_RUN, [POST], "http://r/post")
+    report = stix.report(DARK_RUN, [POST], "http://r/post")[-1]
     text = report.description
     assert report.name == "LeakRadar alert 7: corp"
     block = text[text.index("- **Selling corp.example VPN access**") :].splitlines()
@@ -142,7 +142,7 @@ REVEAL = "http://127.0.0.1:8090/leakradar/post"
 
 
 def test_a_dark_web_line_links_to_the_full_post_page():
-    _, report = stix.report(DARK_RUN, [POST, {**POST, "id": "a/b?c"}], REVEAL)
+    report = stix.report(DARK_RUN, [POST, {**POST, "id": "a/b?c"}], REVEAL)[-1]
     assert f"[full post]({REVEAL}?id=p1)" in report.description
     assert f"({REVEAL}?id=a%2Fb%3Fc)" in report.description
     assert "full post" not in stix.line(POST)  # no page set: no link
@@ -151,9 +151,32 @@ def test_a_dark_web_line_links_to_the_full_post_page():
 
 
 def test_dark_web_findings_carry_the_dark_web_label():
-    assert stix.report(DARK_RUN, [])[1].labels == ["leakradar", "dark-web"]
-    assert stix.report(RAW_RUN, [POST])[1].labels == ["leakradar", "dark-web"]  # by its items
-    assert stix.report(RAW_RUN, [RAW_ITEM, LEAK_ITEM])[1].labels == ["leakradar"]
-    found = {"items": [POST], "total": 1}
-    search = stix.search_report("corp", stix.observable("corp").id, found, "", "2026-11-29")
-    assert search.labels == ["leakradar", "dark-web"]
+    assert stix.report(DARK_RUN, [])[-1].labels == ["leakradar", "dark-web"]
+    assert stix.report(RAW_RUN, [POST])[-1].labels == ["leakradar", "dark-web"]  # by its items
+    assert stix.report(RAW_RUN, [RAW_ITEM, LEAK_ITEM])[-1].labels == ["leakradar"]
+    assert stix.post_report(POST, [stix.observable("corp").id]).labels == ["leakradar", "dark-web"]
+
+
+def test_each_post_is_its_own_report_with_an_id_from_the_post_only():
+    a = stix.observable("corp").id
+    b = stix.observable("syria").id
+    first = stix.post_report(POST, [a], REVEAL)
+    again = stix.post_report({**POST, "title": "edited title"}, [b])  # another word, a new title
+    assert first.id == again.id  # saved again: the same Report, never a duplicate
+    assert first.id != stix.post_report({**POST, "id": "p2"}, [a]).id
+    assert first.object_refs == [a] and first.name == "Dark web: Selling corp.example VPN access"
+    text = first.description
+    assert "**author:** seller01" in text and "**link:** http://forum.example/t/1" in text
+    assert text.count("more text") >= 58  # the whole post (the password rule takes up to 4 words)
+    assert "Summer2026" not in text and "Hunter2" not in text and "jdoe@" not in text
+    refs = {r["source_name"]: r for r in first.external_references}
+    assert refs["Forum A"]["external_id"] == "p1" and "sid=" not in refs["Forum A"]["url"]
+    assert refs["HEX703 full post (admins)"]["url"] == f"{REVEAL}?id=p1"
+    assert first.published.year == 2026
+
+
+def test_a_dark_web_alert_contains_its_posts_each_kept_once():
+    objs = stix.report(DARK_RUN, [POST, {**POST, "id": "p2"}, RAW_ITEM], REVEAL)
+    posts = [o for o in objs if o.type == "report" and o.name.startswith("Dark web: ")]
+    run = objs[-1]
+    assert len(posts) == 2 and set(run.object_refs) >= {p.id for p in posts}

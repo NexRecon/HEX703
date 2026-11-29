@@ -22,6 +22,7 @@ same run again updates the same Report; the observable's id comes from its value
 
 import re
 import urllib.parse
+from datetime import UTC, datetime
 
 import pycti
 import stix2
@@ -113,7 +114,8 @@ def line(item: dict, reveal: str = "") -> str:
 
 
 def report(run: dict, items: list[dict], reveal: str = "") -> list:
-    """[observable, Report] for one run; the Report contains the observable."""
+    """[observable, post Reports..., Report] for one run; the Report contains the observable and
+    each dark web post's own Report (#174)."""
     value = monitored(run) or run.get("notification_label") or "unknown monitor"
     obs = observable(value)
     shown = [line(i, reveal) for i in items[:MAX_LINES]]
@@ -132,8 +134,12 @@ def report(run: dict, items: list[dict], reveal: str = "") -> list:
     )
     name = f"LeakRadar alert {run['id']}: {value}"
     dark = run.get("dataset") == "dark_web" or any(kind(i) == "dark_web" for i in items)
+    posts = [
+        post_report(i, [obs.id], reveal) for i in items if kind(i) == "dark_web" and i.get("id")
+    ]
     return [
         obs,
+        *posts,
         stix2.Report(
             id=pycti.Report.generate_id(name, run["sent_at"]),
             name=name,
@@ -142,36 +148,54 @@ def report(run: dict, items: list[dict], reveal: str = "") -> list:
             report_types=["threat-report"],
             labels=[LABEL, DARK_WEB] if dark else [LABEL],
             created_by_ref=AUTHOR.id,
-            object_refs=[obs.id],
+            object_refs=[obs.id, *[r.id for r in posts]],  # its posts, each kept once (#174)
             object_marking_refs=AMBER,
             external_references=[{"source_name": "LeakRadar", "external_id": str(run["id"])}],
         ),
     ]
 
 
-def search_report(value: str, entity_id: str, found: dict, reveal: str, day: str) -> stix2.Report:
-    """An on-demand dark web search (#149) as a Report on the searched entity. Same name on the
-    same day gives the same id, so a second click that day updates the Report."""
-    posts = found.get("items") or []
-    name = f"LeakRadar dark web search: {value}"
-    description = "\n".join(
-        [
-            f"{found.get('total', len(posts))} dark web posts mention '{value}' (LeakRadar "
-            f"search on {day}); the newest {len(posts)} by indexing date:",
-            "",
-            *[line({**p, "item_type": "dark_web"}, reveal) for p in posts],
-        ]
-    )
+FULL_TEXT = 20000  # characters of a dark web post kept in its own Report (#174)
+
+
+def _when(post: dict) -> datetime:
+    """When the post was published, else when LeakRadar saw it, else now."""
+    for key in ("published_at", "ingested_at"):
+        try:
+            return datetime.fromisoformat(str(post[key]).replace("Z", "+00:00"))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return datetime.now(UTC)
+
+
+def post_report(post: dict, entity_ids: list[str], reveal: str = "") -> stix2.Report:
+    """One dark web post as its own Report (#174). The id comes from LeakRadar's post id only,
+    so the same post saved again (another word, day, alert or click) updates this Report and
+    adds the new entity, never a duplicate. The text is the whole post with secrets removed."""
+    pid = str(post["id"])
+    title = redact(" ".join(str(post.get("title") or "untitled post").split()))[:200]
+    fields = [f"**{DARK_WEB_NAMES[f]}:** {_shown('dark_web', f, post[f])}"
+              for f in ("author", "source_name", "published_at", "target", "source_ref")
+              if post.get(f) not in (None, "")]  # fmt: skip
+    text = redact(str(post.get("content") or ""))[:FULL_TEXT]
+    forum = {"source_name": str(post.get("source_name") or "dark web"), "external_id": pid}
+    if post.get("source_ref"):
+        forum["url"] = bare_url(post["source_ref"])
+    refs = [forum]
+    if reveal:
+        refs.append({"source_name": "HEX703 full post (admins)",
+                     "url": f"{reveal}?id={urllib.parse.quote(pid, safe='')}"})  # fmt: skip
     return stix2.Report(
-        id=pycti.Report.generate_id(name, day),
-        name=name,
-        published=f"{day}T00:00:00Z",
-        description=description,
+        id=pycti.Report.generate_id(f"leakradar dark web post {pid}", "2000-01-01T00:00:00Z"),
+        name=f"Dark web: {title}",
+        published=_when(post),
+        description="  \n".join(fields) + "\n\n" + text.replace("\n", "  \n"),
         report_types=["threat-report"],
         labels=[LABEL, DARK_WEB],
         created_by_ref=AUTHOR.id,
-        object_refs=[entity_id],
+        object_refs=entity_ids,
         object_marking_refs=AMBER,
+        external_references=refs,
     )
 
 

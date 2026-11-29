@@ -17,7 +17,7 @@ for each such monitor, so turn it off in LeakRadar unless you mean it.
 | The monitored term | An observable in the Report: Domain-Name, Email-Addr, or Text (raw-file monitors search free text) |
 | A raw-file result | A line: path in the leaked file, container, block number, when LeakRadar saw it. Locked: no content |
 | A credential result | A line: masked username, URL, date, password strength. **Never the password or the full username** |
-| A dark-web result | A block (#159): the title in bold, then one field per line: author, target, forum, published, link, and text (the first 300 characters of the post). Secrets are removed first (`redact.py`), including password words written in Arabic (#142): credential pairs, password, token and key values, keys, hashes; e-mail addresses are masked (`j***@corp.example`). Ends with a **full post** link to the settings page, which shows the post unredacted to admins, read live and never stored (`LEAKRADAR_REVEAL_URL`, #145) |
+| A dark-web result | Its own Report (#174, see below), and in the alert a block (#159): the title in bold, then one field per line: author, target, forum, published, link, and text (the first 300 characters of the post). Secrets are removed first (`redact.py`), including password words written in Arabic (#142): credential pairs, password, token and key values, keys, hashes; e-mail addresses are masked (`j***@corp.example`). Ends with a **full post** link to the settings page, which shows the post unredacted to admins, read live and never stored (`LEAKRADAR_REVEAL_URL`, #145) |
 
 Only the fields listed in `stix.py` (`ITEM_FIELDS`) are read from a result, so nothing else
 LeakRadar sends can reach OpenCTI. Ids are stable (from run id, term and send time): a second
@@ -64,10 +64,15 @@ our account.
 
 In OpenCTI, open a Domain-Name, Email-Addr, Text or Organization, then **Enrichment** (the
 cloud icon) > **LeakRadar dark web**. It searches LeakRadar's dark web index for the value, which
-is free: a search unlocks nothing. It sends back one Report on that entity,
-`LeakRadar dark web search: <value>`. The Report lists the newest posts the same way as the
-dark-web lines above, with redacted snippets and full post links. A second click the same day
-updates the same Report. An entity marked TLP:RED, TLP:AMBER+STRICT or PAP:RED is never sent
+is free: a search unlocks nothing. It sends back **one Report per post** (#174),
+`Dark web: <post title>`, linked to that entity:
+- the whole post text with secrets removed, the forum link and the full post link as external
+  references;
+- a post the search returned truncated is read in full first;
+- the Report's id comes from LeakRadar's post id, so the same post saved again (another word,
+  day, alert or click) updates that Report and links the new entity, and is never duplicated.
+
+Dark web monitor alerts contain their posts' Reports the same way. An entity marked TLP:RED, TLP:AMBER+STRICT or PAP:RED is never sent
 to LeakRadar. It runs only
 when clicked (`auto` off).
 
