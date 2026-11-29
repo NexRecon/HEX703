@@ -80,7 +80,6 @@ def test_password_and_full_username_never_reach_the_bundle():
 def test_item_kind_without_item_type():
     assert stix.kind(LEAK_ITEM) == "leak"
     assert stix.kind({"title": "x", "content": "secret post"}) == "dark_web"
-    assert "secret post" not in stix.line({"title": "x", "content": "secret post"})
 
 
 def test_long_runs_are_cut_and_counted():
@@ -99,3 +98,30 @@ def test_credentials_in_a_leaked_url_are_dropped():
     text = stix.line(item)
     assert "Hunter2" not in text and "jdoe" not in text.replace("j***", "")
     assert "url: https://vpn.corp.example/login" in text
+
+
+DARK_RUN = {**RAW_RUN, "notification_type": "dark_web", "dataset": "dark_web",
+            "notification_filters": {"query": "corp"}, "notification_label": "corp"}  # fmt: skip
+POST = {
+    "id": "p1",
+    "title": "Selling corp.example VPN access",
+    "author": "seller01",
+    "target": "corp.example",
+    "source_name": "Forum A",
+    "published_at": "2026-11-20",
+    "source_ref": "http://forum.example/t/1?sid=abc",
+    "content": "Fresh access. jdoe@corp.example:Summer2026! works. password = Hunter2 "
+    + "more text " * 60,
+}
+
+
+def test_dark_web_post_shows_who_what_and_a_redacted_snippet():
+    _, report = stix.report(DARK_RUN, [POST])
+    text = report.description
+    assert report.name == "LeakRadar alert 7: corp"
+    assert "author: seller01" in text and "target: corp.example" in text
+    assert "Selling corp.example VPN access" in text and "Fresh access." in text
+    assert "source_ref: http://forum.example/t/1" in text and "sid=" not in text
+    assert "Summer2026" not in text and "Hunter2" not in text and "jdoe@" not in text
+    content = text.split("content: ", 1)[1]
+    assert len(content) == stix.SNIPPET and content.endswith("…")
