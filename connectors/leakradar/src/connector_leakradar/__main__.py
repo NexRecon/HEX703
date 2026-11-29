@@ -38,12 +38,12 @@ def load_since(path: Path, first_run_days: int, now: datetime) -> str:
         return (now - timedelta(days=first_run_days)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def poll(client: LeakRadarClient, send, since: str) -> tuple[int, str]:
+def poll(client: LeakRadarClient, send, since: str, reveal: str = "") -> tuple[int, str]:
     """Send every run sent since `since`, oldest first; returns (runs sent, new since).
     sent_after is inclusive, so the newest run comes again next pass: same ids, an update."""
     runs = sorted(client.notification_runs(since), key=lambda r: r["sent_at"])
     for run in runs:
-        send(stix.bundle(stix.report(run, client.run_items(run["id"]))))
+        send(stix.bundle(stix.report(run, client.run_items(run["id"]), reveal)))
         since = run["sent_at"]
     return len(runs), since
 
@@ -59,6 +59,7 @@ def main() -> None:
     state = Path(settings.get("LEAKRADAR_STATE_FILE", "leakradar-state.json"))
     every = settings.get_int("LEAKRADAR_POLL_MINUTES", 60) * 60
     first_run_days = settings.get_int("LEAKRADAR_FIRST_RUN_DAYS", 60)
+    reveal = settings.get("LEAKRADAR_REVEAL_URL", "")  # the settings page's full-post view (#145)
 
     def send(bundle_json: str) -> None:
         api.stix2.import_bundle_from_json(bundle_json, update=True)
@@ -67,7 +68,7 @@ def main() -> None:
         since = load_since(state, first_run_days, datetime.now(UTC))
         try:
             warn_auto_unlock(client)
-            sent, since = poll(client, send, since)
+            sent, since = poll(client, send, since, reveal)
         except Exception as e:  # LeakRadar or OpenCTI down for a moment: retry next pass
             log.error("pass skipped: %s: %s", type(e).__name__, e)
         else:

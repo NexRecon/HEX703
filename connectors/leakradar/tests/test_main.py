@@ -43,6 +43,14 @@ def test_poll_sends_each_run_oldest_first_and_moves_since():
     assert client.asked == ["2026-11-01T00:00:00Z"]
 
 
+def test_poll_passes_the_reveal_page_to_each_report():
+    client = FakeClient([run(1, "2026-11-04T10:00:00Z")])
+    client.run_items = lambda run_id: [{"item_type": "dark_web", "id": "p9", "title": "t"}]
+    sent = []
+    poll(client, sent.append, "2026-11-01T00:00:00Z", "http://r/post")
+    assert "http://r/post?id=p9" in sent[0]
+
+
 def test_poll_with_nothing_new_keeps_since():
     assert poll(FakeClient([]), [].append, "2026-11-05T00:00:00Z") == (0, "2026-11-05T00:00:00Z")
 

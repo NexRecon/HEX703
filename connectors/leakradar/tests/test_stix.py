@@ -125,3 +125,15 @@ def test_dark_web_post_shows_who_what_and_a_redacted_snippet():
     assert "Summer2026" not in text and "Hunter2" not in text and "jdoe@" not in text
     content = text.split("content: ", 1)[1]
     assert len(content) == stix.SNIPPET and content.endswith("…")
+
+
+REVEAL = "http://127.0.0.1:8090/leakradar/post"
+
+
+def test_a_dark_web_line_links_to_the_full_post_page():
+    _, report = stix.report(DARK_RUN, [POST, {**POST, "id": "a/b?c"}], REVEAL)
+    assert f"[full post]({REVEAL}?id=p1)" in report.description
+    assert f"({REVEAL}?id=a%2Fb%3Fc)" in report.description
+    assert "full post" not in stix.line(POST)  # no page set: no link
+    assert "full post" not in stix.line({k: v for k, v in POST.items() if k != "id"}, REVEAL)
+    assert "full post" not in stix.line(LEAK_ITEM, REVEAL)
