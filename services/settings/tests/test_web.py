@@ -794,3 +794,15 @@ def test_analysts_cannot_see_or_use_the_upgrade_tab(setup_server):
     for path in ("/upgrade/check", "/upgrade/run"):
         assert call(port, "POST", path, {"csrf": csrf}, cookie)[0] == 403
     assert not (chans.parent / "upgrade" / "request" / "request").exists()
+
+
+def test_a_missing_request_folder_is_said_plainly(setup_server):
+    port, chans, _, _ = setup_server
+    (chans.parent / "upgrade" / "request").rmdir()
+    cookie, _, _ = sign_in(port, ADMIN)
+    csrf = re.search(
+        r'name="csrf" value="([^"]+)"', call(port, "GET", "/upgrade", cookie=cookie)[2]
+    ).group(1)
+    call(port, "POST", "/upgrade/check", {"csrf": csrf}, cookie)
+    assert "deploy/upgrade/request) is missing or not writable" in call(
+        port, "GET", "/upgrade", cookie=cookie)[2]  # fmt: skip

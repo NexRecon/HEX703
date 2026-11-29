@@ -239,5 +239,6 @@
   "settings.upgrade.done.run": "طُلب التحديث إلى OpenCTI {version}. ينسخ الخادم احتياطيًا أولًا فتتوقف هذه الصفحات لبضع دقائق؛ افتحها لاحقًا لترى النتيجة.",
   "settings.upgrade.state.running": "جارٍ التحديث: {step}. قد تتوقف هذه الصفحات لبضع دقائق؛ حدّثها لاحقًا.",
   "settings.upgrade.state.failed": "توقف آخر تحديث عند: {step}. {result}",
-  "settings.upgrade.state.done": "آخر تشغيل: {step}. {result}"
+  "settings.upgrade.state.done": "آخر تشغيل: {step}. {result}",
+  "settings.upgrade.no_folder": "مجلد التحديث على الخادم (deploy/upgrade/request) غير موجود أو غير قابل للكتابة؛ راجع docs/setup.md."
 }

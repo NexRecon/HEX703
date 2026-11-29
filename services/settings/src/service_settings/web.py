@@ -534,10 +534,17 @@ def read_status(upgrade_dir: str) -> dict:
 def write_request(upgrade_dir: str, line: str) -> None:
     """Ask the server's upgrade job (deploy/upgrade.sh): "check" or "upgrade X.Y.Z"."""
     folder = os.path.join(upgrade_dir, "request")
-    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".request-")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(line + "\n")
-    os.replace(tmp, os.path.join(folder, "request"))
+    try:
+        fd, tmp = tempfile.mkstemp(dir=folder, prefix=".request-")
+    except OSError:  # the folder is missing or not ours: docs/setup.md creates it
+        raise rules.FormError("settings.upgrade.no_folder") from None
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(line + "\n")
+        os.replace(tmp, os.path.join(folder, "request"))
+    except OSError:
+        os.unlink(tmp)
+        raise rules.FormError("settings.upgrade.no_folder") from None
 
 
 def update_ready(st: dict) -> bool:

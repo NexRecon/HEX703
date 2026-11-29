@@ -239,5 +239,6 @@
   "settings.upgrade.done.run": "Update to OpenCTI {version} requested. The server backs up first, so these pages stop for a few minutes; open them again later to see the result.",
   "settings.upgrade.state.running": "Updating now: {step}. These pages may stop for a few minutes; refresh later.",
   "settings.upgrade.state.failed": "The last update stopped at: {step}. {result}",
-  "settings.upgrade.state.done": "Last run: {step}. {result}"
+  "settings.upgrade.state.done": "Last run: {step}. {result}",
+  "settings.upgrade.no_folder": "The server's update folder (deploy/upgrade/request) is missing or not writable; see docs/setup.md."
 }
