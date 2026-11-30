@@ -699,7 +699,7 @@ def test_save_search_takes_the_chosen_number_page_by_page_one_report_per_post(mo
     assert asked == [(1, 100), (2, 100)] and all(update for _, update in sent)
     reports = [o for b, _ in sent for o in b["objects"] if o["type"] == "report"]
     assert len(reports) == 150 and len({r["id"] for r in reports}) == 150
-    assert "whole" in json.dumps(sent) and "Summer2026" not in json.dumps(sent)
+    assert "whole" in json.dumps(sent) and "Summer2026" in json.dumps(sent)  # as found (#203)
     job, asked[:] = {"done": 0, "total": 0}, []
     assert web.save_search(api, "key", web.leakradar.Search("x" * 3, count="25"), "", job) == 25
     assert asked == [(1, 100)]  # 25 wanted: one page, cut
@@ -925,13 +925,13 @@ def test_analysts_cannot_search_unlock_or_set_the_cap(setup_server, monkeypatch)
     assert not (state / web.unlock.CAP_FILE).exists()
 
 
-def test_save_logins_sends_no_password(monkeypatch):
+def test_save_logins_sends_unlocked_passwords_only(monkeypatch):
     found = {"username": "jdoe@corp.example", "password": "Hunter2", "unlocked": True,
              "url": "https://vpn.corp.example/x"}  # fmt: skip
-    leaks = {"items": [found, LOCKED], "total": 2}
+    leaks = {"items": [found, {**LOCKED, "password": "LockedPw"}], "total": 2}
     monkeypatch.setattr(web.unlock, "logins", lambda *a, **k: leaks)
     sent = []
     api = type("Api", (), {"stix2": type("S", (), {
         "import_bundle_from_json": lambda self, b, update=False: sent.append(b)})()})()  # fmt: skip
     assert web.save_logins(api, "key", "corp.example", "employees") == 2
-    assert "Hunter2" not in sent[0] and "jdoe@corp.example" in sent[0]
+    assert "password: `Hunter2`" in sent[0] and "LockedPw" not in sent[0]

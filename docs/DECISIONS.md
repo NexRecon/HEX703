@@ -96,4 +96,14 @@ label in OpenCTI is no longer used. What stays the same:
 - no loop, retry or score spends.
 
 The spending code is `services/settings/src/service_settings/unlock.py`, and it is the only code that
-spends. Passwords show on that page to admins and never go into OpenCTI.
+spends.
+
+**Amended 2026-11-30 (#203), replacing "passwords never go into OpenCTI":** what is saved to
+OpenCTI is stored as found. Dark web posts keep their full text, and saving Leaked logins stores the
+password of each unlocked login in its Report. **Why:** analysts need the exact leaked value to
+confirm and act on an exposure. **Consequence:** anyone whose OpenCTI rights include TLP:AMBER can
+read these passwords, every backup holds them, and PDFs or exports of these Reports carry them.
+Still true: these objects are TLP:AMBER; stored URLs keep only scheme, host and path; forum text is
+escaped or in a plain-text block; locked logins have no password. HEX703 alerts (services/alerting) and
+logs never get the text; they show a Report's name, so a post's title is masked there (best effort, `redact.py`).
+Reports saved before this change stay redacted until the same post is saved again.

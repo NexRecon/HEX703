@@ -1,4 +1,4 @@
-"""Secrets out of free text before it is stored (#139): dark web posts quote stolen credentials.
+"""Secrets masked in free text: Report names (alerts and logs show them), Search previews (#139).
 
 Removed: private key blocks (PEM, PGP), url:user:password lines, user:password@ in URLs,
 password/token/key assignments ("password is ...", "password - ...", Arabic password words
@@ -7,7 +7,8 @@ password, Authorization/Bearer values,
 e-mail:password pairs and long token-like strings (keys, hashes, cookies).
 E-mail addresses keep their first letter and domain, as LeakRadar masks usernames.
 
-shortcut: a bare user:password pair, or an e-mail followed by a plain-word password, with no
+shortcut: a JSON-quoted key ("password": "x"), a bare user:password pair, or an e-mail followed by a
+plain-word password, with no
 keyword around it is not caught (it reads like ordinary text); extend the rules if real posts
 show them.
 """

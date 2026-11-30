@@ -10,11 +10,11 @@ checked against a free read of our account (field names only):
         dark web (DarkWebItem): title, author, target, source_name, published_at, source_ref,
                                 content (checked on a live search, #139)
 
-Only the fields in ITEM_FIELDS are ever read from an item, so a password or a full username
-never reaches OpenCTI, whatever LeakRadar sends. A dark web post's own text (title, author,
-target, a short snippet of its content) goes through redact.py first (#139). The full post is
-one click away instead: each dark web line links to the settings reveal page (#145), which reads
-it live from LeakRadar for admins and stores nothing.
+Only the fields in ITEM_FIELDS are read from an alert's item, so a credential result brings no
+password and no full username. A dark web post is stored as found, passwords included, and so are
+the logins an admin unlocked and saved (D13, #203). Only a Report's name is masked (redact.py):
+alerts and logs show names. Every object is TLP:AMBER, and forum text
+cannot render in OpenCTI (md_safe). Each dark web line links to the settings reveal page (#145).
 
 The Report id comes from its name (run id + monitored term) and send time, so importing the
 same run again updates the same Report; the observable's id comes from its value.
@@ -27,7 +27,7 @@ from datetime import UTC, datetime
 import pycti
 import stix2
 
-from connector_leakradar.redact import redact, snippet
+from connector_leakradar.redact import redact
 
 AUTHOR = stix2.Identity(
     id=pycti.Identity.generate_id("LeakRadar", "organization"),
@@ -81,9 +81,22 @@ def kind(item: dict) -> str:
 
 
 def bare_url(url: str) -> str:
-    """Scheme, host and path only: a leaked URL can carry user:password@ or ?user=...#token."""
-    parts = urllib.parse.urlsplit(str(url))
-    return urllib.parse.urlunsplit((parts.scheme, parts.hostname or "", parts.path, "", ""))
+    """Scheme, host and path only: a leaked URL can carry user:password@ or ?user=...#token.
+    Other text keeps no login before an @ and nothing after ? or #; it never raises.
+    Characters that could make a link, image or HTML in markdown are percent-encoded."""
+    url = str(url).strip()
+    try:
+        if not re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", url):
+            raise ValueError("no scheme")
+        parts = urllib.parse.urlsplit(url)
+        bare = urllib.parse.urlunsplit((parts.scheme, parts.hostname or "", parts.path, "", ""))
+    except ValueError:  # malformed, or forum text such as "[Telegram] name"
+        rest = re.sub(r"^([A-Za-z][A-Za-z0-9+.-]*:)?/+", "", url)
+        if re.fullmatch(r"[^\s:@]+(:\d+)?", re.split(r"[/?#]", rest)[0]):  # a host comes first
+            bare = re.split(r"[?#]", url)[0]
+        else:  # credentials first, or not a URL
+            bare = re.split(r"[?#&]", url.rpartition("@")[2])[0]
+    return re.sub(r"[\\`*\[\]<>!\s]", lambda m: urllib.parse.quote(m[0], safe=""), bare)
 
 
 def md_safe(text: str) -> str:
@@ -94,12 +107,32 @@ def md_safe(text: str) -> str:
     return text
 
 
+def md_exact(value: str) -> str:
+    """A value (a password) an analyst can copy exactly: a code span, so no markup applies. One
+    with characters that are invisible or collapse on screen is shown with codes, and says so."""
+    note = ""
+    if not value.isprintable() or "  " in value or value != value.strip():
+        value = "".join(_code(c) for c in value)
+        note = " (special characters shown as codes)"
+    fence = "`" * (max((len(m) for m in re.findall("`+", value)), default=0) + 1)
+    pad = " " if "`" in value else ""
+    return f"{fence}{pad}{value}{pad}{fence}{note}"
+
+
+def _code(c: str) -> str:
+    if c.isprintable() and c not in " \\":
+        return c
+    return f"\\u{{{ord(c):x}}}"
+
+
 def _shown(item_kind: str, field: str, value):
     if field in ("url", "source_ref"):
         return bare_url(value)
     if item_kind != "dark_web":
         return value  # leak and raw fields are structured and already safe
-    text = snippet(value, SNIPPET) if field == "content" else redact(" ".join(str(value).split()))
+    text = " ".join(str(value).split())
+    if field == "content" and len(text) > SNIPPET:
+        text = text[: SNIPPET - 1].rstrip() + "…"
     return md_safe(text)
 
 
@@ -180,15 +213,16 @@ def _when(post: dict) -> datetime:
 def post_report(post: dict, entity_ids: list[str], reveal: str = "") -> stix2.Report:
     """One dark web post as its own Report (#174). The id comes from LeakRadar's post id only,
     so the same post saved again (another word, day, alert or click) updates this Report and
-    adds the new entity, never a duplicate. The text is the whole post with secrets removed."""
+    adds the new entity, never a duplicate. The text is the whole post as found (#203)."""
     pid = str(post["id"])
-    title = redact(" ".join(str(post.get("title") or "untitled post").split()))[:200]
-    fields = [f"**{DARK_WEB_NAMES[f]}:** {_shown('dark_web', f, post[f])}"
+    title = " ".join(str(post.get("title") or "untitled post").split())
+    fields = [f"**title:** {md_safe(title)}"]
+    fields += [f"**{DARK_WEB_NAMES[f]}:** {_shown('dark_web', f, post[f])}"
               for f in ("author", "source_name", "published_at", "target", "source_ref")
               if post.get(f) not in (None, "")]  # fmt: skip
     # the post itself in a plain-text block: nothing in it renders (images, links, HTML)
-    text = redact(str(post.get("content") or ""))[:FULL_TEXT].replace("`" * 3, "` ` `")
-    name = redact(str(post.get("source_name") or "dark web"))[:100]
+    text = str(post.get("content") or "")[:FULL_TEXT].replace("`" * 3, "` ` `")
+    name = str(post.get("source_name") or "dark web")[:100]
     forum = {"source_name": name, "external_id": pid}
     if post.get("source_ref"):
         forum["url"] = bare_url(post["source_ref"])
@@ -198,7 +232,7 @@ def post_report(post: dict, entity_ids: list[str], reveal: str = "") -> stix2.Re
                      "url": f"{reveal}?id={urllib.parse.quote(pid, safe='')}"})  # fmt: skip
     return stix2.Report(
         id=pycti.Report.generate_id(f"leakradar dark web post {pid}", "2000-01-01T00:00:00Z"),
-        name=f"Dark web: {title}",
+        name=f"Dark web: {redact(title)[:200]}",  # names reach alerts and logs: masked
         published=_when(post),
         description="  \n".join(fields) + "\n\n" + "`" * 3 + "text\n" + text + "\n" + "`" * 3,
         report_types=["threat-report"],
@@ -213,9 +247,9 @@ def post_report(post: dict, entity_ids: list[str], reveal: str = "") -> stix2.Re
 def logins_report(target: str, group: str, leaks: list[dict]) -> list:
     """Leaked logins for a domain group or one e-mail (#178) as [accounts..., observable, Report].
     Each unlocked account is an Email-Addr or User-Account (OpenCTI keeps one per value, so a
-    second save adds nothing new); a locked one is a line with its masked name only. The
-    password is never included: only whether it is known and its strength. The Report's id
-    comes from the target and group, so saving again updates it."""
+    second save adds nothing new); a locked one is a line with its masked name only. An
+    unlocked login's password is in its line of the Report (D13, #203), never on the account. The
+    Report's id comes from the target and group, so saving again updates it."""
     obs = observable(target)
     accounts, rows = {}, []
     for leak in leaks:
@@ -227,18 +261,20 @@ def logins_report(target: str, group: str, leaks: list[dict]) -> list:
                 account = stix2.UserAccount(user_id=user, account_login=user,
                                             object_marking_refs=AMBER)  # fmt: skip
             accounts[account.id] = account
-        name = md_safe(user or str(leak.get("username_masked") or "?"))
+        name = md_safe(" ".join((user or str(leak.get("username_masked") or "?")).split()))
         site = md_safe(bare_url(leak["url"])) if leak.get("url") else "?"
-        known = "known, not stored" if leak.get("password") else "not unlocked"
-        added = md_safe(str(leak.get("added_at") or "?"))
+        password = "not unlocked"
+        if leak.get("unlocked"):
+            password = md_exact(str(leak["password"])) if leak.get("password") else "none given"
+        added = md_safe(" ".join(str(leak.get("added_at") or "?").split()))
         strength = leak.get("password_strength") or 0
         rows.append(
-            f"- **{name}** at {site}, added {added}, password {known} (strength {strength})"
+            f"- **{name}** at {site}, added {added}, password: {password} (strength {strength})"
         )
     label = f"{target} ({group})" if group else target
     name = f"LeakRadar leaked logins: {label}"
     description = "\n".join([f"{len(leaks)} leaked logins for {md_safe(label)}, "
-                              f"{len(accounts)} unlocked (passwords are never stored here):", "",
+                              f"{len(accounts)} unlocked:", "",
                               *rows])  # fmt: skip
     report = stix2.Report(
         id=pycti.Report.generate_id(

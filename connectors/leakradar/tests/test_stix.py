@@ -1,6 +1,7 @@
 import json
 
 import pycti
+import pytest
 import stix2
 
 from connector_leakradar import stix
@@ -115,7 +116,7 @@ POST = {
 }
 
 
-def test_dark_web_post_is_a_block_one_field_per_line_redacted():
+def test_dark_web_post_is_a_block_one_field_per_line_as_found():
     report = stix.report(DARK_RUN, [POST], "http://r/post")[-1]
     text = report.description
     assert report.name == "LeakRadar alert 7: corp"
@@ -130,8 +131,8 @@ def test_dark_web_post_is_a_block_one_field_per_line_redacted():
     snippet = block[6].removeprefix("  - text: ")
     assert snippet.startswith("Fresh access.") and len(snippet.replace("\\", "")) == stix.SNIPPET
     assert snippet.endswith("…") and block[7] == "  - [full post](http://r/post?id=p1)"
-    assert "sid=" not in text and "Summer2026" not in text and "Hunter2" not in text
-    assert "jdoe@" not in text
+    assert "sid=" not in text  # URLs stay bare; the post's words are stored as found (#203)
+    assert "jdoe@corp.example:Summer2026" in text and "Hunter2" in text
     assert stix.line({"title": "", "content": "x"}).startswith("- **untitled post**")
     assert "\n" not in stix.line(RAW_ITEM)  # raw-file and credential results stay on one line
     tricky = stix.line({"title": "a\n- b", "content": "line one\n- fake item\n\nline two"})
@@ -167,8 +168,7 @@ def test_each_post_is_its_own_report_with_an_id_from_the_post_only():
     assert first.object_refs == [a] and first.name == "Dark web: Selling corp.example VPN access"
     text = first.description
     assert "**author:** seller01" in text and "**link:** http://forum.example/t/1" in text
-    assert text.count("more text") >= 58  # the whole post (the password rule takes up to 4 words)
-    assert "Summer2026" not in text and "Hunter2" not in text and "jdoe@" not in text
+    assert POST["content"] in text  # the whole post, as found (#203)
     refs = {r["source_name"]: r for r in first.external_references}
     assert refs["Forum A"]["external_id"] == "p1" and "sid=" not in refs["Forum A"]["url"]
     assert refs["HEX703 full post (admins)"]["url"] == f"{REVEAL}?id=p1"
@@ -199,18 +199,82 @@ def test_forum_text_cannot_render_images_links_or_html_in_opencti():
     assert not re.search(r"(?<!\\)[<!\[]", stix.line(evil).removeprefix("- **"))  # all escaped
 
 
-def test_leaked_logins_report_has_accounts_never_passwords_and_a_stable_id():
+def test_leaked_logins_report_has_accounts_unlocked_passwords_and_a_stable_id():
     leaks = [{"username": "JDoe@corp.example", "password": "Summer2026!", "unlocked": True,
               "url": "https://vpn.corp.example/login?u=1", "password_strength": 3},
              {"username": "svc_backup", "password": "x", "unlocked": True},
-             {"username_masked": "a***@corp.example", "unlocked": False}]  # fmt: skip
+             {"username_masked": "a***@corp.example", "unlocked": False,
+              "password": "LockedPw"}]  # fmt: skip
     objs = stix.logins_report("corp.example", "employees", leaks)
     text = stix.bundle(objs)
     report = objs[-1]
-    assert "Summer2026" not in text and '"x"' not in text and "u=1" not in text
+    assert "password: `Summer2026!`" in report.description and "u=1" not in text
+    assert "LockedPw" not in text and "password: not unlocked" in report.description
+    assert not any("Summer2026" in o.serialize() for o in objs[:-1])  # in the Report only
+    assert report.object_marking_refs == stix.AMBER
     kinds = sorted(o.type for o in objs if o.type in ("email-addr", "user-account"))
     assert kinds == ["email-addr", "user-account"]  # the locked one has no account
-    assert "jdoe@corp.example" in text and "password known, not stored" in report.description
+    assert "jdoe@corp.example" in text
     assert "a\\*\\*\\*@corp.example" in report.description
     again = stix.logins_report("corp.example", "employees", leaks[:1])[-1]
     assert again.id == report.id and report.labels == ["leakradar", "leaked-login"]
+
+
+def test_a_password_is_shown_exactly_in_opencti_markdown():
+    assert stix.md_exact("Summer2026!") == "`Summer2026!`"
+    assert stix.md_exact("a&amp;~|==b==<i>") == "`a&amp;~|==b==<i>`"  # code: nothing renders
+    assert stix.md_exact("a`b``c") == "``` a`b``c ```"  # a longer fence, never broken out of
+    note = " (special characters shown as codes)"
+    assert stix.md_exact("a  b\\n") == r"`a\u{20}\u{20}b\u{5c}n`" + note
+    assert stix.md_exact("a\nb\u202ec\x00") == r"`a\u{a}b\u{202e}c\u{0}`" + note
+    assert "\n" not in stix.md_exact("a\n- fake x\x85")  # never breaks out of its row
+
+
+def test_a_password_in_a_title_is_in_the_text_but_not_in_the_name():
+    post = {**POST, "title": "corp.example VPN password: Hunter2!"}
+    report = stix.post_report(post, [stix.observable("corp").id])
+    assert "Hunter2" not in report.name  # names reach alerts, notes and logs
+    assert "**title:** corp.example VPN password: Hunter2\\!" in report.description
+
+
+def test_bare_url_drops_credentials_without_a_scheme_and_is_never_markup():
+    assert stix.bare_url("admin:Pw1@vpn.corp.example/login?u=1") == "vpn.corp.example/login"
+    assert stix.bare_url("//admin:Pw1@vpn.corp.example/x") == "vpn.corp.example/x"
+    assert stix.bare_url("admin:p?w#1@vpn.corp.example/x") == "vpn.corp.example/x"
+    assert stix.bare_url("host.example:8080/Thread-ABC") == "host.example:8080/Thread-ABC"
+    assert stix.bare_url("u:p@h.example/r?to=http://x") == "h.example/r"
+    assert stix.bare_url("https://u:p@h.example/a_b?c#d") == "https://h.example/a_b"
+    evil = stix.bare_url("http://h.example/![x](http://e.example/a.png)")
+    assert "![" not in evil and "](" not in evil
+
+
+def test_login_rows_stay_on_one_line():
+    leak = {"username": "a b\n- fake", "unlocked": True, "password": "", "added_at": "x\n- y"}
+    text = stix.logins_report("corp.example", "", [leak])[-1].description
+    assert "\n- fake" not in text and "\n- y" not in text and "password: none given" in text
+
+
+@pytest.mark.parametrize("bad", ["[Telegram] chan", "http://[x/", "foo\u2100bar", "http://\u2100/x",
+                                 "https://[email protected]/login", "", "http://"])  # fmt: skip
+def test_text_that_is_not_a_url_never_stops_a_run(bad):
+    assert "[" not in stix.bare_url(bad)
+    assert stix.post_report({**POST, "source_ref": bad}, [stix.observable("corp").id])
+    assert stix.line({**POST, "source_ref": bad})
+
+
+@pytest.mark.parametrize(
+    ("url", "bare"),
+    [
+        ("vpn.corp.example/login?email=jdoe@corp.example&password=Pw1", "vpn.corp.example/login"),
+        ("vpn.corp.example/cb#user=j@c.example&token=Pw1", "vpn.corp.example/cb"),
+        ("//h.example/x?m=a@b.example&pw=Pw1", "//h.example/x"),
+        ("medium.example/@user/post", "medium.example/@user/post"),
+    ],
+)
+def test_an_address_in_a_query_never_brings_the_query_back(url, bare):
+    assert stix.bare_url(url) == bare
+
+
+def test_a_malformed_url_with_credentials_keeps_neither():
+    assert "Pw1" not in stix.bare_url("http://[x/y?m=a@b.example&pw=Pw1")
+    assert "Pw1" not in stix.bare_url("http://admin:Pw1@[x/y?t=Pw1")

@@ -10,7 +10,7 @@ The ledger reserves before it spends: a "reserved, up to N points" row is writte
 counts against the cap at once; the real points (before minus after) settle it afterwards. A
 failure in between (timeout, crash) leaves the whole reservation counted, never less. An
 unreadable ledger stops spending.
-Passwords are shown to admins on the page; they never go into OpenCTI.
+Passwords are shown to admins on the page; Save to OpenCTI stores them in the Report (D13, #203).
 """
 
 import json
@@ -147,7 +147,7 @@ def unlock(key: str, target: str, group: str, how_many: int, state_dir: str, use
            now: datetime | None = None, session=leakradar.requests,
            ) -> tuple[list[dict], int]:  # fmt: skip
     """Unlock up to `how_many` locked logins, after the cap check; reserve, spend, settle.
-    -> (the logins LeakRadar returned, with passwords for the page only; the points spent)."""
+    -> (the logins LeakRadar returned, with passwords; the points spent)."""
     now = now or datetime.now(UTC)
     kind = target_kind(target)
     target = target.strip().lower()
