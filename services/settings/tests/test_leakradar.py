@@ -31,12 +31,22 @@ class Session:
 
 
 def test_monitor_switch_is_a_patch_of_active_only():
-    s = Session(body={})
+    s = Session(body=[{"id": 14914, "auto_unlock": False}])
     leakradar.set_active(KEY, "14914", True, session=s)
-    ((method, url, kw),) = s.calls
+    (get, (method, url, kw)) = s.calls
+    assert get[:2] == ("GET", "https://api.leakradar.io/notifications")
     assert (method, url) == ("PATCH", "https://api.leakradar.io/notifications/14914/active")
     assert kw["json"] == {"is_active": True} and kw["allow_redirects"] is False
     assert kw["headers"]["Authorization"] == f"Bearer {KEY}"
+
+
+def test_a_monitor_that_unlocks_by_itself_cannot_be_switched_on():
+    s = Session(body=[{"id": 14914, "auto_unlock": True}])
+    with pytest.raises(FormError, match="auto_unlock"):  # it would spend outside the daily cap
+        leakradar.set_active(KEY, "14914", True, session=s)
+    assert [c[0] for c in s.calls] == ["GET"]  # no PATCH
+    leakradar.set_active(KEY, "14914", False, session=s)  # switching off is always allowed
+    assert [c[0] for c in s.calls] == ["GET", "PATCH"]
 
 
 @pytest.mark.parametrize("bad", ["14914/../unlock", "1 2", "", chr(0x661) + chr(0x662)])

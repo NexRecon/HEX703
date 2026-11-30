@@ -21,7 +21,7 @@ For a new contributor (human or AI agent). State as of 2026-11-30; live status i
 | `connectors/leakradar` | Leak alerts, dark web posts, Enrichment > LeakRadar dark web | Works; open bugs #188, #201 |
 | `connectors/telegram` | Text of listed chats that match the watchlist | Works; open bugs #199 |
 | `connectors/nvd-kev`, `connectors/report-links` | CVE details; links CVEs and countries named in RSS reports | Works; open bugs #200 |
-| `services/settings` | Watchlist, Health; for admins Setup, Search, Leaked logins, Upgrade | Works; see #187 and #198 |
+| `services/settings` | Watchlist, Health; for admins Setup, Search, Leaked logins, Upgrade | Works; see #198 |
 | `services/alerting` | Alerts on OpenCTI's live stream, sent to Telegram | Works; open bugs #190. Slack and email are not built (#106) |
 | `services/reporting` | PDF reports in English and Arabic, from the command line | Works; open bugs #194 |
 | `compat/` | Checks our OpenCTI API use against the pinned and the newest release | Works, weekly and on PRs that touch its paths (#205) |
@@ -31,8 +31,8 @@ real Health monitoring (#185).
 
 ## Be careful with
 
-- **LeakRadar points are money.** Keep the daily cap at 0 until #187 is done: one click spends, and
-  the cap can be passed. Only `services/settings/src/service_settings/unlock.py` may spend.
+- **LeakRadar points are money.** Keep the daily cap at 0 until #218 is done: a restore rewinds the
+  spending ledger, so the cap can be passed. Only `services/settings/src/service_settings/unlock.py` may spend.
 - **Do not run a restore** on a machine that matters before #191 is done.
 - **A one-click update runs `main` as root** on the server (#22, #192): review `deploy/**` with care.
 - **Stored leak data holds real passwords** (D13). Never paste it, logs or screenshots anywhere.
