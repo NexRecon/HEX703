@@ -53,8 +53,9 @@ and do not deploy.
 On this PC skip CONTRIBUTING's `.env`, `init-secrets.sh` and stack steps, and leave its `sudo docker`
 secret scan and the `deploy/test-*.sh` scripts to CI.
 
-Deploy only code merged to `main` with green CI, with the repo owner's OK for each deploy. Pulling is
-part of the deploy: root jobs (backup, retention, update) run scripts from the live copy.
+Deploy only code merged to `main` with green CI, with the repo owner's OK: for one deploy, or a standing
+OK given to a contributor for all of them. Pulling is part of the deploy: root jobs (backup, retention,
+update) run scripts from the live copy.
 
 1. Look before pulling. `git status` must show `main` and no changed tracked files:
 
@@ -64,7 +65,8 @@ part of the deploy: root jobs (backup, retention, update) run scripts from the l
    git diff HEAD origin/main
    ```
 
-   New `.env` keys, secrets or volumes, a compose change, or anything in `deploy/`: ask the owner first.
+   New `.env` keys, secrets or volumes, a compose change, or anything in `deploy/`: read every line, and
+   ask the owner first unless the standing OK covers it. A person fills in secret values by hand.
 2. Pull exactly that commit: `git merge --ff-only <sha>`. If it fails, stop.
 3. Build and start only the affected services that are already running, under the lock the nightly
    backup and the one-click update use (not during a backup or restore run by hand). Never leave
