@@ -1,7 +1,7 @@
 # Roadmap
 
-Milestones in order. Each line is one GitHub issue on the **HEX703** board
-(status lives on the board, not here). A milestone is done when all its issues are
+Milestones in order. Each line is one or more GitHub issues on the **HEX703** board, where the
+live status is. The marks show the state on 2026-11-30: [x] done, [~] partly, [ ] open. A milestone is done when all its issues are
 **Done** or **Skipped** with a reason.
 
 ## What beta means
@@ -19,62 +19,75 @@ You and the analysts can:
   only for KEV, high-EPSS or watchlist CVEs;
 - enrich with **VirusTotal** and export **HEX703 PDF reports** in English and Arabic.
 
-Until the owner says otherwise, everything is built and run on the dev laptop; the
-UI listens on the local machine only.
+The stack runs on the prod PC and on dev laptops; the UI listens on the local machine only
+until TLS (#20).
 
 ## M0 — Foundations
-- Python project layout with `uv`: `libs/hex_common/`, lint (`ruff`), tests (`pytest`)
-- CI: lint + tests + Arabic-script guard + secret scan on every PR and on `main`
-- `libs/hex_common`: settings from env, secrets from files (D11), `t()` with `locales/en.json` / `ar.json`
+- [x] Python project layout with `uv`: `libs/hex_common/`, lint (`ruff`), tests (`pytest`)
+- [x] CI: lint + tests + Arabic-script guard + secret scan on every PR and on `main`
+- [x] `libs/hex_common`: settings from env, secrets from files (D11), `t()` with `locales/en.json` / `ar.json`
 
 ## M1 — OpenCTI core stack on Ubuntu
-- `deploy/docker-compose.yml`: OpenCTI (pinned release, D12), worker, Elasticsearch, Redis, RabbitMQ,
+- [x] `deploy/docker-compose.yml`: OpenCTI (pinned release, D12), worker, Elasticsearch, Redis, RabbitMQ,
   S3 storage — every image pinned, loopback-only ports, healthchecks
-- `deploy/.env.example` with dev (14 GB laptop, lean) and prod (64 GB PC) sizing;
+- [x] `deploy/.env.example` with dev (14 GB laptop, lean) and prod (64 GB PC) sizing;
   secret files listed in `docs/SECRETS.md`
-- Runs healthy on the dev laptop (prod PC when the owner grants access)
-- Backup and restore, on by default to a local folder, tested end to end
-- Disk retention: automatic cleanup with per-category switches
+- [x] Runs healthy on the dev laptop and the prod PC (#48)
+- [~] Backup and restore, on by default to a local folder; open: #191 (safe, complete), #197 (encrypted, second copy)
+- [x] Disk retention: automatic cleanup with per-category switches
 
 ## M2 — LeakRadar connector + watchlist
-- Watchlist and alert rules as labelled OpenCTI objects, read by `hex_common` (D9)
-- Port the LeakRadar client from `hex-platform` (free pull only; it cannot spend points)
-- Opt-in point spending: off by default, per-record approval in OpenCTI, daily cap, no double buy (D13)
-- Map records to STIX 2.1 (identity, indicators, observables, report) with stable ids
-- Score against the watchlist; redact secrets before anything is stored or logged
-- Dedup across runs; dry-run mode for dev
+- [x] Watchlist and alert rules as labelled OpenCTI objects, read by `hex_common` (D9)
+- [x] LeakRadar client (free reads only; it cannot spend points)
+- [~] Opt-in point spending in Settings > Leaked logins: off by default, daily cap, ledger (#178, D13); open: #187
+- [x] Map records to STIX 2.1 (identity, observables, report) with stable ids
+- [x] Dark web: monitors, posts as Reports, Enrichment button, Search tab
+  (#139, #143, #145, #149, #151, #155, #159, #161, #174, #176)
+- [ ] Score against the watchlist (#12)
+- [x] Posts and unlocked logins stored as found, marked TLP:AMBER (D13, #203)
+- [x] Dedup across runs
 
 ## M3 — Upgrade guard
-- `compat/`: list of OpenCTI GraphQL types/fields we use + checker script
-- CI job: run the checker against our pinned OpenCTI release and the newest one
+- [x] `compat/`: list of OpenCTI GraphQL types/fields we use + checker script
+- [x] CI job: run the checker against our pinned OpenCTI release and the newest one
 
 ## M4 — Official feeds + CVE view
-- Official connectors: MITRE ATT&CK, CVE (NVD), CISA KEV, AlienVault OTX, VirusTotal, EPSS — pinned images, keys as secret files
-- Start them one at a time with limits (avoid the queue overload seen 2026-11-01)
-- RSS: use an official connector if one fits, otherwise `connectors/rss`
-- Ransomware leak-site source from an existing tracker (official connector first)
-- CVE view in OpenCTI: ranking, country lens, exploit and defence references
+- [x] Official connectors: MITRE ATT&CK, CVE (NVD), CISA KEV, AlienVault OTX, VirusTotal, EPSS — pinned images, keys as secret files
+- [~] Start them one at a time with limits (avoid the queue overload seen 2026-11-01) (#14)
+- [x] RSS through OpenCTI's own ingestion, with links added by `connectors/report-links`
+- [x] Ransomware leak-site source from an existing tracker (official connector first)
+- [x] CVE view in OpenCTI: ranking, country lens, exploit and defence references
 
 ## M5 — Telegram collector
-- `connectors/telegram`: dedicated account, analyst-listed groups, text only, link back (D10)
+- [x] `connectors/telegram`: dedicated account, analyst-listed groups, text only, link back (D10)
+- [ ] Full history of a chat on request (#180)
 
 ## M6 — Alerting
-- `services/alerting`: read the OpenCTI live stream, alert by the rules kept in OpenCTI
-- CVE notification rules: KEV, high EPSS, watchlist product
-- Delivery: Telegram, Slack, email; texts from `locales/` (EN default, AR by setting)
+- [x] `services/alerting`: read the OpenCTI live stream, alert by the rules kept in OpenCTI
+- [ ] CVE notification rules: KEV, high EPSS, watchlist product (#31)
+- [~] Delivery: Telegram works, texts from `locales/` (EN default, AR by setting); Slack and email open (#106)
+- [ ] No lost alerts, no floods (#190)
 
 ## M7 — Reporting
-- `services/reporting`: HEX703-branded PDF reports from OpenCTI data, open fonts covering Arabic
-- English and Arabic (RTL) output
+- [x] `services/reporting`: HEX703-branded PDF reports from OpenCTI data, open fonts covering Arabic
+- [x] English and Arabic (RTL) output
+- [ ] Real markings in PDFs (#194), several results in one PDF (#182), blank PDF of a Report (#181)
 
 ## M8 — Beta
-- TLS reverse proxy, secret rotation, resource limits tuned on the prod PC
-- Monitoring of the stack (health, queues, disk) — decide if Wazuh comes back
+- [ ] TLS reverse proxy, secret rotation (#20)
+- [~] Monitoring of the stack (#21); open: real Health views and liveness (#185)
+- [x] Settings application: watchlist, Health, Setup, Search, Leaked logins, Upgrade
+- [x] Upgrade inventory and one-click update (#165, #170, #172); open: #192
+- [ ] Review findings of 2026-11-30, in order H, M, L: index #210
+- [ ] Security for release: audit log (#193), roles (#195), store network (#196), hardening (#206)
+- [ ] CODEOWNERS and branch protection (#22)
+- [ ] Retention control per source in Settings (#204)
+- [ ] Interface: professional design (#186), live status (#184), guides (#202)
+- [ ] Licence and provider terms (#207)
 
 ## Later (after beta, not scheduled)
 - Own dark-web crawler — only after a security review (D10)
 - Telegram file download — a switch, off by default, after a security review (D10)
-- Dedicated settings page — only if editing the watchlist in OpenCTI proves too hard
 - Real-time attack telemetry: GreyNoise, Shadowserver
-- Remote access over Tailscale or WireGuard
-- Team on-boarding: CODEOWNERS, branch protection, first teammates' issues
+- Remote access over Tailscale or WireGuard (#36, after #20)
+- Custom platform name and logo through OpenCTI's own settings (#208)
