@@ -70,6 +70,9 @@ def set_active(key: str, monitor_id: str, on: bool, session=requests) -> None:
         raise FormError("settings.setup.leakradar_key_unset")
     if not monitor_id.isascii() or not monitor_id.isdigit():
         raise FormError("settings.error.unknown")
+    if on and any(str(m.get("id")) == monitor_id and m.get("auto_unlock")
+                  for m in monitors(key, session=session)):  # fmt: skip
+        raise FormError("settings.setup.error.leakradar_auto_unlock")  # it would spend past the cap
     _call(key, "PATCH", f"/notifications/{int(monitor_id)}/active", {"is_active": on},
           session=session)  # fmt: skip
 

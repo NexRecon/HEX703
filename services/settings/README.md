@@ -57,7 +57,8 @@ What it can do, and nothing more:
   never logs it. The file is rewritten in place and stays 600.
 - **LeakRadar** (#137): the account's monitors (label, type, dataset, on or off, and a warning
   when auto unlock is on, since LeakRadar then spends points by itself), an **on/off switch** per
-  monitor, and the points left. Replace the LeakRadar key the same way as the bot token: the
+  monitor, and the points left. A monitor with auto unlock on cannot be switched on here: it would
+  spend outside the daily cap (#187); turn auto unlock off in LeakRadar first. Replace the LeakRadar key the same way as the bot token: the
   page shows only whether a key is set. After replacing the key, restart `connector-leakradar`
   (button below).
   **Add a dark web watch** (#143): a company, domain, name or word. It becomes a LeakRadar
@@ -91,11 +92,18 @@ What it can do, and nothing more:
   - Searching is free and never unlocks.
   - The page shows the counts, which logins are locked, and the cost of unlocking: 1 point per
     newly unlocked login, with points left and today's spend against the daily cap.
-  - **Unlock** spends on one click, within the daily cap; a confirm step is open (#187), so keep the
-    cap at 0 until then. The cap is set on the same tab and
-    starts at 0 (spending off). Every unlock goes into a ledger, `/state/leakradar-ledger.jsonl`
-    (600), with who, what and the real points spent.
-  - Unlocked passwords show on the page to admins.
+  - Results come 25 per page, with Previous and Next links.
+  - **Unlock** takes two steps (#187): choosing a number shows a confirm form with the target, the
+    group, the number and the most it can cost; only its Unlock button spends. Each confirm form
+    holds a one-time code, so a double submit or a stale form spends nothing. Spending stays
+    within the daily cap, which is set on the same tab and starts at 0 (spending off).
+  - Every unlock goes into a ledger, `/state/leakradar-ledger.jsonl` (600), with who, what and the
+    points spent: the balance difference, but never fewer than the logins returned. An unlock with
+    no result recorded counts its whole reservation. A line that cannot be read stops spending;
+    an admin can set it aside (to `leakradar-ledger.jsonl.broken`), and spending then stays off
+    until the next day (UTC).
+  - Unlocked passwords show on the page to admins, once, and only under the target they were
+    bought for; a LeakRadar error on that page does not hide them.
   - **Save to OpenCTI** stores one Report per target and group, with each unlocked account as an
     Email-Addr or User-Account and its password in the Report (D13, #203). OpenCTI keeps one per value, so saving again never duplicates.
   - D13 (amended) is the decision. `unlock.py` is the only code that spends points.

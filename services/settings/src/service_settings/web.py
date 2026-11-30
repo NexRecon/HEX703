@@ -606,8 +606,10 @@ LOGIN_PAGE = 25  # logins listed per search
 LOGIN_SAVE = 500  # logins one save stores at most
 
 
-def _logins_search(target: str, group: str, key: str, cap: int, spent: int, hidden: str, tx) -> str:
-    """Counts, the cost of unlocking, the Unlock and Save forms, and the logins (#178)."""
+def _logins_search(target: str, group: str, key: str, cap: int, spent: int, hidden: str, tx,
+                   page_no: int = 1, n: str = "", s: dict | None = None) -> str:  # fmt: skip
+    """Counts, the cost of unlocking, the Unlock and Save forms, and the logins (#178). With `n`
+    the Unlock form becomes a confirm form whose one-time nonce the spend consumes (#187)."""
     kind = unlock.target_kind(target)
     points, out = leakradar.points(key), ""
     if kind == "domain":
@@ -615,26 +617,56 @@ def _logins_search(target: str, group: str, key: str, cap: int, spent: int, hidd
         line = tx("settings.logins.counts", employees=c["employees"], customers=c["customers"],
                   third_parties=c["third_parties"])  # fmt: skip
         out += f'<section class="card"><p>{line}</p></section>'
-    found = unlock.logins(key, target, group, 1, LOGIN_PAGE)
+    found = unlock.logins(key, target, group, page_no, LOGIN_PAGE)
     locked = unlock.locked(found)
     most = min(locked, max(0, cap - spent), points)
-    ask = (f'{hidden}<input type="hidden" name="q" value="{_e(target)}">'
-           f'<input type="hidden" name="group" value="{_e(group)}">')  # fmt: skip
+    query = (f'<input type="hidden" name="q" value="{_e(target)}">'
+             f'<input type="hidden" name="group" value="{_e(group)}">')  # fmt: skip
+    ask = hidden + query
     if cap == 0:
         unlock_form = f'<p class="err">{tx("settings.logins.off")}</p>'
-    else:
+    elif n.isascii() and n.isdigit() and 1 <= int(n) <= most and s is not None:
+        nonce = secrets.token_urlsafe(16)
+        s["unlock_confirm"] = {"nonce": nonce, "q": target, "group": group, "n": int(n)}
+        what = tx(GROUP_LABELS[group]) if kind == "domain" and group in GROUP_LABELS else ""
         unlock_form = f"""<form method="post" action="/logins/unlock" class="add">{ask}
+<input type="hidden" name="n" value="{int(n)}">
+<input type="hidden" name="nonce" value="{_e(nonce)}">
+<p>{tx("settings.logins.confirm", n=int(n), target=target, group=what)}</p>
+<button class="btn">{tx("settings.logins.unlock")}</button>
+<a class="btn" href="/logins?{_e(urlencode({"q": target, "group": group}))}">{
+            tx("settings.logins.cancel")
+        }</a></form>"""
+    else:  # a GET: choosing a number spends nothing; the confirm form above does
+        unlock_form = f"""<form method="get" action="/logins" class="add">{query}
 <div><label class="field" for="n">{tx("settings.logins.how_many")}</label>
 <input id="n" type="number" name="n" min="1" max="{most}" value="{min(most, 25) or 1}"
 required></div>
-<button class="btn">{tx("settings.logins.unlock")}</button></form>"""
+<button class="btn">{tx("settings.logins.choose")}</button></form>"""
     found_line = tx("settings.logins.found", total=found.get("total", 0),
                     unlocked=found.get("total_unlocked", 0), locked=locked)  # fmt: skip
     cost = tx("settings.logins.cost", most=most, points=points, spent=spent, cap=cap)
     out += f"""<section class="card"><p>{found_line}</p><p>{cost}</p>{unlock_form}
 <form method="post" action="/logins/save">{ask}
-<button class="btn">{tx("settings.logins.save")}</button></form></section>"""
+<button class="btn">{tx("settings.logins.save")}</button></form>{
+        _logins_pages(target, group, page_no, int(found.get("total") or 0), tx)
+    }</section>"""
     return out, found["items"]
+
+
+def _logins_pages(target: str, group: str, page_no: int, total: int, tx) -> str:
+    """Previous and next links, so every login can be reached, not only the first page (#187)."""
+    pages = max(1, -(-total // LOGIN_PAGE))
+    if pages == 1:
+        return ""
+
+    def link(n: int, key: str) -> str:
+        q = _e(urlencode({"q": target, "group": group, "page": n}))
+        return f'<a class="btn" href="/logins?{q}">{tx(key)}</a>'
+
+    prev = link(page_no - 1, "settings.logins.prev") if page_no > 1 else ""
+    after = link(page_no + 1, "settings.logins.next") if page_no < pages else ""
+    return f"<p>{prev} {tx('report.page', page=page_no, pages=pages)} {after}</p>"
 
 
 def logins_page(s: dict, lang: str, cfg: dict, key: str, form: dict) -> str:
@@ -647,6 +679,8 @@ def logins_page(s: dict, lang: str, cfg: dict, key: str, form: dict) -> str:
     hidden = f'<input type="hidden" name="csrf" value="{_e(s["csrf"])}">'
     target = (form.get("q") or [""])[0].strip().lower()
     group = (form.get("group") or ["employees"])[0]
+    page_no = (form.get("page") or ["1"])[0]
+    page_no = int(page_no) if page_no.isascii() and page_no.isdigit() and int(page_no) > 0 else 1
     state = cfg.get("state")
     cap = unlock.read_cap(state) if state else 0
     spent = unlock.spent_today(state, datetime.now(UTC)) if state else 0
@@ -660,16 +694,18 @@ def logins_page(s: dict, lang: str, cfg: dict, key: str, form: dict) -> str:
 <div><label class="field" for="group">{tx("settings.logins.group")}</label>
 <select id="group" name="group">{groups}</select></div>
 <button class="btn">{tx("settings.search.submit")}</button></form></section>"""
-    shown = s.pop("unlocked_logins", None)
+    shown = s.get("unlocked_logins")  # bought logins: shown once, and only for their own target
+    shown = s.pop("unlocked_logins")["items"] if shown and shown["key"] == (target, group) else None
     if target:
         try:
-            part, rows = _logins_search(target, group, key, cap, spent, hidden, tx)
+            part, rows = _logins_search(target, group, key, cap, spent, hidden, tx, page_no,
+                                        (form.get("n") or [""])[0], s)  # fmt: skip
             body += part + _logins_table(shown if shown is not None else rows, tx)
-        except rules.FormError as e:
-            body += f'<section class="card"><p class="err">{tx(str(e))}</p></section>'
-        except leakradar.LeakRadarError as e:
-            error = tx("settings.setup.leakradar_error", error=e)
+        except (rules.FormError, leakradar.LeakRadarError) as e:
+            error = (tx(str(e)) if isinstance(e, rules.FormError)
+                     else tx("settings.setup.leakradar_error", error=e))  # fmt: skip
             body += f'<section class="card"><p class="err">{error}</p></section>'
+            body += _logins_table(shown, tx) if shown else ""  # paid for: never lost to an error
     if state:
         body += _spending_card(state, cap, spent, hidden, tx)
     return page(lang, t("settings.logins.title", lang), body + "</main>", s, "/logins")
@@ -684,12 +720,21 @@ def _spending_card(state: str, cap: int, spent: int, hidden: str, tx) -> str:
     """The daily points cap (0: spending off) and the ledger of unlocks (#178)."""
     last = ""
     for r in reversed(unlock.ledger(state)[-20:]):
-        what = tx(
-            "settings.logins.ledger_row", unlocked=r.get("unlocked", 0), points=r.get("points", 0)
-        )
+        if "points" in r:
+            what = tx("settings.logins.ledger_row", unlocked=r.get("unlocked", 0),
+                      points=r["points"])  # fmt: skip
+        else:  # no settlement: the whole reservation counts, as in spent_today
+            what = tx("settings.logins.ledger_open", points=r.get("reserved", 0))
         last += (f"<li>{_e(r.get('at'))} · {_e(r.get('user'))} · {_e(r.get('target'))} "
                  f"{_e(r.get('group'))} · {what}</li>")  # fmt: skip
     last = last or f"<li>{tx('settings.logins.ledger_none')}</li>"
+    try:
+        unlock.ledger(state, strict=True)
+        repair = ""
+    except rules.FormError:
+        repair = f"""<p class="err">{tx("settings.logins.error.ledger")}</p>
+<form method="post" action="/logins/repair">{hidden}
+<button class="btn">{tx("settings.logins.repair")}</button></form>"""
     return f"""<section class="card"><h2>{tx("settings.logins.spending")}</h2>
 <p class="hint">{tx("settings.logins.spending_help")}</p>
 <p>{tx("settings.logins.today", spent=spent, cap=cap)}</p>
@@ -698,7 +743,7 @@ def _spending_card(state: str, cap: int, spent: int, hidden: str, tx) -> str:
 <input id="cap" type="number" name="cap" min="0" max="{unlock.MAX_CAP}" value="{cap}"
 required></div>
 <button class="btn">{tx("settings.save")}</button></form>
-<h2>{tx("settings.logins.ledger")}</h2><ul>{last}</ul></section>"""
+<h2>{tx("settings.logins.ledger")}</h2><ul>{last}</ul>{repair}</section>"""
 
 
 def _logins_table(rows: list[dict], tx) -> str:
@@ -1217,15 +1262,24 @@ def handler(app: App):
                 n = one("n")
                 if not n.isascii() or not n.isdigit():
                     raise rules.FormError("settings.logins.error.nothing")
+                ok = s.pop("unlock_confirm", None)  # one spend per confirm page: no double submit
+                asked = (one("q"), one("group"), int(n))
+                if not (ok and secrets.compare_digest(one("nonce"), ok["nonce"])
+                        and asked == (ok["q"], ok["group"], ok["n"])):  # fmt: skip
+                    raise rules.FormError("settings.logins.error.confirm")
                 key = leakradar.read_key(cfg["leakradar"])
-                items, spent = unlock.unlock(key, one("q"), one("group"), int(n), cfg["state"],
+                items, spent = unlock.unlock(key, ok["q"], ok["group"], ok["n"], cfg["state"],
                                              s["name"])  # fmt: skip
-                s["unlocked_logins"] = items  # shown once, on the page only
+                s["unlocked_logins"] = {"key": (ok["q"], ok["group"]), "items": items}
                 done = t("settings.logins.done.unlock", lang, n=len(items), points=spent)
                 return (
                     done,
-                    f"LeakRadar unlock: {one('q')} {one('group')}: {len(items)}, {spent} points",
+                    f"LeakRadar unlock: {ok['q']} {ok['group']}: {len(items)}, {spent} points",
                 )
+            if path == "/logins/repair" and cfg.get("state"):
+                n = unlock.repair(cfg["state"], s["name"], datetime.now(UTC))
+                return (t("settings.logins.done.repair", lang, n=n),
+                        f"LeakRadar ledger repaired: {n} unreadable line(s) set aside")  # fmt: skip
             if path == "/logins/save" and cfg.get("leakradar"):
                 key = leakradar.read_key(cfg["leakradar"])
                 n = save_logins(s["api"], key, one("q"), one("group"))

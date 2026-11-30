@@ -7,9 +7,9 @@ A login is unlocked only when all of these hold:
   (0, the default, means spending is off);
 - LeakRadar itself charges only newly unlocked logins (already unlocked ones are free again).
 The ledger reserves before it spends: a "reserved, up to N points" row is written first and
-counts against the cap at once; the real points (before minus after) settle it afterwards. A
-failure in between (timeout, crash) leaves the whole reservation counted, never less. An
-unreadable ledger stops spending.
+counts against the cap at once; the real points (before minus after, never fewer than the logins
+returned) settle it afterwards. A failure in between (timeout, crash) leaves the whole reservation
+counted, never less. An unreadable ledger stops spending until an admin repairs it (repair()).
 Passwords are shown to admins on the page; Save to OpenCTI stores them in the Report (D13, #203).
 """
 
@@ -135,6 +135,51 @@ def spent_today(state_dir: str, now: datetime, strict: bool = False) -> int:
                if str(r.get("at", "")).startswith(day))  # fmt: skip
 
 
+def repair(state_dir: str, user: str, now: datetime) -> int:
+    """Move unreadable ledger lines to a side file; each is replaced by a row reserving the most a
+    day may spend, so spending stays off until tomorrow (UTC) instead of guessing what the line
+    held. -> lines moved."""
+    path = os.path.join(state_dir, LEDGER)
+    with _LOCK:
+        try:
+            with open(path, encoding="utf-8") as f:
+                lines = [line.rstrip("\n") for line in f if line.strip()]
+        except FileNotFoundError:
+            return 0
+        bad = [line for line in lines if not _readable(line)]
+        if not bad:
+            return 0
+        fd = os.open(path + ".broken", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
+            f.write("".join(line + "\n" for line in bad))
+        rows = [line for line in lines if _readable(line)] + [
+            json.dumps(
+                {
+                    "id": uuid.uuid4().hex,
+                    "at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "user": user,
+                    "repaired": True,
+                    "reserved": MAX_CAP,
+                }
+            )  # fmt: skip
+            for _ in bad
+        ]
+        fd, tmp = tempfile.mkstemp(dir=state_dir, prefix=".ledger-")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write("".join(r + "\n" for r in rows))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    return len(bad)
+
+
+def _readable(line: str) -> bool:
+    try:
+        return isinstance(json.loads(line), dict)
+    except ValueError:
+        return False
+
+
 def _append(state_dir: str, row: dict) -> None:
     fd = os.open(os.path.join(state_dir, LEDGER), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(fd, "a", encoding="utf-8") as f:
@@ -179,7 +224,8 @@ def unlock(key: str, target: str, group: str, how_many: int, state_dir: str, use
         items = [i for i in found if isinstance(i, dict)] if isinstance(found, list) else []
         try:
             after = leakradar.points(key, session=session)
-            spent = min(how_many, max(0, before - after))
+            # never below the logins returned: points bought meanwhile must not hide a charge
+            spent = max(len(items), min(how_many, before - after))
         except (
             leakradar.LeakRadarError
         ):  # charged, but the balance is unknown: count the reservation

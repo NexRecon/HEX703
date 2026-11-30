@@ -147,3 +147,37 @@ def test_a_broken_ledger_line_stops_spending_but_not_the_page(tmp_path):
     assert (
         unlock.spent_today(state, NOW) == 4 and len(unlock.ledger(state)) == 1
     )  # shown, bad line skipped
+
+
+def test_points_bought_meanwhile_never_settle_an_unlock_below_the_logins_returned(tmp_path):
+    state = str(tmp_path)
+    unlock.set_cap(state, "5")
+
+    class TopUp(LeakRadar):
+        def request(self, method, url, **kw):
+            r = super().request(method, url, **kw)
+            if "/unlock" in url:
+                self.points += 50  # points bought while the unlock ran
+            return r
+
+    items, spent = unlock.unlock(KEY, "corp.example", "employees", 3,
+                                 state, "boss", NOW, session=TopUp())  # fmt: skip
+    assert len(items) == 3 and spent == 3 and unlock.spent_today(state, NOW) == 3
+
+
+def test_a_repaired_ledger_keeps_spending_off_until_tomorrow(tmp_path):
+    state = str(tmp_path)
+    unlock.set_cap(state, "10")
+    (tmp_path / unlock.LEDGER).write_text(
+        '{"id": "a", "at": "2026-11-30T09:00:00Z", "reserved": 4, "points": 2}\n{"id": "b", "at"'
+    )
+    assert unlock.repair(state, "boss", NOW) == 1
+    broken = tmp_path / (unlock.LEDGER + ".broken")
+    assert broken.read_text() == '{"id": "b", "at"\n' and broken.stat().st_mode & 0o077 == 0
+    assert unlock.ledger(state, strict=True)[0]["points"] == 2  # good rows kept
+    with pytest.raises(FormError, match="over_cap"):  # the torn line counts as the most a day may
+        unlock.unlock(KEY, "corp.example", "employees", 1, state, "boss", NOW, session=LeakRadar())
+    tomorrow = datetime(2026, 12, 1, 1, 0, tzinfo=UTC)
+    _, spent = unlock.unlock(KEY, "corp.example", "employees", 1, state, "boss", tomorrow,
+                             session=LeakRadar())  # fmt: skip
+    assert spent == 1 and unlock.repair(state, "boss", NOW) == 0

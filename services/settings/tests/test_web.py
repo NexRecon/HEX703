@@ -898,16 +898,97 @@ def test_an_admin_sets_the_cap_unlocks_on_confirm_and_sees_passwords_once(setup_
     call(port, "POST", "/logins/cap", {"csrf": csrf, "cap": "50"}, cookie)
     page = call(port, "GET", "/logins?q=corp.example", cookie=cookie)[2]
     assert "Daily cap set to 50 points." in page and "you can unlock up to 3 now" in page
+    assert 'action="/logins/unlock"' not in page and spent == []  # choosing a number is a GET
+    page = call(port, "GET", "/logins?q=corp.example&group=employees&n=3", cookie=cookie)[2]
+    assert "Unlock up to 3 logins for corp.example Employees: at most 3 points." in page
+    form = confirm_form(port, cookie, n="3")  # exactly what the page posts
     with caplog.at_level("INFO"):
-        form = {"csrf": csrf, "q": "corp.example", "group": "employees", "n": "3"}
         status, headers, _ = call(port, "POST", "/logins/unlock", form, cookie)
+        assert call(port, "POST", "/logins/unlock", form, cookie)[0] == 303  # a double submit
     assert status == 303 and headers["Location"] == "/logins?q=corp.example&group=employees"
-    assert spent == [("corp.example", "employees", 3, "boss")]
+    assert spent == [("corp.example", "employees", 3, "boss")]  # spent once
     assert "LeakRadar unlock: corp.example employees: 1, 1 points" in caplog.text
     page = call(port, "GET", "/logins?q=corp.example&group=employees", cookie=cookie)[2]
-    assert "Unlocked 1 logins for 1 points" in page and "Hunter2" in page
+    assert "That confirm page was already used" in page and "Hunter2" in page
     assert "Hunter2" not in call(port, "GET", "/logins?q=corp.example", cookie=cookie)[2]  # once
     assert "Hunter2" not in caplog.text
+
+
+def confirm_form(port, cookie, q="corp.example", n="2"):
+    """The fields of the rendered confirm form, as a browser would post them; None if absent."""
+    page = call(port, "GET", f"/logins?q={q}&group=employees&n={n}", cookie=cookie)[2]
+    found = re.search(r'<form method="post" action="/logins/unlock".*?</form>', page, re.S)
+    return found and dict(re.findall(r'name="(\w+)" value="([^"]*)"', found.group(0)))
+
+
+@pytest.mark.parametrize("change", [{"nonce": "forged"}, {"nonce": ""}, {"n": "3"},
+                                    {"q": "other.example"}, {"group": "customers"}])  # fmt: skip
+def test_an_unlock_without_its_own_confirm_page_spends_nothing(setup_server, monkeypatch, change):
+    port, state = logins_server(setup_server, monkeypatch)
+    monkeypatch.setattr(web.unlock, "unlock", lambda *a, **k: pytest.fail("spent"))
+    (state / web.unlock.CAP_FILE).write_text(json.dumps({"daily_cap": 50}))
+    cookie, _, _ = sign_in(port, ADMIN)
+    form = confirm_form(port, cookie)
+    call(port, "POST", "/logins/unlock", {**form, **change}, cookie)
+    page = call(port, "GET", "/logins?q=corp.example&group=employees", cookie=cookie)[2]
+    assert "That confirm page was already used" in page
+
+
+def test_a_number_over_what_may_be_spent_gets_no_confirm_page(setup_server, monkeypatch):
+    port, state = logins_server(setup_server, monkeypatch)
+    (state / web.unlock.CAP_FILE).write_text(json.dumps({"daily_cap": 50}))
+    cookie, _, _ = sign_in(port, ADMIN)
+    assert confirm_form(port, cookie, n="4") is None  # 3 locked
+
+
+def test_bought_logins_show_for_their_target_only_and_survive_a_leakradar_error(
+        setup_server, monkeypatch):  # fmt: skip
+    port, state = logins_server(setup_server, monkeypatch)
+    (state / web.unlock.CAP_FILE).write_text(json.dumps({"daily_cap": 50}))
+    bought = [{"username": "jdoe@corp.example", "password": "Hunter2", "unlocked": True}]
+    monkeypatch.setattr(web.unlock, "unlock", lambda *a, **k: (bought, 1))
+    cookie, _, _ = sign_in(port, ADMIN)
+    call(port, "POST", "/logins/unlock", confirm_form(port, cookie), cookie)
+    assert "Hunter2" not in call(port, "GET", "/logins?q=other.example", cookie=cookie)[2]
+
+    def down(*a, **k):
+        raise web.leakradar.LeakRadarError("LeakRadar GET /profile: HTTP 502")
+
+    monkeypatch.setattr(web.leakradar, "points", down)
+    page = call(port, "GET", "/logins?q=corp.example&group=employees", cookie=cookie)[2]
+    assert "HTTP 502" in page and "Hunter2" in page
+
+
+def test_every_page_of_logins_can_be_reached(setup_server, monkeypatch):
+    port, state = logins_server(setup_server, monkeypatch)
+    asked = []
+    many = {"items": [LOCKED], "total": 60, "total_unlocked": 0}
+    monkeypatch.setattr(web.unlock, "logins",
+                        lambda key, t, g, page=1, size=25: asked.append(page) or many)  # fmt: skip
+    cookie, _, _ = sign_in(port, ADMIN)
+    page = call(port, "GET", "/logins?q=corp.example&group=employees&page=2", cookie=cookie)[2]
+    assert asked == [2] and "Page 2 of 3" in page
+    assert "page=1" in page and "page=3" in page
+    call(port, "GET", "/logins?q=corp.example&page=x", cookie=cookie)
+    assert asked[-1] == 1
+
+
+def test_the_ledger_shows_an_unsettled_reservation_and_an_admin_repairs_a_torn_line(
+        setup_server, monkeypatch, caplog):  # fmt: skip
+    port, state = logins_server(setup_server, monkeypatch)
+    (state / web.unlock.LEDGER).write_text(
+        '{"id": "a", "at": "2026-11-30T09:00:00Z", "user": "boss", "reserved": 7}\n{"id": "b"'
+    )
+    cookie, _, _ = sign_in(port, ADMIN)
+    page = call(port, "GET", "/logins", cookie=cookie)[2]
+    assert "no result recorded: 7 points reserved and counted" in page
+    assert 'action="/logins/repair"' in page
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    with caplog.at_level("INFO"):
+        call(port, "POST", "/logins/repair", {"csrf": csrf}, cookie)
+    page = call(port, "GET", "/logins", cookie=cookie)[2]
+    assert "1 unreadable line(s) set aside" in page and 'action="/logins/repair"' not in page
+    assert "SETUP by boss: LeakRadar ledger repaired: 1" in caplog.text
 
 
 def test_analysts_cannot_search_unlock_or_set_the_cap(setup_server, monkeypatch):
@@ -919,6 +1000,7 @@ def test_analysts_cannot_search_unlock_or_set_the_cap(setup_server, monkeypatch)
     for path, form in [
         ("/logins/unlock", {"q": "corp.example", "group": "employees", "n": "1"}),
         ("/logins/cap", {"cap": "99"}),
+        ("/logins/repair", {}),
         ("/logins/save", {"q": "corp.example"}),
     ]:
         assert call(port, "POST", path, {"csrf": csrf, **form}, cookie)[0] == 403
