@@ -37,8 +37,57 @@ real Health monitoring (#185).
 - **A one-click update runs `main` as root** on the server (#22, #192): review `deploy/**` with care.
 - **Stored leak data holds real passwords** (D13). Never paste it, logs or screenshots anywhere.
 - **Real secrets** are in `deploy/secrets/` (gitignored). Never open, print or commit them.
-- You do not need access to the production PC. Ask the repo owner for API keys; they are handed
-  over by hand, never in chat, issues or PRs.
+- API keys come from the repo owner, handed over by hand, never in chat, issues or PRs.
+
+## Working on the production PC
+
+Contributors the repo owner gave access to work on the production PC; no dev stack is needed, since
+the tests use data built in code. Others work on their own machine ([CONTRIBUTING.md](../CONTRIBUTING.md))
+and do not deploy.
+
+| Folder | For |
+|---|---|
+| `~/work/HEX703` | your clone: branches, code, tests. Set `git config user.name` and `user.email` here. No `sudo` and no `docker compose` here: both folders are the same compose project, so it would change the live stack |
+| `~/HEX703` | the live copy, for deploying only. Never edit, branch or commit in it: updates need it clean and on `main` |
+
+On this PC skip CONTRIBUTING's `.env`, `init-secrets.sh` and stack steps, and leave its `sudo docker`
+secret scan and the `deploy/test-*.sh` scripts to CI.
+
+Deploy only code merged to `main` with green CI, with the repo owner's OK for each deploy. Pulling is
+part of the deploy: root jobs (backup, retention, update) run scripts from the live copy.
+
+1. Look before pulling. `git status` must show `main` and no changed tracked files:
+
+   ```bash
+   cd ~/HEX703 && git status -sb && git fetch origin && git diff --stat HEAD origin/main
+   git rev-parse origin/main            # the commit you review: <sha>
+   git diff HEAD origin/main
+   ```
+
+   New `.env` keys, secrets or volumes, a compose change, or anything in `deploy/`: ask the owner first.
+2. Pull exactly that commit: `git merge --ff-only <sha>`. If it fails, stop.
+3. Build and start only the affected services that are already running, under the lock the nightly
+   backup and the one-click update use (not during a backup or restore run by hand). Never leave
+   `<services>` empty: that means the whole stack.
+
+   ```bash
+   cd ~/HEX703
+   sudo flock -w 1800 /run/hex703-stack.lock sh -c \
+     'docker compose -f deploy/docker-compose.yml build <services> &&
+      docker compose -f deploy/docker-compose.yml up -d --no-deps --wait --wait-timeout 300 <services>'
+   ```
+
+   - Two pairs share an image, so always name both: `alerting monitor`, and
+     `connector-leakradar connector-leakradar-darkweb`.
+   - `reporting` runs on demand: build it, never `up` it.
+   - A change in `libs/`, `locales/` or `uv.lock` affects every service whose image copies it.
+4. After a minute, `docker compose ps` must show them up and not restarting, and their logs no errors.
+   Comment the result on the issue. If something fails, stop and fix it with a new PR; never edit the
+   live copy or a container.
+
+Only when the owner approves that exact action: restore, one-click update, an OpenCTI version change,
+`docker compose down`, deleting volumes, pruning, restarting the whole stack, deleting or bulk-editing
+OpenCTI data, changing the points cap, unlocking logins.
 
 ## What to work on
 
