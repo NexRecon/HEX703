@@ -395,7 +395,7 @@ SEARCH_FIELDS = ("author", "source_name", "target", "published_at", "source_ref"
 
 
 def _post_card(post: dict, lang: str) -> str:
-    """One search result, redacted as in OpenCTI, with a link to its full post."""
+    """One search result, redacted, with a link to its full post."""
     rows = ""
     for f in SEARCH_FIELDS:
         if post.get(f) not in (None, ""):
@@ -479,7 +479,7 @@ def _job_line(job: dict | None, tx) -> str:
 
 def search_page(s: dict, lang: str, search, found: dict | None, error: str = "",
                 sources: list[str] = (), points: int | None = None) -> str:  # fmt: skip
-    """The dark web Search tab (#161, #176). Posts are shown redacted, as in OpenCTI; each links
+    """The dark web Search tab (#161, #176). Posts are previewed redacted; each links
     to its full post. Save stores the chosen number of posts, one Report each (#174)."""
 
     def tx(key: str, **kw) -> str:
@@ -639,7 +639,7 @@ required></div>
 
 def logins_page(s: dict, lang: str, cfg: dict, key: str, form: dict) -> str:
     """Leaked logins (#178): free search, the cost before any unlock, unlock on confirm within the
-    daily cap, passwords on this page only, save to OpenCTI without passwords."""
+    daily cap, save to OpenCTI with the unlocked passwords (D13, #203)."""
 
     def tx(k: str, **kw) -> str:
         return _e(t(k, lang, **kw))
@@ -717,7 +717,8 @@ def _logins_table(rows: list[dict], tx) -> str:
 
 
 def save_logins(api, key: str, target: str, group: str) -> int:
-    """Store a target's logins in OpenCTI as the signed-in admin, never a password (#178)."""
+    """Store a target's logins in OpenCTI as the signed-in admin; an unlocked login's password is
+    in the Report (D13, #203)."""
     leaks, page_no = [], 1
     while len(leaks) < LOGIN_SAVE:
         found = unlock.logins(key, target, group, page_no, 100)

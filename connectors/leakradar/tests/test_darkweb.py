@@ -40,14 +40,14 @@ def test_value_per_entity_type(ent, value):
     assert value_of(ent) == value
 
 
-def test_a_click_saves_each_post_as_its_own_redacted_report_on_the_entity():
+def test_a_click_saves_each_post_as_its_own_report_as_found_on_the_entity():
     status, asked, sent = run(entity())
     assert asked == [("corp.example", 25)] and status.startswith("1 of 7 dark web posts saved")
     (report,) = [o for o in json.loads(sent[0])["objects"] if o["type"] == "report"]
     assert report["object_refs"] == [entity()["standard_id"]]
     assert report["name"] == "Dark web: Selling corp.example access"
     assert any(r.get("url") == "http://r/post?id=p1" for r in report["external_references"])
-    assert "Summer2026" not in sent[0] and "jdoe@" not in sent[0]
+    assert "jdoe@corp.example:Summer2026" in sent[0]  # stored as found (#203)
 
 
 def test_a_truncated_post_is_read_in_full_first():

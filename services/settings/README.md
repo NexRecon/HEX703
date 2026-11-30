@@ -65,8 +65,7 @@ What it can do, and nothing more:
   that mention it reach OpenCTI as reports.
   **Reveal a full post** (#143): `/leakradar/post?id=<post id>` shows one dark web post in full,
   not redacted, read live from LeakRadar. It is admins only, never stored or cached, and each
-  reveal is logged (`REVEAL by <user>: LeakRadar dark web post <id>`). OpenCTI keeps only the
-  redacted snippet.
+  reveal is logged (`REVEAL by <user>: LeakRadar dark web post <id>`).
 - **Search** (#161, #176, admins): search LeakRadar's dark web index for any word, with options:
   - where to search (everything, title, text, or author by exact name);
   - publish dates;
@@ -77,11 +76,11 @@ What it can do, and nothing more:
   The page shows the cost before saving: 0 points, since dark web posts are free on our plan, with
   the points left. Save runs in the background a page at a time, and the tab shows its progress.
   It shows the newest
-  25 posts, with secrets removed as in OpenCTI and a link to each full post. **Save to OpenCTI**
+  25 posts as a masked preview with a link to each full post. **Save to OpenCTI**
   stores the word as an observable and each post as its own Report (#174), labelled `leakradar`
-  and `dark-web`, with the whole text minus secrets. A post already in OpenCTI is updated, never
+  and `dark-web`, with the whole text as found, passwords included (D13, #203). A post already in OpenCTI is updated, never
   duplicated. These are the same Reports as Enrichment > LeakRadar dark web, made as the
-  signed-in admin. The redaction and Report code come from `connectors/leakradar`, not a copy.
+  signed-in admin. The preview masking and Report code come from `connectors/leakradar`, not a copy.
   `LEAKRADAR_REVEAL_URL` sets the full post links stored in saved Reports.
   The page makes these LeakRadar calls and no other, and none spends points:
   `GET /notifications`, `GET /profile`, `PATCH /notifications/<id>/active`,
@@ -92,12 +91,13 @@ What it can do, and nothing more:
   - Searching is free and never unlocks.
   - The page shows the counts, which logins are locked, and the cost of unlocking: 1 point per
     newly unlocked login, with points left and today's spend against the daily cap.
-  - **Unlock** only on a confirm click, within the daily cap. The cap is set on the same tab and
+  - **Unlock** spends on one click, within the daily cap; a confirm step is open (#187), so keep the
+    cap at 0 until then. The cap is set on the same tab and
     starts at 0 (spending off). Every unlock goes into a ledger, `/state/leakradar-ledger.jsonl`
     (600), with who, what and the real points spent.
-  - Unlocked passwords show once on the page to admins and are never stored in OpenCTI.
+  - Unlocked passwords show on the page to admins.
   - **Save to OpenCTI** stores one Report per target and group, with each unlocked account as an
-    Email-Addr or User-Account. OpenCTI keeps one per value, so saving again never duplicates.
+    Email-Addr or User-Account and its password in the Report (D13, #203). OpenCTI keeps one per value, so saving again never duplicates.
   - D13 (amended) is the decision. `unlock.py` is the only code that spends points.
 - **Upgrade tab** (#172, admins):
   - **OpenCTI version** shows the running, tested and newest versions, with **Check for updates**.

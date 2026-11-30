@@ -17,10 +17,10 @@ for each such monitor, so turn it off in LeakRadar unless you mean it.
 | The monitored term | An observable in the Report: Domain-Name, Email-Addr, or Text (raw-file monitors search free text) |
 | A raw-file result | A line: path in the leaked file, container, block number, when LeakRadar saw it. Locked: no content |
 | A credential result | A line: masked username, URL, date, password strength. **Never the password or the full username** |
-| A dark-web result | Its own Report (#174, see below), and in the alert a block (#159): the title in bold, then one field per line: author, target, forum, published, link, and text (the first 300 characters of the post). Secrets are removed first (`redact.py`), including password words written in Arabic (#142): credential pairs, password, token and key values, keys, hashes; e-mail addresses are masked (`j***@corp.example`). Ends with a **full post** link to the settings page, which shows the post unredacted to admins, read live and never stored (`LEAKRADAR_REVEAL_URL`, #145) |
+| A dark-web result | Its own Report (#174, see below), and in the alert a block (#159): the title in bold, then one field per line: author, target, forum, published, link, and text (the first 300 characters of the post). The text is stored as found, passwords included (D13, #203). Ends with a **full post** link to the settings page, which shows the post unredacted to admins, read live and never stored (`LEAKRADAR_REVEAL_URL`, #145) |
 
-Only the fields listed in `stix.py` (`ITEM_FIELDS`) are read from a result, so nothing else
-LeakRadar sends can reach OpenCTI. Ids are stable (from run id, term and send time): a second
+Only the fields listed in `stix.py` (`ITEM_FIELDS`) are read from an alert's result, so nothing else
+LeakRadar sends with it can reach OpenCTI. `redact.py` masks only the Search preview in Settings. Ids are stable (from run id, term and send time): a second
 run of the same alert updates the same Report and creates nothing new. Field names follow
 LeakRadar's API spec (`https://docs.leakradar.io/openapi.json`), checked against a free read of
 our account.
@@ -31,11 +31,11 @@ our account.
 |---|---|
 | Free-read client | #10 |
 | Alerts to OpenCTI as reports | #11 |
-| Dark web posts with redacted text | #139 |
+| Dark web posts stored as found (D13) | #203 |
 | Full-post link to the settings page | #145 |
 | Enrichment > LeakRadar dark web (on-demand search) | #149 |
 | Score against the watchlist | #12 |
-| Paid unlocks on analyst approval, daily cap, ledger | #56 |
+| Paid unlocks within a daily cap, with a ledger (in Settings) | #178 |
 
 ## Setup
 
@@ -66,7 +66,7 @@ In OpenCTI, open a Domain-Name, Email-Addr, Text or Organization, then **Enrichm
 cloud icon) > **LeakRadar dark web**. It searches LeakRadar's dark web index for the value, which
 is free: a search unlocks nothing. It sends back **one Report per post** (#174),
 `Dark web: <post title>`, linked to that entity:
-- the whole post text with secrets removed, the forum link and the full post link as external
+- the whole post text as found (up to 20,000 characters), the forum link and the full post link as external
   references;
 - a post the search returned truncated is read in full first;
 - the Report's id comes from LeakRadar's post id, so the same post saved again (another word,
