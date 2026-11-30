@@ -1,4 +1,4 @@
-"""Secrets masked in free text: Report names (shown in alerts and logs) and the Search preview (#139).
+"""Secrets masked in free text: Report names (alerts and logs show them), Search previews (#139).
 
 Removed: private key blocks (PEM, PGP), url:user:password lines, user:password@ in URLs,
 password/token/key assignments ("password is ...", "password - ...", Arabic password words
