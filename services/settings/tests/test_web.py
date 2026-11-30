@@ -934,4 +934,4 @@ def test_save_logins_sends_unlocked_passwords_only(monkeypatch):
     api = type("Api", (), {"stix2": type("S", (), {
         "import_bundle_from_json": lambda self, b, update=False: sent.append(b)})()})()  # fmt: skip
     assert web.save_logins(api, "key", "corp.example", "employees") == 2
-    assert "password: Hunter2" in sent[0] and "LockedPw" not in sent[0]
+    assert "password: `Hunter2`" in sent[0] and "LockedPw" not in sent[0]

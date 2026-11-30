@@ -103,6 +103,7 @@ OpenCTI is stored as found. Dark web posts keep their full text, and saving Leak
 password of each unlocked login in its Report. **Why:** analysts need the exact leaked value to
 confirm and act on an exposure. **Consequence:** anyone whose OpenCTI rights include TLP:AMBER can
 read these passwords, every backup holds them, and PDFs or exports of these Reports carry them.
-Still true: these objects are TLP:AMBER; stored URLs have no credentials or query; forum text cannot
-load images or links; passwords never go into alerts or logs; locked logins have no password.
+Still true: these objects are TLP:AMBER; stored URLs keep only scheme, host and path; forum text is
+escaped or in a plain-text block; locked logins have no password. Alerts and logs never get the text;
+they show a Report's name, so a post's title is masked there (best effort, `redact.py`).
 Reports saved before this change stay redacted until the same post is saved again.

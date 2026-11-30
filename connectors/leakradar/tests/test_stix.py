@@ -207,7 +207,7 @@ def test_leaked_logins_report_has_accounts_unlocked_passwords_and_a_stable_id():
     objs = stix.logins_report("corp.example", "employees", leaks)
     text = stix.bundle(objs)
     report = objs[-1]
-    assert "password: Summer2026\\!" in report.description and "u=1" not in text
+    assert "password: `Summer2026!`" in report.description and "u=1" not in text
     assert "LockedPw" not in text and "password: not unlocked" in report.description
     assert not any("Summer2026" in o.serialize() for o in objs[:-1])  # in the Report only
     assert report.object_marking_refs == stix.AMBER
@@ -220,5 +220,32 @@ def test_leaked_logins_report_has_accounts_unlocked_passwords_and_a_stable_id():
 
 
 def test_a_password_is_shown_exactly_in_opencti_markdown():
-    assert stix.md_exact("a&amp;~|#1<b>`") == r"a\&amp\;\~\|\#1\<b\>\`"
-    assert stix.md_exact("two\nlines") == "two lines"  # never breaks out of its row
+    assert stix.md_exact("Summer2026!") == "`Summer2026!`"
+    assert stix.md_exact("a&amp;~|==b==<i>") == "`a&amp;~|==b==<i>`"  # code: nothing renders
+    assert stix.md_exact("a`b``c") == "``` a`b``c ```"  # a longer fence, never broken out of
+    note = " (special characters shown as codes)"
+    assert stix.md_exact("a  b\\n") == r"`a\u{20}\u{20}b\u{5c}n`" + note
+    assert stix.md_exact("a\nb‮c\x00") == r"`a\u{a}b\u{202e}c\u{0}`" + note
+    assert "\n" not in stix.md_exact("a\n- fake x\x85")  # never breaks out of its row
+
+
+def test_a_password_in_a_title_is_in_the_text_but_not_in_the_name():
+    post = {**POST, "title": "corp.example VPN password: Hunter2!"}
+    report = stix.post_report(post, [stix.observable("corp").id])
+    assert "Hunter2" not in report.name  # names reach alerts, notes and logs
+    assert "**title:** corp.example VPN password: Hunter2\\!" in report.description
+
+
+def test_bare_url_drops_credentials_without_a_scheme_and_is_never_markup():
+    assert stix.bare_url("admin:Pw1@vpn.corp.example/login?u=1") == "vpn.corp.example/login"
+    assert stix.bare_url("//admin:Pw1@vpn.corp.example/x") == "vpn.corp.example/x"
+    assert stix.bare_url("u:p@h.example/r?to=http://x") == "h.example/r"
+    assert stix.bare_url("https://u:p@h.example/a_b?c#d") == "https://h.example/a_b"
+    evil = stix.bare_url("http://h.example/![x](http://e.example/a.png)")
+    assert "![" not in evil and "](" not in evil
+
+
+def test_login_rows_stay_on_one_line():
+    leak = {"username": "a b\n- fake", "unlocked": True, "password": "", "added_at": "x\n- y"}
+    text = stix.logins_report("corp.example", "", [leak])[-1].description
+    assert "\n- fake" not in text and "\n- y" not in text and "password: none given" in text

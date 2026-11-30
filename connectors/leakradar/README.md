@@ -20,7 +20,8 @@ for each such monitor, so turn it off in LeakRadar unless you mean it.
 | A dark-web result | Its own Report (#174, see below), and in the alert a block (#159): the title in bold, then one field per line: author, target, forum, published, link, and text (the first 300 characters of the post). The text is stored as found, passwords included (D13, #203). Ends with a **full post** link to the settings page, which shows the post unredacted to admins, read live and never stored (`LEAKRADAR_REVEAL_URL`, #145) |
 
 Only the fields listed in `stix.py` (`ITEM_FIELDS`) are read from an alert's result, so nothing else
-LeakRadar sends with it can reach OpenCTI. `redact.py` masks only the Search preview in Settings. Ids are stable (from run id, term and send time): a second
+LeakRadar sends with it can reach OpenCTI. `redact.py` masks Report names
+(shown in alerts and logs) and the Search preview in Settings, as best effort. Ids are stable (from run id, term and send time): a second
 run of the same alert updates the same Report and creates nothing new. Field names follow
 LeakRadar's API spec (`https://docs.leakradar.io/openapi.json`), checked against a free read of
 our account.

@@ -1,4 +1,4 @@
-"""Secrets out of free text before it is stored (#139): dark web posts quote stolen credentials.
+"""Secrets masked in free text: Report names (shown in alerts and logs) and the Search preview (#139).
 
 Removed: private key blocks (PEM, PGP), url:user:password lines, user:password@ in URLs,
 password/token/key assignments ("password is ...", "password - ...", Arabic password words
