@@ -1,11 +1,13 @@
 # Contributing
 
-Read [AGENTS.md](AGENTS.md) first — it holds the rules. This file is the how-to.
+Read [AGENTS.md](AGENTS.md) first: it holds the rules. New here? [docs/START-HERE.md](docs/START-HERE.md)
+has the current state and what to work on. This file is the how-to.
 
 ## Setup (Ubuntu 26.04)
 
 ```bash
-sudo apt install -y git docker.io docker-compose-v2   # or Docker's own packages
+sudo apt install -y git jq curl docker.io docker-compose-v2   # or Docker's own packages
+sudo apt install -y fonts-noto-core                  # the PDF tests need these fonts
 curl -LsSf https://astral.sh/uv/install.sh | sh      # Python tooling
 gh auth login                                        # GitHub CLI
 git clone https://github.com/HEX-TEAM703/HEX703.git && cd HEX703
@@ -25,15 +27,16 @@ Then start the stack with [docs/runbook.md](docs/runbook.md).
    uv sync                  # Python 3.12 venv with every workspace package and dev tool
    uv run ruff check        # lint
    uv run ruff format --check
-   uv run pytest            # all tests under libs/ (connectors/ and services/ join as they appear)
+   uv run pytest            # all tests: libs, connectors, services, compat
    .github/scripts/no-arabic.sh   # no Arabic script outside locales/
    sudo docker run --rm -v "$PWD:/repo" -w /repo \
      ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
      git --redact --no-banner /repo   # secret scan, whole history
    ```
-   CI (`.github/workflows/ci.yml`) runs exactly these on every PR and push to `main`.
+   CI (`.github/workflows/ci.yml`) runs these, the `deploy/test-*.sh` scripts and a compose check on
+   every PR and push to `main`; `compat.yml` checks OpenCTI's API.
 5. Push and open a PR: fill the template, include `Closes #<issue#>`.
-6. The owner reviews; fix comments in new commits; it is squash-merged.
+6. `/hexchecker` reviews and squash-merges what passes (AGENTS.md §5); fix its comments in new commits.
 
 ## Parking work
 
