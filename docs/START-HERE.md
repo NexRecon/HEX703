@@ -37,8 +37,38 @@ real Health monitoring (#185).
 - **A one-click update runs `main` as root** on the server (#22, #192): review `deploy/**` with care.
 - **Stored leak data holds real passwords** (D13). Never paste it, logs or screenshots anywhere.
 - **Real secrets** are in `deploy/secrets/` (gitignored). Never open, print or commit them.
-- You do not need access to the production PC. Ask the repo owner for API keys; they are handed
-  over by hand, never in chat, issues or PRs.
+- API keys come from the repo owner, handed over by hand, never in chat, issues or PRs.
+
+## Working on the production PC
+
+Contributors the repo owner gave access to work on the production PC; no dev stack is needed, since
+the tests use data built in code. Others work on their own machine ([CONTRIBUTING.md](../CONTRIBUTING.md))
+and do not deploy.
+
+| Folder | For |
+|---|---|
+| `~/work/HEX703` | your clone: branches, code, tests. Set `git config user.name` and `user.email` here. No `sudo` and no `docker compose` here: both folders are the same compose project, so it would change the live stack |
+| `~/HEX703` | the live copy, for deploying only. Never edit, branch or commit in it: updates need it clean and on `main` |
+
+Deploy only code merged to `main` with green CI, with the repo owner's OK for each deploy:
+
+1. In `~/HEX703`: `git status` shows `main` and no changed tracked files; then `git pull --ff-only`.
+   If it fails, stop.
+2. Read what changed. New `.env` keys, secrets, volumes or a compose change: ask the owner first.
+3. Build and start only the affected services, under the lock the backup and the update use:
+
+   ```bash
+   cd ~/HEX703/deploy
+   sudo flock -w 1800 /run/hex703-stack.lock sh -c \
+     'docker compose build <services> && docker compose up -d --no-deps --wait --wait-timeout 300 <services>'
+   ```
+
+4. Check that they are healthy and their logs show no errors, and comment the result on the issue.
+   If something fails, stop and fix it with a new PR; never edit the live copy or a container.
+
+Only when the owner approves that exact action: restore, one-click update, an OpenCTI version change,
+`docker compose down`, deleting volumes, pruning, restarting the whole stack, deleting or bulk-editing
+OpenCTI data, changing the points cap, unlocking logins.
 
 ## What to work on
 
