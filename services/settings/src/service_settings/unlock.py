@@ -149,7 +149,8 @@ def repair(state_dir: str, user: str, now: datetime) -> int:
         bad = [line for line in lines if not _readable(line)]
         if not bad:
             return 0
-        with open(path + ".broken", "a", encoding="utf-8") as f:
+        fd = os.open(path + ".broken", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
             f.write("".join(line + "\n" for line in bad))
         rows = [line for line in lines if _readable(line)] + [
             json.dumps(

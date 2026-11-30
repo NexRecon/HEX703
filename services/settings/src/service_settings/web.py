@@ -630,6 +630,7 @@ def _logins_search(target: str, group: str, key: str, cap: int, spent: int, hidd
         s["unlock_confirm"] = {"nonce": nonce, "q": target, "group": group, "n": int(n)}
         what = tx(GROUP_LABELS[group]) if kind == "domain" and group in GROUP_LABELS else ""
         unlock_form = f"""<form method="post" action="/logins/unlock" class="add">{ask}
+<input type="hidden" name="n" value="{int(n)}">
 <input type="hidden" name="nonce" value="{_e(nonce)}">
 <p>{tx("settings.logins.confirm", n=int(n), target=target, group=what)}</p>
 <button class="btn">{tx("settings.logins.unlock")}</button>

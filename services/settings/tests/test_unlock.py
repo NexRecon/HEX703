@@ -172,7 +172,8 @@ def test_a_repaired_ledger_keeps_spending_off_until_tomorrow(tmp_path):
         '{"id": "a", "at": "2026-11-30T09:00:00Z", "reserved": 4, "points": 2}\n{"id": "b", "at"'
     )
     assert unlock.repair(state, "boss", NOW) == 1
-    assert (tmp_path / (unlock.LEDGER + ".broken")).read_text() == '{"id": "b", "at"\n'
+    broken = tmp_path / (unlock.LEDGER + ".broken")
+    assert broken.read_text() == '{"id": "b", "at"\n' and broken.stat().st_mode & 0o077 == 0
     assert unlock.ledger(state, strict=True)[0]["points"] == 2  # good rows kept
     with pytest.raises(FormError, match="over_cap"):  # the torn line counts as the most a day may
         unlock.unlock(KEY, "corp.example", "employees", 1, state, "boss", NOW, session=LeakRadar())

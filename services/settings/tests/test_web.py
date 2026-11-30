@@ -901,8 +901,7 @@ def test_an_admin_sets_the_cap_unlocks_on_confirm_and_sees_passwords_once(setup_
     assert 'action="/logins/unlock"' not in page and spent == []  # choosing a number is a GET
     page = call(port, "GET", "/logins?q=corp.example&group=employees&n=3", cookie=cookie)[2]
     assert "Unlock up to 3 logins for corp.example Employees: at most 3 points." in page
-    nonce = re.search(r'name="nonce" value="([^"]+)"', page).group(1)
-    form = {"csrf": csrf, "q": "corp.example", "group": "employees", "n": "3", "nonce": nonce}
+    form = confirm_form(port, cookie, n="3")  # exactly what the page posts
     with caplog.at_level("INFO"):
         status, headers, _ = call(port, "POST", "/logins/unlock", form, cookie)
         assert call(port, "POST", "/logins/unlock", form, cookie)[0] == 303  # a double submit
@@ -915,11 +914,11 @@ def test_an_admin_sets_the_cap_unlocks_on_confirm_and_sees_passwords_once(setup_
     assert "Hunter2" not in caplog.text
 
 
-def confirm_page(port, cookie, q="corp.example", n="2"):
+def confirm_form(port, cookie, q="corp.example", n="2"):
+    """The fields of the rendered confirm form, as a browser would post them; None if absent."""
     page = call(port, "GET", f"/logins?q={q}&group=employees&n={n}", cookie=cookie)[2]
-    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
-    nonce = re.search(r'name="nonce" value="([^"]+)"', page)
-    return csrf, nonce and nonce.group(1)
+    found = re.search(r'<form method="post" action="/logins/unlock".*?</form>', page, re.S)
+    return found and dict(re.findall(r'name="(\w+)" value="([^"]*)"', found.group(0)))
 
 
 @pytest.mark.parametrize("change", [{"nonce": "forged"}, {"nonce": ""}, {"n": "3"},
@@ -929,8 +928,7 @@ def test_an_unlock_without_its_own_confirm_page_spends_nothing(setup_server, mon
     monkeypatch.setattr(web.unlock, "unlock", lambda *a, **k: pytest.fail("spent"))
     (state / web.unlock.CAP_FILE).write_text(json.dumps({"daily_cap": 50}))
     cookie, _, _ = sign_in(port, ADMIN)
-    csrf, nonce = confirm_page(port, cookie)
-    form = {"csrf": csrf, "q": "corp.example", "group": "employees", "n": "2", "nonce": nonce}
+    form = confirm_form(port, cookie)
     call(port, "POST", "/logins/unlock", {**form, **change}, cookie)
     page = call(port, "GET", "/logins?q=corp.example&group=employees", cookie=cookie)[2]
     assert "That confirm page was already used" in page
@@ -940,7 +938,7 @@ def test_a_number_over_what_may_be_spent_gets_no_confirm_page(setup_server, monk
     port, state = logins_server(setup_server, monkeypatch)
     (state / web.unlock.CAP_FILE).write_text(json.dumps({"daily_cap": 50}))
     cookie, _, _ = sign_in(port, ADMIN)
-    assert confirm_page(port, cookie, n="4")[1] is None  # 3 locked
+    assert confirm_form(port, cookie, n="4") is None  # 3 locked
 
 
 def test_bought_logins_show_for_their_target_only_and_survive_a_leakradar_error(
@@ -950,9 +948,7 @@ def test_bought_logins_show_for_their_target_only_and_survive_a_leakradar_error(
     bought = [{"username": "jdoe@corp.example", "password": "Hunter2", "unlocked": True}]
     monkeypatch.setattr(web.unlock, "unlock", lambda *a, **k: (bought, 1))
     cookie, _, _ = sign_in(port, ADMIN)
-    csrf, nonce = confirm_page(port, cookie)
-    form = {"csrf": csrf, "q": "corp.example", "group": "employees", "n": "2", "nonce": nonce}
-    call(port, "POST", "/logins/unlock", form, cookie)
+    call(port, "POST", "/logins/unlock", confirm_form(port, cookie), cookie)
     assert "Hunter2" not in call(port, "GET", "/logins?q=other.example", cookie=cookie)[2]
 
     def down(*a, **k):
