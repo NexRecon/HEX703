@@ -54,7 +54,7 @@ On this PC skip CONTRIBUTING's `.env`, `init-secrets.sh` and stack steps, and le
 secret scan and the `deploy/test-*.sh` scripts to CI.
 
 Deploy only code merged to `main` with green CI, with the repo owner's OK: for one deploy, or a standing
-OK given to a contributor for all of them. Pulling is part of the deploy: root jobs (backup, retention,
+OK the owner gives a contributor directly (it covers every deploy, unless the owner limits it). Pulling is part of the deploy: root jobs (backup, retention,
 update) run scripts from the live copy.
 
 1. Look before pulling. `git status` must show `main` and no changed tracked files:
@@ -66,7 +66,7 @@ update) run scripts from the live copy.
    ```
 
    New `.env` keys, secrets or volumes, a compose change, or anything in `deploy/`: read every line, and
-   ask the owner first unless the standing OK covers it. A person fills in secret values by hand.
+   without a standing OK ask the owner first. A person fills in secret values by hand.
 2. Pull exactly that commit: `git merge --ff-only <sha>`. If it fails, stop.
 3. Build and start only the affected services that are already running, under the lock the nightly
    backup and the one-click update use (not during a backup or restore run by hand). Never leave
@@ -87,7 +87,9 @@ update) run scripts from the live copy.
    Comment the result on the issue. If something fails, stop and fix it with a new PR; never edit the
    live copy or a container.
 
-Only when the owner approves that exact action: restore, one-click update, an OpenCTI version change,
+Only when the owner approves that exact action, even with a standing OK: restore, one-click update, an
+OpenCTI version change, a version change of a data store (Elasticsearch, Redis, RabbitMQ, object storage),
+renaming or moving a volume, deploying a retention change (settings or `retention.sh`),
 `docker compose down`, deleting volumes, pruning, restarting the whole stack, deleting or bulk-editing
 OpenCTI data, changing the points cap, unlocking logins.
 
