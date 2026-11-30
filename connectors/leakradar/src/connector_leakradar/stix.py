@@ -82,7 +82,7 @@ def kind(item: dict) -> str:
 
 def bare_url(url: str) -> str:
     """Scheme, host and path only: a leaked URL can carry user:password@ or ?user=...#token.
-    Text that is not a URL is kept, without anything before an @ or after ? and #; it never raises.
+    Other text keeps no login before an @ and nothing after ? or #; it never raises.
     Characters that could make a link, image or HTML in markdown are percent-encoded."""
     url = str(url).strip()
     try:
@@ -91,7 +91,11 @@ def bare_url(url: str) -> str:
         parts = urllib.parse.urlsplit(url)
         bare = urllib.parse.urlunsplit((parts.scheme, parts.hostname or "", parts.path, "", ""))
     except ValueError:  # malformed, or forum text such as "[Telegram] name"
-        bare = re.split(r"[?#]", url.rpartition("@")[2])[0]
+        rest = re.sub(r"^([A-Za-z][A-Za-z0-9+.-]*:)?/+", "", url)
+        if re.fullmatch(r"[^\s:@]+(:\d+)?", re.split(r"[/?#]", rest)[0]):  # a host comes first
+            bare = re.split(r"[?#]", url)[0]
+        else:  # credentials first, or not a URL
+            bare = re.split(r"[?#&]", url.rpartition("@")[2])[0]
     return re.sub(r"[\\`*\[\]<>!\s]", lambda m: urllib.parse.quote(m[0], safe=""), bare)
 
 

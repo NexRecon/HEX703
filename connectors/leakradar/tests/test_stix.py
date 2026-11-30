@@ -262,5 +262,19 @@ def test_text_that_is_not_a_url_never_stops_a_run(bad):
     assert stix.line({**POST, "source_ref": bad})
 
 
+@pytest.mark.parametrize(
+    ("url", "bare"),
+    [
+        ("vpn.corp.example/login?email=jdoe@corp.example&password=Pw1", "vpn.corp.example/login"),
+        ("vpn.corp.example/cb#user=j@c.example&token=Pw1", "vpn.corp.example/cb"),
+        ("//h.example/x?m=a@b.example&pw=Pw1", "//h.example/x"),
+        ("medium.example/@user/post", "medium.example/@user/post"),
+    ],
+)
+def test_an_address_in_a_query_never_brings_the_query_back(url, bare):
+    assert stix.bare_url(url) == bare
+
+
 def test_a_malformed_url_with_credentials_keeps_neither():
+    assert "Pw1" not in stix.bare_url("http://[x/y?m=a@b.example&pw=Pw1")
     assert "Pw1" not in stix.bare_url("http://admin:Pw1@[x/y?t=Pw1")
