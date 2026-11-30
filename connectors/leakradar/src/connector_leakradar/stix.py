@@ -82,13 +82,17 @@ def kind(item: dict) -> str:
 
 def bare_url(url: str) -> str:
     """Scheme, host and path only: a leaked URL can carry user:password@ or ?user=...#token.
-    Characters that mean something in markdown are percent-encoded: the same URL, never markup."""
+    Text that is not a URL is kept, without anything before an @ or after ? and #; it never raises.
+    Characters that could make a link, image or HTML in markdown are percent-encoded."""
     url = str(url).strip()
-    full = re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", url)
-    parts = urllib.parse.urlsplit(url if full else "//" + url.lstrip("/"))
-    bare = urllib.parse.urlunsplit((parts.scheme, parts.hostname or "", parts.path, "", ""))
-    return re.sub(r"[\\`*\[\]<>!\s]", lambda m: urllib.parse.quote(m[0], safe=""),
-                  bare if full else bare.removeprefix("//"))  # fmt: skip
+    try:
+        if not re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", url):
+            raise ValueError("no scheme")
+        parts = urllib.parse.urlsplit(url)
+        bare = urllib.parse.urlunsplit((parts.scheme, parts.hostname or "", parts.path, "", ""))
+    except ValueError:  # malformed, or forum text such as "[Telegram] name"
+        bare = re.split(r"[?#]", url.rpartition("@")[2])[0]
+    return re.sub(r"[\\`*\[\]<>!\s]", lambda m: urllib.parse.quote(m[0], safe=""), bare)
 
 
 def md_safe(text: str) -> str:

@@ -1,6 +1,7 @@
 import json
 
 import pycti
+import pytest
 import stix2
 
 from connector_leakradar import stix
@@ -225,7 +226,7 @@ def test_a_password_is_shown_exactly_in_opencti_markdown():
     assert stix.md_exact("a`b``c") == "``` a`b``c ```"  # a longer fence, never broken out of
     note = " (special characters shown as codes)"
     assert stix.md_exact("a  b\\n") == r"`a\u{20}\u{20}b\u{5c}n`" + note
-    assert stix.md_exact("a\nb‮c\x00") == r"`a\u{a}b\u{202e}c\u{0}`" + note
+    assert stix.md_exact("a\nb\u202ec\x00") == r"`a\u{a}b\u{202e}c\u{0}`" + note
     assert "\n" not in stix.md_exact("a\n- fake x\x85")  # never breaks out of its row
 
 
@@ -239,6 +240,8 @@ def test_a_password_in_a_title_is_in_the_text_but_not_in_the_name():
 def test_bare_url_drops_credentials_without_a_scheme_and_is_never_markup():
     assert stix.bare_url("admin:Pw1@vpn.corp.example/login?u=1") == "vpn.corp.example/login"
     assert stix.bare_url("//admin:Pw1@vpn.corp.example/x") == "vpn.corp.example/x"
+    assert stix.bare_url("admin:p?w#1@vpn.corp.example/x") == "vpn.corp.example/x"
+    assert stix.bare_url("host.example:8080/Thread-ABC") == "host.example:8080/Thread-ABC"
     assert stix.bare_url("u:p@h.example/r?to=http://x") == "h.example/r"
     assert stix.bare_url("https://u:p@h.example/a_b?c#d") == "https://h.example/a_b"
     evil = stix.bare_url("http://h.example/![x](http://e.example/a.png)")
@@ -249,3 +252,15 @@ def test_login_rows_stay_on_one_line():
     leak = {"username": "a b\n- fake", "unlocked": True, "password": "", "added_at": "x\n- y"}
     text = stix.logins_report("corp.example", "", [leak])[-1].description
     assert "\n- fake" not in text and "\n- y" not in text and "password: none given" in text
+
+
+@pytest.mark.parametrize("bad", ["[Telegram] chan", "http://[x/", "foo\u2100bar", "http://\u2100/x",
+                                 "https://[email protected]/login", "", "http://"])  # fmt: skip
+def test_text_that_is_not_a_url_never_stops_a_run(bad):
+    assert "[" not in stix.bare_url(bad)
+    assert stix.post_report({**POST, "source_ref": bad}, [stix.observable("corp").id])
+    assert stix.line({**POST, "source_ref": bad})
+
+
+def test_a_malformed_url_with_credentials_keeps_neither():
+    assert "Pw1" not in stix.bare_url("http://admin:Pw1@[x/y?t=Pw1")

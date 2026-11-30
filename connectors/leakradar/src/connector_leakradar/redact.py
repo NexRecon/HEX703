@@ -7,7 +7,8 @@ password, Authorization/Bearer values,
 e-mail:password pairs and long token-like strings (keys, hashes, cookies).
 E-mail addresses keep their first letter and domain, as LeakRadar masks usernames.
 
-shortcut: a bare user:password pair, or an e-mail followed by a plain-word password, with no
+shortcut: a JSON-quoted key ("password": "x"), a bare user:password pair, or an e-mail followed by a
+plain-word password, with no
 keyword around it is not caught (it reads like ordinary text); extend the rules if real posts
 show them.
 """
