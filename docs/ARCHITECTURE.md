@@ -6,7 +6,7 @@
              ┌──────────────────── HEX703 (private) ────────────────────┐
  Sources     │  our add-ons (Python 3.12 + pycti)        official OpenCTI │  Analysts
  LeakRadar ──┼─> connectors/leakradar ─┐                 (unmodified, CE) │
- RSS feeds ──┼─> OpenCTI's RSS ingestion ┤
+ RSS feeds ──┼─> (OpenCTI's own RSS) ──┤
  Telegram ───┼─> connectors/telegram ──┼──> OpenCTI API ──> OpenCTI ──────┼─> OpenCTI UI
  NVD/KEV/VT ─┼─> official connectors ──┘                     │           │
  OTX / MITRE │   (opencti/connector-* images, no code)       │ stream    │
@@ -55,7 +55,7 @@ Folders appear when their first roadmap issue creates them, not before.
 |---|---|---|
 | Where | developer laptop (Ubuntu 26.04, 14 GB RAM) | office PC (Ubuntu 26.04, 64 GB RAM, 2 TB) |
 | OpenCTI | same pinned release as prod, lean profile (small Elasticsearch heap, one worker) | pinned release, full sizing |
-| Data | real sources with dry-run / low limits (e.g. LeakRadar never spends points) | real sources, full limits |
+| Data | real sources with low limits (e.g. LeakRadar never spends points) | real sources, full limits |
 | Access | local machine only | local machine only until TLS (#20) |
 | Difference | values in `.env` only — same compose file | |
 

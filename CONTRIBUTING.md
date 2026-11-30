@@ -6,10 +6,11 @@ has the current state and what to work on. This file is the how-to.
 ## Setup (Ubuntu 26.04)
 
 ```bash
-sudo apt install -y git jq curl docker.io docker-compose-v2   # or Docker's own packages
+sudo apt install -y git gh jq curl docker.io docker-compose-v2   # or Docker's own packages
 sudo apt install -y fonts-noto-core                  # the PDF tests need these fonts
 curl -LsSf https://astral.sh/uv/install.sh | sh      # Python tooling
-gh auth login                                        # GitHub CLI
+. "$HOME/.local/bin/env"                             # puts uv on PATH in this shell
+gh auth login -s project                             # GitHub CLI; board.sh needs the project scope
 git clone https://github.com/HEX-TEAM703/HEX703.git && cd HEX703
 cp deploy/.env.example deploy/.env                   # non-secret settings; adjust sizing
 deploy/init-secrets.sh                               # secrets, see docs/SECRETS.md
@@ -34,7 +35,7 @@ Then start the stack with [docs/runbook.md](docs/runbook.md).
      git --redact --no-banner /repo   # secret scan, whole history
    ```
    CI (`.github/workflows/ci.yml`) runs these, the `deploy/test-*.sh` scripts and a compose check on
-   every PR and push to `main`; `compat.yml` checks OpenCTI's API.
+   every PR and push to `main`; `compat.yml` checks OpenCTI's API weekly and on PRs that touch its paths.
 5. Push and open a PR: fill the template, include `Closes #<issue#>`.
 6. `/hexchecker` reviews and squash-merges what passes (AGENTS.md §5); fix its comments in new commits.
 

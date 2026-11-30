@@ -21,10 +21,10 @@ For a new contributor (human or AI agent). State as of 2026-11-30; live status i
 | `connectors/leakradar` | Leak alerts, dark web posts, Enrichment > LeakRadar dark web | Works; open bugs #188, #201 |
 | `connectors/telegram` | Text of listed chats that match the watchlist | Works; open bugs #199 |
 | `connectors/nvd-kev`, `connectors/report-links` | CVE details; links CVEs and countries named in RSS reports | Works; open bugs #200 |
-| `services/settings` | Watchlist, Health, Guide; for admins Setup, Search, Leaked logins, Upgrade | Works; see #187 and #198 |
+| `services/settings` | Watchlist, Health; for admins Setup, Search, Leaked logins, Upgrade | Works; see #187 and #198 |
 | `services/alerting` | Alerts on OpenCTI's live stream, sent to Telegram | Works; open bugs #190. Slack and email are not built (#106) |
 | `services/reporting` | PDF reports in English and Arabic, from the command line | Works; open bugs #194 |
-| `compat/` | Checks our OpenCTI API use against the pinned and the newest release | Works, in CI |
+| `compat/` | Checks our OpenCTI API use against the pinned and the newest release | Works, weekly and on PRs that touch its paths (#205) |
 
 Not built: asset scoring (#12), CVE alert rules (#31), TLS (#20), live job status (#184),
 real Health monitoring (#185).
@@ -43,13 +43,14 @@ real Health monitoring (#185).
 ## What to work on
 
 [#210](https://github.com/HEX-TEAM703/HEX703/issues/210) lists every finding of the 2026-11-30
-review. Take the labels in order: `priority:H`, then `priority:M`, then `priority:L`.
+review. Take the labels in order: `priority:H`, then `priority:M`, then `priority:L`. The first picks below
+may break that order, so a newcomer can start small.
 
 | Good first picks | Why |
 |---|---|
-| #188 malformed links | small, one function, clear tests |
-| #200 NVD incomplete passes | small, one connector |
-| #194 PDF markings | one service, visible result |
-| #183 with #184 progress | one service, visible result |
+| #188 malformed links (H) | small, mostly one function, clear tests |
+| #194 PDF markings (H) | one service, visible result |
+| #200 NVD incomplete passes (M) | small; two connectors, so one PR each |
+| #183 save progress (M) | one service, visible result; read #184 first |
 
 Leave `needs-decision` issues until the owner decides. One issue, one branch, one PR, one lane.

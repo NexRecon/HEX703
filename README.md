@@ -9,12 +9,13 @@ the work order are in [#210](https://github.com/HEX-TEAM703/HEX703/issues/210).
 
 ## What it does today
 
-- **Collects:** MITRE ATT&CK, CVE, CISA KEV, EPSS, OTX, VirusTotal, ransomware leak sites, RSS,
-  Telegram chats (text only), leaked credentials and dark web posts (LeakRadar).
+- **Collects:** MITRE ATT&CK, CVE, CISA KEV, OTX, ransomware leak sites, RSS, Telegram chats (text
+  only), leaked credentials and dark web posts (LeakRadar).
+- **Enriches:** CVEs with EPSS and NVD details; observables with VirusTotal, on request.
 - **Watches:** a watchlist kept in OpenCTI (names, domains, e-mails, any term, Arabic included),
   with alerts to Telegram and alert notes in OpenCTI.
-- **Searches:** LeakRadar's dark web index and leaked logins from the settings application or an
-  OpenCTI Enrichment button. Paid unlocks stay off by default, behind a daily cap (D13).
+- **Searches:** LeakRadar's dark web index from an OpenCTI Enrichment button, and, for admins, the
+  dark web and leaked logins from the settings application. Paid unlocks stay off by default, behind a daily cap (D13).
 - **Shows:** a Threat overview and a CVE priorities dashboard in OpenCTI.
 - **Reports:** PDFs in English and Arabic.
 - **Runs itself:** nightly backup, retention, stack monitor, and an update to the tested OpenCTI

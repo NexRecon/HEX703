@@ -40,11 +40,12 @@ until TLS (#20).
 - [x] Watchlist and alert rules as labelled OpenCTI objects, read by `hex_common` (D9)
 - [x] LeakRadar client (free reads only; it cannot spend points)
 - [~] Opt-in point spending in Settings > Leaked logins: off by default, daily cap, ledger (#178, D13); open: #187
-- [x] Map records to STIX 2.1 (identity, indicators, observables, report) with stable ids
-- [x] Dark web: monitors, posts as Reports, Enrichment button, Search tab (#139 to #176)
+- [x] Map records to STIX 2.1 (identity, observables, report) with stable ids
+- [x] Dark web: monitors, posts as Reports, Enrichment button, Search tab
+  (#139, #143, #145, #149, #151, #155, #159, #161, #174, #176)
 - [ ] Score against the watchlist (#12)
-- [~] What is stored: as found, marked TLP:AMBER, never in logs or alerts (D13, #203)
-- [x] Dedup across runs; dry-run mode for dev
+- [x] Posts and unlocked logins stored as found, marked TLP:AMBER (D13, #203)
+- [x] Dedup across runs
 
 ## M3 — Upgrade guard
 - [x] `compat/`: list of OpenCTI GraphQL types/fields we use + checker script
@@ -75,10 +76,12 @@ until TLS (#20).
 ## M8 — Beta
 - [ ] TLS reverse proxy, secret rotation (#20)
 - [~] Monitoring of the stack (#21); open: real Health views and liveness (#185)
-- [x] Settings application: watchlist, Health, Setup, Guide, Search, Leaked logins, Upgrade
+- [x] Settings application: watchlist, Health, Setup, Search, Leaked logins, Upgrade
 - [x] Upgrade inventory and one-click update (#165, #170, #172); open: #192
 - [ ] Review findings of 2026-11-30, in order H, M, L: index #210
 - [ ] Security for release: audit log (#193), roles (#195), store network (#196), hardening (#206)
+- [ ] CODEOWNERS and branch protection (#22)
+- [ ] Retention control per source in Settings (#204)
 - [ ] Interface: professional design (#186), live status (#184), guides (#202)
 - [ ] Licence and provider terms (#207)
 
@@ -88,5 +91,3 @@ until TLS (#20).
 - Real-time attack telemetry: GreyNoise, Shadowserver
 - Remote access over Tailscale or WireGuard (#36, after #20)
 - Custom platform name and logo through OpenCTI's own settings (#208)
-- Retention control per source in Settings (#204)
-- Team on-boarding: CODEOWNERS, branch protection (#22, now priority H)
