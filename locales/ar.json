@@ -51,7 +51,7 @@
   "alert.digest.more": "…و{n} أخرى؛ راجع OpenCTI أو سجل خدمة التنبيهات.",
   "alert.test": "✅ تنبيه تجريبي من HEX703: هذه المحادثة تستقبل تنبيهات القناة \"{channel}\".",
   "health.container.state": "الحاوية {name} في حالة {state} ({status})",
-  "health.container.overdue": "{name} تعمل لكنها لم تُكمل عملها في الوقت المحدد؛ راجع سجلها",
+  "health.container.overdue": "الحاوية {name} تعمل لكنها لم تُكمل عملها في الوقت المحدد؛ راجع سجلها",
   "health.container.unhealthy": "الحاوية {name} غير سليمة",
   "health.connector.inactive": "الموصل {name} غير نشط",
   "health.queue": "طابور {name} فيه {n} رسالة",

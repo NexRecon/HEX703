@@ -141,7 +141,7 @@ def main() -> None:
         except Exception as e:  # OpenCTI down for a moment: try again next pass
             log.error("pass failed: %s: %s", type(e).__name__, e)
         else:
-            done += counts["failed"] < GIVE_UP
+            done += counts["failed"] < max(GIVE_UP, counts["looked up"])  # NVD answered
             took = round(time.monotonic() - started)
             log.info(
                 "pass done in %d s: %s", took, ", ".join(f"{v} {k}" for k, v in counts.items())

@@ -80,8 +80,12 @@ async def run() -> None:
     every = settings.get_int("TELEGRAM_POLL_SECONDS", 300)
     first_run = settings.get_int("TELEGRAM_FIRST_RUN_MESSAGES", 200)
 
+    for name in ("TELEGRAM_API_HASH", "TELEGRAM_SESSION"):
+        settings.secret(name)  # missing or a placeholder: refuse to start
+    settings.get_int("TELEGRAM_API_ID")
+
     heartbeat.start(every)
-    tg = await connected(None)
+    tg = None  # connected in the loop: an outage at start is a failed pass, not a restart (#242)
 
     def send(bundle_json: str) -> list[str]:
         return stix_import.import_bundle(api, bundle_json)  # -> what OpenCTI did not take (#189)

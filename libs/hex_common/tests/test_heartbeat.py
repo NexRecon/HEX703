@@ -40,7 +40,7 @@ def test_a_first_pass_that_never_completes_is_overdue(clock):
 
 
 def test_daily_restarts_do_not_hide_a_daily_pass_that_always_fails(clock):
-    _, now = clock
+    path, now = clock
     heartbeat.beat(DAY)
     seen = []
     for _ in range(4):
@@ -49,6 +49,7 @@ def test_daily_restarts_do_not_hide_a_daily_pass_that_always_fails(clock):
         assert heartbeat.overdue() == ""  # time for one pass first
         now[0] += heartbeat.GRACE + 1
         seen.append(heartbeat.overdue() != "")
+    assert json.loads(path.read_text())["last"] == 1_000_000.0  # kept for the message
     assert seen == [False, True, True, True]  # the second missed pass, and it stays
 
 

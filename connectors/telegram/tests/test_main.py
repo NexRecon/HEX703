@@ -369,3 +369,62 @@ def test_a_pass_telegram_gave_nothing_in_is_not_a_completed_pass(
         asyncio.run(main.run())
     assert len(done) == beats
     assert started == [1]  # the settings fixture's TELEGRAM_POLL_SECONDS
+
+
+@pytest.mark.parametrize("fails", ["connect", "login"])
+def test_a_first_connection_that_fails_is_a_failed_pass_not_a_restart(
+    fails, settings, monkeypatch, tmp_path, caplog
+):
+    class Stop(Exception):
+        pass
+
+    class Telegram:
+        lost = False
+
+        async def connect(self):
+            if fails == "connect":
+                raise TimeoutError
+
+        async def is_user_authorized(self):
+            return False
+
+        async def disconnect(self):
+            pass
+
+    passes, done = [], []
+
+    async def sleep(seconds):
+        passes.append(seconds)
+        if len(passes) == 2:
+            raise Stop
+
+    monkeypatch.setenv("TELEGRAM_STATE_FILE", str(tmp_path / "state.json"))
+    monkeypatch.setattr(main, "telegram", Telegram)
+    monkeypatch.setattr(main.pycti, "OpenCTIApiClient", lambda *a, **k: None)
+    monkeypatch.setattr(main.heartbeat, "beat", done.append)
+    monkeypatch.setattr(main.asyncio, "sleep", sleep)
+    with pytest.raises(Stop):
+        asyncio.run(main.run())
+    assert len(passes) == 2 and done == []
+    assert caplog.text.count("pass skipped") == 2
+
+
+@pytest.mark.parametrize("missing", ["TELEGRAM_API_HASH", "TELEGRAM_SESSION", "TELEGRAM_API_ID"])
+def test_a_missing_telegram_setting_still_refuses_to_start(
+    missing, settings, monkeypatch, tmp_path
+):
+    def read(name, default=None):
+        if name == missing:
+            raise main.settings.SettingsError(name)
+        return 1
+
+    async def sleep(seconds):
+        raise AssertionError("started")
+
+    monkeypatch.setenv("TELEGRAM_STATE_FILE", str(tmp_path / "state.json"))
+    monkeypatch.setattr(main.pycti, "OpenCTIApiClient", lambda *a, **k: None)
+    monkeypatch.setattr(main.settings, "secret", read)
+    monkeypatch.setattr(main.settings, "get_int", read)
+    monkeypatch.setattr(main.asyncio, "sleep", sleep)
+    with pytest.raises(main.settings.SettingsError, match=missing):
+        asyncio.run(main.run())

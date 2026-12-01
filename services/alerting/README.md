@@ -102,7 +102,8 @@ it alerts when the stack itself breaks, so a stopped service is noticed within m
   `hex703.monitor: "off"` (`secrets-check`, which ends by design) are skipped. Telegram,
   LeakRadar alerts, NVD/KEV, report links and alerting keep a heartbeat (`hex_common.heartbeat`,
   #242) and are unhealthy when no pass was completed for two intervals plus 30 minutes (alerting:
-  when the stream was not read for 32 minutes). One container's last pass:
+  when the stream was not read for 32 minutes; a start gives at least 30). A long first pass can
+  therefore alert and recover by itself. One container's last pass:
   `sudo docker inspect -f '{{json .State.Health}}' hex703-connector-telegram-1`.
 - **OpenCTI:** its API answers; every connector that is not built in is active (OpenCTI marks
   one inactive when its heartbeat stops); no connector queue holds more than `MONITOR_QUEUE_MAX`.
