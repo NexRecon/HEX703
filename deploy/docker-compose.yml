@@ -539,6 +539,28 @@ services:
       - ./restart-proxy.cfg:/usr/local/etc/haproxy/haproxy.cfg.template:ro
     networks: [restartapi] # only the settings page can reach it
 
+  tls-proxy: # HTTPS in front of OpenCTI and the settings page (#20), off by default (docs/setup.md, HTTPS)
+    image: caddy:2.11.9-alpine
+    profiles: [tls]
+    logging: *logging
+    restart: always
+    user: "${HEX_UID:?}" # reads the 600 key
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE] # the image's caddy does not start without it
+    tmpfs: [/data, /config]
+    environment:
+      - TLS_NAME=${TLS_NAME:-} # the host name in the certificate
+    secrets: [tls_cert, tls_key]
+    volumes:
+      - {type: bind, source: ./Caddyfile, target: /etc/caddy/Caddyfile, read_only: true, bind: {create_host_path: false}}
+    ports:
+      - "${TLS_BIND:-127.0.0.1}:${TLS_PORT:-443}:8443"
+      - "${TLS_BIND:-127.0.0.1}:${TLS_SETTINGS_PORT:-8444}:8444"
+    depends_on:
+      opencti:
+        condition: service_healthy
+
   reporting: # our service (services/reporting): PDF reports, run on demand (#18):
     #   sudo docker compose -f deploy/docker-compose.yml run --rm reporting vulnerabilities
     #   sudo docker compose -f deploy/docker-compose.yml run --rm reporting asset example.com
@@ -586,6 +608,10 @@ secrets:
     file: ./secrets/connector_monitor_token
   connector_leakradar_token:
     file: ./secrets/connector_leakradar_token
+  tls_cert: # HTTPS proxy (#20), profile tls only
+    file: ./secrets/tls_cert
+  tls_key:
+    file: ./secrets/tls_key
   leakradar_token: # the LeakRadar API key, filled in by hand
     file: ./secrets/leakradar_token
   telegram_alerting_bot_token: # the alert bot (#17), raw token; empty if no telegram: chat is set
