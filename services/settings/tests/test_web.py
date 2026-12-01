@@ -304,7 +304,8 @@ def test_health_tab_shows_groups_problems_codes_and_recoveries(tmp_path):
     cards = re.findall(r'class="card status (\w+)".*?status-name">([^<]+)<', body)
     assert dict((n, c) for c, n in cards) == {
         "Containers": "good", "Connectors": "bad", "Queues": "bad",  # OpenCTI not answering
-        "Elasticsearch": "good", "Disk": "good"}  # fmt: skip
+        "Elasticsearch": "good", "Disk": "good",
+        "Backup": "unknown", "Alerts not sent": "unknown"}  # fmt: skip
     assert "Problems: 1" in body and "Not answering" in body
     assert "may have stopped" not in body
 
@@ -326,7 +327,7 @@ def test_health_tab_without_a_report_or_with_an_old_one(tmp_path):
     finally:
         srv.shutdown()
     assert "may have stopped" in body and "No open problems." not in body
-    assert body.count('class="card status unknown"') == 5  # nobody looked: not good (#185)
+    assert body.count('class="card status unknown"') == 7  # nobody looked: not good (#185)
     assert "status good" not in body
 
 
@@ -392,55 +393,60 @@ def test_health_tab_shows_a_part_that_was_not_read_as_unknown(tmp_path):
     body = health_body(tmp_path, {"checked": 990.0, "parts": parts})
     assert "Unknown: not checked" in body and len(health_rows(body)) == 4
     none = {"containers": [], "connectors": [], "disk": 1.0}  # read, and there are none
-    assert "Unknown" not in health_body(tmp_path, {"checked": 990.0, "parts": none})
+    listed = health_body(tmp_path, {"checked": 990.0, "parts": none}).split("<h2>Containers")[1]
+    assert "Unknown" not in listed
     rows = health_rows(health_body(tmp_path, {"checked": 100.0, "parts": PARTS}))
     assert {(r[0], r[3]) for r in rows} == {("unknown", "Unknown")} and len(rows) == 6  # stale
 
 
-def point(at, queue, disk):
-    return {"at": 100_000.0 + at, "queue": queue, "disk": disk}
+def test_health_tab_says_at_a_glance_whether_it_works(tmp_path):
+    def hero(**state):
+        body = plain(health_body(tmp_path, {"checked": 990.0} | state))
+        look = r'class="hero (\w+)".*?hero-title">(.*?)<.*?hero-text">(.*?)<'
+        return re.search(look, body, re.S).groups()
+
+    assert hero()[:2] == ("good", "Everything works")
+    state, title, text = hero(problems=[problem("elastic:disk"), problem("<b>")])
+    assert (state, title, text) == ("bad", "Open problems: 2", "elastic:disk; &lt;b&gt;")
+    state, title, text = hero(checked=100.0, problems=[problem("elastic:disk")])
+    assert state == "unknown" and title == "State unknown" and "may have stopped" in text
 
 
-def trend(tmp_path, history, now=100_000.0, **parts):
-    state = {"checked": 100_000.0, "history": history}
-    state["parts"] = {"containers": [], "connectors": None, "disk": None} | parts
-    body = health_body(tmp_path, state, now=now)
-    return re.findall(r'<polyline points="([^"]+)"/>', body), plain(body)
+def test_health_tab_loads_itself_again_unless_asked_not_to(tmp_path):
+    srv = health_server(tmp_path, {"checked": 990.0, "interval": 60})
+    port = srv.server_address[1]
+    try:
+        cookie, _, _ = sign_in(port)
+        again = '<meta http-equiv="refresh" content="60">'
+        body = call(port, "GET", "/health", cookie=cookie)[2]
+        assert again in body and 'href="/health?still=1"' in body
+        body = call(port, "GET", "/health?still=1", cookie=cookie)[2]
+        assert again not in body and 'href="/health"' in body
+        assert again not in call(port, "GET", "/", cookie=cookie)[2]
+    finally:
+        srv.shutdown()
 
 
-def test_health_tab_draws_the_last_day_with_gaps(tmp_path):
-    history = [point(-90_000, 999, 99), point(-86_400, 10, 50), point(-7200, 5, 50),
-               point(-5400, 5, 50), point(-4500, None, 50), point(-3600, 5, 50),
-               point(3600, 888, 88)]  # fmt: skip
-    nodes = [{"name": n, "built_in": False, "queue": q} for n, q in (("a", 2), ("b", 5))]
-    lines, body = trend(tmp_path, history, disk=25.0, connectors=nodes)
-    assert lines == [
-        "0.0,20.0 0.0,20.0", "220.0,20.0 225.0,20.0 227.5,20.0 230.0,20.0",  # disk, of 100
-        "0.0,2.0 0.0,2.0", "220.0,20.0 225.0,20.0", "230.0,20.0 230.0,20.0",  # of its own most
-    ]  # fmt: skip
-    assert "Data disk used: 25% now, 50% at most" in body  # now: the last check, not a point
-    assert "Messages waiting: 7 now, 10 at most" in body
+def test_health_tab_backup_and_unsent_alerts_have_their_own_cards(tmp_path):
+    parts = {"containers": [], "connectors": [], "disk": 1.0, "waiting": 0,
+             "backup": {"at": 900.0, "bytes": 5, "seconds": 2, "kept": 7}}  # fmt: skip
 
-
-def test_health_tab_says_unknown_for_now_when_it_was_not_read_or_is_stale(tmp_path):
-    _, body = trend(tmp_path, [point(-900, 9, 40)])  # OpenCTI, Elasticsearch not read
-    assert "Data disk used: Unknown now, 40% at most" in body
-    assert "Messages waiting: Unknown now, 9 at most" in body
-    _, body = trend(tmp_path, [point(-900, 9, 40)], now=104_000.0, disk=90.0, connectors=[])
-    assert "Data disk used: Unknown now, 40% at most" in body  # 90%: over an hour ago
-    lines, body = trend(tmp_path, [point(-900, 9, 40)], now=900_000.0, disk=90.0)
-    assert lines == [] and "Last 24 hours" not in body and "No open problems" not in body
-
-
-def test_health_tab_draws_empty_queues_and_no_history(tmp_path):
-    lines, body = trend(tmp_path, [point(-900, 0, 1), point(0, 0, 1)], connectors=[])
-    assert lines[1] == "237.5,38.0 240.0,38.0" and "Messages waiting: 0 now, 0 at most" in body
-    lines, body = trend(tmp_path, [], disk=3.0)
-    assert lines == [] and "Data disk used: 3% now, 3% at most" in body
+    body = health_body(tmp_path, {"checked": 990.0, "parts": parts})
+    states = re.findall(r'class="card status (\w+)".*?status-name">([^<]+)<', body)
+    assert ("good", "Backup") in states and ("good", "Alerts not sent") in states
+    both = [problem("backup"), problem("outbox")]
+    body = health_body(tmp_path, {"checked": 990.0, "parts": parts, "problems": both})
+    states = re.findall(r'class="card status (\w+)".*?status-name">([^<]+)<', body)
+    assert ("bad", "Backup") in states and ("bad", "Alerts not sent") in states
 
 
 @pytest.mark.parametrize("bad", [
-    {"parts": {"disk": 1.0}}, {"parts": ["x"]}, {"parts": {"containers": [1], "connectors": []}},
+    {"parts": {"disk": 1.0}}, {"parts": ["x"]}, {"parts": 5}, {"hours": [1]},
+    {"hours": 5},
+    {"hours": [{"at": 1}]}, {"parts": {"host": 5}}, {"parts": {"backup": 5}},
+    {"parts": {"containers": [{"name": 5, "state": 1, "status": 1}], "connectors": []}},
+    {"parts": {"host": {"cpu": 10**400, "mem": "x", "up": True}}},
+    {"parts": {"containers": [1], "connectors": []}},
     {"parts": {"containers": [], "connectors": [{"name": "x", "built_in": False}]}},
     {"history": {"at": 1}}, {"history": [{"at": 990.0}]},
     {"history": [{"at": None, "queue": 1, "disk": 1}]},

@@ -44,7 +44,7 @@ def span(seconds: float, lang: str) -> str:
     """12 minutes, 5 hours, 3 days: one unit."""
     for unit, length in (("days", DAY), ("hours", HOUR), ("minutes", 60)):
         if seconds >= 2 * length or unit == "minutes":
-            return t(f"health.span.{unit}", lang, n=iso(int(max(seconds, 0) // length)))
+            return t(f"dash.span.{unit}", lang, n=iso(int(max(seconds, 0) // length)))
     return ""
 
 
@@ -68,7 +68,7 @@ def gauge(label: str, value: float | None, note: str, lang: str) -> str:
         value = min(max(value, 0.0), 100.0)
         cls = "bad" if value >= HIGH else "warn" if value >= WARN else "good"
         shown, filled = f"{value:.0f}%", length * value / 100
-        word = t(f"health.gauge.{cls}", lang)
+        word = t(f"dash.gauge.{cls}", lang)
     arc = 'cx="50" cy="50" r="42" transform="rotate(135 50 50)"'
     fill = f'<circle class="fill" {arc} stroke-dasharray="{filled:.1f} 999"/>' if filled else ""
     return (f'<div class="card gauge {cls}"><svg viewBox="0 0 100 92" aria-hidden="true">'
@@ -155,7 +155,7 @@ def chart(label: str, points: list[tuple], current: float | None, now: float, la
     unknown = t("settings.health.part.unknown", lang)
     now_text = unknown if current is None else f"{current:,.0f}{unit}"
     most = f"{max(known):,.0f}{unit}" if known else "?"
-    text = t("health.chart.most", lang, n=iso(most))
+    text = t("dash.chart.most", lang, n=iso(most))
     said = escape(f"{label}: {now_text}. {text}")
     return (f'<figure class="card chart"><figcaption><span class="tile-label">{escape(label)}'
             f'</span><span class="chart-now">{escape(iso(now_text))}</span>'
@@ -184,14 +184,14 @@ def week(groups: list[tuple[str, str]], hours: list, now: float, lang: str) -> s
             fmt = "%a %d %b %H:%M"
             since, until = (time.strftime(fmt, time.gmtime(x)) for x in
                             (starts[k], starts[n - 1] + HOUR))  # fmt: skip
-            word = t(f"health.week.{states[k]}", lang)
+            word = t(f"dash.week.{states[k]}", lang)
             rects += (f'<rect class="{states[k]}" x="{k * cell + 1:.2f}" y="0" height="22" rx="2" '
                       f'width="{max((n - k) * cell - 2, 1.5):.2f}"><title>'
                       f'{escape(f"{since} - {until} UTC  {word}")}</title></rect>')  # fmt: skip
             k = n
         seen = [s for s in states if s != "unknown"]
         share = f"{100 * seen.count('good') / len(seen):.1f}%" if seen else "?"
-        ok = escape(t("health.week.share", lang, n=iso(share)))
+        ok = escape(t("dash.week.share", lang, n=iso(share)))
         rows += (f'<div class="strip"><span class="strip-name">{escape(label)}</span>'
                  f'<svg viewBox="0 0 1000 22" preserveAspectRatio="none" role="img" '
                  f'aria-label="{escape(label)}: {ok}">{rects}</svg>'
@@ -203,9 +203,9 @@ def week(groups: list[tuple[str, str]], hours: list, now: float, lang: str) -> s
         days += f'<span style="left:{where:.2f}%">{escape(name)}</span>'
     legend = ""
     for state in ("good", "bad", "unknown"):
-        word = escape(t(f"health.week.{state}", lang))
+        word = escape(t(f"dash.week.{state}", lang))
         legend += f'<span class="key"><i class="{state}"></i>{word}</span>'
-    return (f'<section class="card"><h2>{escape(t("health.week.title", lang))}</h2>'
+    return (f'<section class="card"><h2>{escape(t("dash.week.title", lang))}</h2>'
             f'<div class="legend">{legend}</div>{rows}'
             f'<div class="strip days"><span></span><div class="day-names" dir="ltr">{days}</div>'
             "<span></span></div></section>")  # fmt: skip
@@ -239,13 +239,13 @@ def gauges(parts: dict, lang: str, stale: bool) -> str:
     cpu, mem, total = (number(host.get(k)) for k in ("cpu", "mem", "mem_total"))
     load, up = number(host.get("load")), number(host.get("up"))
     disk = None if stale else number(parts.get("disk"))
-    load_note = t("health.gauge.load", lang, n=iso(f"{load:.1f}")) if load is not None else ""
-    up_note = t("health.gauge.up", lang, n=span(up, lang)) if up is not None else ""
-    mem_note = t("health.gauge.of", lang, n=iso(size(total))) if total else ""
+    load_note = t("dash.gauge.load", lang, n=iso(f"{load:.1f}")) if load is not None else ""
+    up_note = t("dash.gauge.up", lang, n=span(up, lang)) if up is not None else ""
+    mem_note = t("dash.gauge.of", lang, n=iso(size(total))) if total else ""
     return ('<div class="gauges">'
-            + gauge(t("health.cpu", lang), cpu, load_note, lang)
-            + gauge(t("health.mem", lang), mem, mem_note, lang)
-            + gauge(t("health.disk", lang), disk, up_note, lang) + "</div>")  # fmt: skip
+            + gauge(t("dash.cpu", lang), cpu, load_note, lang)
+            + gauge(t("dash.mem", lang), mem, mem_note, lang)
+            + gauge(t("dash.disk", lang), disk, up_note, lang) + "</div>")  # fmt: skip
 
 
 def tiles(parts: dict, keys: set, now: float, lang: str, stale: bool) -> str:
@@ -253,15 +253,15 @@ def tiles(parts: dict, keys: set, now: float, lang: str, stale: bool) -> str:
     last, value, note, state = parts.get("backup") or {}, unknown, "", "unknown"
     at, took, kept = (number(last.get(k)) for k in ("at", "seconds", "kept"))
     if at is not None:  # a fact of the past: also true when the monitor has stopped
-        value = t("health.ago", lang, n=span(now - at, lang))
+        value = t("dash.ago", lang, n=span(now - at, lang))
         state = "bad" if "backup" in keys else "unknown" if stale else "good"
         facts = []
         if (n := number(last.get("bytes"))) is not None:
             facts.append(iso(size(n)))
         if took is not None:
-            facts.append(t("health.backup.took", lang, n=span(took, lang)))
+            facts.append(t("dash.backup.took", lang, n=span(took, lang)))
         if kept is not None:
-            facts.append(t("health.backup.kept", lang, n=iso(int(kept))))
+            facts.append(t("dash.backup.kept", lang, n=iso(int(kept))))
         note = " · ".join(facts)
     elif "backup" in keys:
         state = "bad"
@@ -269,21 +269,19 @@ def tiles(parts: dict, keys: set, now: float, lang: str, stale: bool) -> str:
     waiting = None if stale else number(parts.get("waiting"))
     state = "unknown" if waiting is None else "bad" if "outbox" in keys else "good"
     shown = unknown if waiting is None else iso(int(waiting))
-    out += tile(
-        t("settings.health.group.alerts", lang), shown, t("health.waiting.note", lang), state
-    )
+    out += tile(t("settings.health.group.alerts", lang), shown, t("dash.waiting.note", lang), state)
     nodes = None if stale else parts.get("connectors")
     queue = None if nodes is None else sum(n["queue"] for n in nodes)
     bad = any(k.startswith("queue:") for k in keys)
     shown = unknown if queue is None else iso(f"{queue:,}")
-    out += tile(t("settings.health.group.queues", lang), shown, t("health.queue.note", lang),
+    out += tile(t("settings.health.group.queues", lang), shown, t("dash.queue.note", lang),
                 "unknown" if queue is None else "bad" if bad else "good")  # fmt: skip
     found = None if stale else parts.get("containers")
     up = None if found is None else sum(c["state"] == "running" for c in found)
     down = any(k.startswith("container:") for k in keys)
     out += tile(t("settings.health.group.containers", lang),
                 unknown if found is None else iso(f"{up} / {len(found)}"),
-                t("health.containers.note", lang),
+                t("dash.containers.note", lang),
                 "unknown" if found is None else "bad" if down else "good")  # fmt: skip
     return f'<div class="tiles">{out}</div>'
 
@@ -291,13 +289,13 @@ def tiles(parts: dict, keys: set, now: float, lang: str, stale: bool) -> str:
 def charts(history: list, parts: dict, now: float, lang: str, stale: bool) -> str:
     host = parts.get("host") or {}
     nodes = parts.get("connectors")
+    queue = None if nodes is None else float(sum(n["queue"] for n in nodes))
     current = {"cpu": number(host.get("cpu")), "mem": number(host.get("mem")),
-               "disk": number(parts.get("disk")),
-               "queue": None if nodes is None else float(sum(n["queue"] for n in nodes))}  # fmt: skip
+               "disk": number(parts.get("disk")), "queue": queue}  # fmt: skip
     out = ""
     for key, value in current.items():
         points = [(p["at"], number(p.get(key))) for p in history if number(p["at"]) is not None]
-        out += chart(t(f"health.{key}", lang), points, None if stale else value, now, lang,
+        out += chart(t(f"dash.{key}", lang), points, None if stale else value, now, lang,
                      key != "queue")  # fmt: skip
     return (f'<h2 class="after">{escape(t("settings.health.history", lang))}</h2>'
             f'<div class="charts">{out}</div>')  # fmt: skip
@@ -312,6 +310,6 @@ def usage(parts: dict, lang: str, stale: bool) -> str:
     cpus = [(n, v, f"{v:.1f}%") for n, v in cpus if v is not None]
     most = max([v for _, v, _ in mems], default=0.0) or 1.0
     busiest = max([v for _, v, _ in cpus], default=0.0)
-    left = bars(t("health.top.mem", lang), mems, most, lang)
-    right = bars(t("health.top.cpu", lang), cpus, max(busiest, 5.0), lang)
+    left = bars(t("dash.top.mem", lang), mems, most, lang)
+    right = bars(t("dash.top.cpu", lang), cpus, max(busiest, 5.0), lang)
     return f'<div class="pair">{left}{right}</div>'

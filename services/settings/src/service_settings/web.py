@@ -343,7 +343,7 @@ def _parts(parts: dict, keys: set, lang: str, stale: bool) -> str:
 def health_page(s: dict, lang: str, state: dict | None, now: float, still: bool = False) -> str:
     reload = 0 if still else REFRESH
     to, key = ("/health", "start") if still else ("/health?still=1", "stop")
-    link = f'<a class="reload" href="{to}">{_e(t("health.refresh." + key, lang))}</a>'
+    link = f'<a class="reload" href="{to}">{_e(t("dash.refresh." + key, lang))}</a>'
 
     def body_of(content: str) -> str:
         return f"""<main class="wide"><div class="list-head top-head"><h1>
@@ -398,13 +398,13 @@ def health_page(s: dict, lang: str, state: dict | None, now: float, still: bool 
     none_open = f'<p class="hint">{_e(t(none_key, lang))}</p>'
     none_gone = f'<p class="hint">{_e(t("settings.health.none_recovered", lang))}</p>'
     if stale:
-        hero = dashboard.hero("unknown", t("health.hero.unknown", lang),
+        hero = dashboard.hero("unknown", t("dash.hero.unknown", lang),
                               t("settings.health.stale", lang, time=_when(checked)))  # fmt: skip
     elif problems:
         first = "; ".join(_say(p, lang) for p in problems[:3])
-        hero = dashboard.hero("bad", t("health.hero.bad", lang, n=_iso(len(problems))), first)
+        hero = dashboard.hero("bad", t("dash.hero.bad", lang, n=_iso(len(problems))), first)
     else:
-        hero = dashboard.hero("good", t("health.hero.good", lang), t("health.hero.good.text", lang))
+        hero = dashboard.hero("good", t("dash.hero.good", lang), t("dash.hero.good.text", lang))
     history, hours = state.get("history") or [], state.get("hours") or []
     groups = [(name.rsplit(".", 1)[1], t(name, lang)) for name in GROUPS]
     gauges = _optional(dashboard.gauges, parts, lang, stale)
@@ -419,7 +419,7 @@ def health_page(s: dict, lang: str, state: dict | None, now: float, still: bool 
 {week}{charts}{usage}
 <section class="card"><h2>{_e(t("settings.health.recovered", lang))}</h2>
 {'<ul class="events">' + "".join(gone) + "</ul>" if gone else none_gone}</section>
-<h2 class="after">{_e(t("health.details", lang))}</h2>
+<h2 class="after">{_e(t("dash.details", lang))}</h2>
 <div class="statuses">{"".join(cards)}</div>{listed}"""
     return page(lang, t("settings.title", lang), body_of(content), s, "/health", reload)
 

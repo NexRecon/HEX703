@@ -12,15 +12,22 @@ up here at once.
 - **Alert rules per term:** a toggle per alert channel (`alert:<channel>`, the names from
   `deploy/alerts/alert-channels.env`), severity (`severity:<level>`, #17) and minimum score
   (`min-score:N`). Only these rule labels are changed; other labels are left as they are.
-- **Health** tab (#116), for everyone signed in: what the stack monitor (`monitor`, see
-  `services/alerting/README.md`) saw at its last check. One card per check group (containers,
-  connectors, queues, Elasticsearch, disk): OK, problems, or cannot check; the open problems with
-  their severity, alert code (e.g. `H-S2`, once alerted) and start time; the last recoveries.
-  Below them, every watched container and connector with its state and messages waiting, and the
-  last 24 hours of the data disk and the queues (#185); these names are shown to everyone signed in. When the last check is older than 3 check
-  intervals, the page says the monitor may have stopped and every state is shown as unknown; so is
-  a list the monitor could not read. It reads the monitor's `health.json` from its volume, mounted read-only; with the
-  `monitor` profile off it says the monitor has not reported.
+- **Health** tab (#116, #250), for everyone signed in: a dashboard of what the stack monitor (`monitor`, see
+  `services/alerting/README.md`) saw at its last check. It loads itself again each minute ("Stop refreshing"
+  keeps it still; the sign-in still ends at its time).
+  - At a glance: everything works, how many problems are open, or unknown.
+  - Gauges for the PC's CPU, memory and data disk; tiles for the newest backup (age, size, duration, how many
+    are kept), alerts not sent, messages waiting and containers running; the open problems with their
+    severity, alert code (e.g. `H-S2`, once alerted) and start time.
+  - The last 7 days, an hour at a time, for each check group; the last 24 hours of CPU, memory, disk and
+    messages; the containers with the most memory and CPU; the last recoveries. Point at a chart for the
+    numbers of that half hour.
+  - Details: one card per check group, and every watched container and connector with its state (#185);
+    these names are shown to everyone signed in.
+  - When the last check is older than 3 check intervals, the page says the monitor may have stopped and every
+    state is shown as unknown; so is anything the monitor could not read, never as zero.
+  - It reads the monitor's `health.json` from its volume, mounted read-only; with the `monitor` profile off it
+    says the monitor has not reported. Drawn in `dashboard.py` as SVG, with no script and no outside asset.
 - **Setup** tab (#117), for OpenCTI administrators only (users with `BYPASS`; the tab is not
   shown to anyone else, and each action asks OpenCTI again). See "Setup tab" below.
 - English and Arabic (right to left), switch at the top.
