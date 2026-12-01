@@ -262,6 +262,8 @@
   "settings.search.job.running": "جارٍ حفظ منشورات {q} في الخلفية: {done} من {total} حتى الآن. حدّث الصفحة للمتابعة.",
   "settings.search.job.done": "حُفظ في OpenCTI: {done} منشورًا عن {q}، تقرير لكل منشور (المنشورات الموجودة مسبقًا حُدّثت ولم تتكرر).",
   "settings.search.job.failed": "توقف حفظ منشورات {q} بعد {done}: {error}",
+  "settings.error.not_taken": "لم يقبل OpenCTI بعض العناصر، لذا حُفظ ذلك جزئيًا فقط. سجل الإعدادات يذكرها بمعرّفاتها.",
+  "settings.search.job.not_taken": "لم يقبل OpenCTI {n} عنصرًا؛ سجل الإعدادات يذكرها بمعرّفاتها.",
   "settings.search.job.busy": "عملية حفظ ما زالت جارية؛ انتظر حتى تنتهي.",
   "settings.search.job.stopped": "توقف الحفظ لأنك سجّلت الخروج أو لم تعد مسؤولًا",
   "settings.tab.logins": "بيانات الدخول المسرّبة",

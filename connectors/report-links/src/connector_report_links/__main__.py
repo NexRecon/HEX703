@@ -15,7 +15,7 @@ from pathlib import Path
 import pycti
 
 from connector_report_links import links, reports
-from hex_common import countries, settings
+from hex_common import countries, settings, stix_import
 
 log = logging.getLogger("connector_report_links")
 
@@ -74,7 +74,7 @@ def main() -> None:
         if new:
             # update=False: new objects are created; existing ones (a CVE, an observable another
             # source made) are only linked, never overwritten
-            api.stix2.import_bundle_from_json(links.bundle(new), update=False)
+            stix_import.import_bundle(api, links.bundle(new), update=False)  # logs rejections
         for ref in ids:
             api.report.add_stix_object_or_stix_relationship(
                 id=report_id, stixObjectOrStixRelationshipId=ref

@@ -12,7 +12,7 @@ from telethon import TelegramClient
 from telethon.sessions import StringSession
 
 from connector_telegram import chats, collect
-from hex_common import countries, settings, watchlist
+from hex_common import countries, settings, stix_import, watchlist
 
 log = logging.getLogger("connector_telegram")
 
@@ -38,7 +38,7 @@ async def run() -> None:
     client = collect.TextOnly(tg)
 
     def send(bundle_json: str) -> None:
-        api.stix2.import_bundle_from_json(bundle_json, update=True)
+        stix_import.import_bundle(api, bundle_json)  # a rejected object is logged (#189)
 
     while True:
         state = collect.load_state(state_path)

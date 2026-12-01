@@ -13,7 +13,7 @@ import pycti
 
 from connector_leakradar import stix
 from connector_leakradar.client import LeakRadarClient
-from hex_common import settings
+from hex_common import settings, stix_import
 
 log = logging.getLogger("connector_leakradar")
 
@@ -73,7 +73,7 @@ def main() -> None:
     reveal = settings.get("LEAKRADAR_REVEAL_URL", "")  # the settings page's full-post view (#145)
 
     def send(bundle_json: str) -> None:
-        api.stix2.import_bundle_from_json(bundle_json, update=True)
+        stix_import.import_bundle(api, bundle_json)  # a rejected object is logged (#189)
 
     while True:
         since = load_since(state, first_run_days, datetime.now(UTC))

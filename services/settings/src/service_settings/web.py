@@ -27,7 +27,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 from connector_leakradar import stix as lr_stix
 from connector_leakradar.redact import redact, snippet
-from hex_common import inventory
+from hex_common import inventory, stix_import
 from hex_common.i18n import LANGS, t
 from hex_common.watchlist import KINDS, SEVERITIES, WATCH_LABEL
 from service_alerting.channels import ChannelError
@@ -474,6 +474,8 @@ def _job_line(job: dict | None, tx) -> str:
         text, kind = tx("settings.search.job.failed", q=q, done=done, error=job["error"]), "err"
     else:
         text, kind = tx("settings.search.job.done", q=q, done=done), "msg"
+    if job.get("lost"):  # OpenCTI did not take some objects: never shown as a plain success
+        text, kind = text + " " + tx("settings.search.job.not_taken", n=job["lost"]), "err"
     return f'<p class="{kind}">{text}</p>'
 
 
@@ -530,7 +532,8 @@ def save_search(api, key: str, search, reveal: str, job: dict, keep_going=lambda
         posts = [p for p in found["items"] if p.get("id")][: want - job["done"]]
         posts = [leakradar.post(key, str(p["id"])) if p.get("truncated") else p for p in posts]
         reports = [lr_stix.post_report(p, [obs.id], reveal) for p in posts]
-        api.stix2.import_bundle_from_json(lr_stix.bundle([obs, *reports]), update=True)
+        lost = stix_import.import_bundle(api, lr_stix.bundle([obs, *reports]))
+        job["lost"] = job.get("lost", 0) + len(lost)  # shown on the tab (#189)
         job["done"] += len(reports)
         if job["done"] >= want or len(found["items"]) < leakradar.SAVE_PAGE:
             break  # enough, or the last page
@@ -776,7 +779,8 @@ def save_logins(api, key: str, target: str, group: str) -> int:
     kind = unlock.target_kind(target)
     objs = lr_stix.logins_report(target.strip().lower(), group if kind == "domain" else "",
                                  leaks[:LOGIN_SAVE])  # fmt: skip
-    api.stix2.import_bundle_from_json(lr_stix.bundle(objs), update=True)
+    if stix_import.import_bundle(api, lr_stix.bundle(objs)):  # logged with the ids (#189)
+        raise rules.FormError("settings.error.not_taken")
     return min(len(leaks), LOGIN_SAVE)
 
 

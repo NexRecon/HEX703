@@ -262,6 +262,8 @@
   "settings.search.job.running": "Saving posts about {q} in the background: {done} of {total} so far. Refresh to follow.",
   "settings.search.job.done": "Saved to OpenCTI: {done} posts about {q}, one report each (posts already in OpenCTI were updated, not duplicated).",
   "settings.search.job.failed": "Saving posts about {q} stopped after {done}: {error}",
+  "settings.error.not_taken": "OpenCTI did not take some of the objects, so this was only partly saved. The settings log lists them by id.",
+  "settings.search.job.not_taken": "OpenCTI did not take {n} objects; the settings log lists them by id.",
   "settings.search.job.busy": "A save is still running; wait for it to finish.",
   "settings.search.job.stopped": "the save stopped because you signed out or are no longer an admin",
   "settings.tab.logins": "Leaked logins",
