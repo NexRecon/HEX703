@@ -11,14 +11,15 @@
 import re
 from datetime import UTC, datetime, timedelta
 
-from hex_common import textmatch, watchlist
+from hex_common import settings, textmatch, watchlist
 from hex_common.i18n import t
 from service_reporting.layout import Report
 
 _VULNS = """query ReportVulns($filters: FilterGroup, $first: Int) {
   vulnerabilities(first: $first, filters: $filters, orderBy: created, orderMode: desc) {
     pageInfo { globalCount }
-    edges { node { name created x_opencti_cvss_base_score x_opencti_epss_score } }
+    edges { node { name created x_opencti_cvss_base_score x_opencti_epss_score
+                   objectMarking { standard_id } } }
   }
 }"""
 
@@ -30,11 +31,17 @@ _DETAIL = """query ReportVulnsDetail($filters: FilterGroup, $first: Int) {
       x_opencti_cvss_base_score x_opencti_cvss_base_severity x_opencti_cvss_vector_string
       x_opencti_epss_score x_opencti_epss_percentile x_opencti_cisa_kev x_opencti_cwe
       objectLabel { value }
-      externalReferences(first: 5) { edges { node { url } } }
-      notes(first: 10) { edges { node { attribute_abstract content } } }
-      stixCoreRelationships(first: 50) { edges { node { from {
-        ... on IntrusionSet { name } ... on ThreatActor { name }
-        ... on Malware { name } ... on Campaign { name } } } } }
+      objectMarking { standard_id }
+      externalReferences(first: 5) { pageInfo { globalCount } edges { node { url } } }
+      notes(first: 100) { edges { node {
+        attribute_abstract content objectMarking { standard_id } } } }
+      stixCoreRelationships(first: 50, fromTypes: [
+        "Intrusion-Set", "Threat-Actor", "Malware", "Campaign"]) {
+        pageInfo { globalCount }
+        edges { node { objectMarking { standard_id } from {
+          ... on StixCoreObject { objectMarking { standard_id } }
+          ... on IntrusionSet { name } ... on ThreatActor { name }
+          ... on Malware { name } ... on Campaign { name } } } } }
     } }
   }
 }"""
@@ -64,13 +71,16 @@ _SAMPLE_TIER = TIERS["report.vulns.tier3"]  # the most complex tier filter, for 
 _SINCE_2026 = {"key": ["created_at"], "values": ["2026-01-01T00:00:00Z"], "operator": "gte"}
 _SAMPLE_SINCE = {"mode": "and", "filterGroups": [], "filters": [_SINCE_2026]}
 
-_REPORTS = """query ReportMentions($search: String, $filters: FilterGroup) {
-  reports(first: 200, search: $search, filters: $filters, orderBy: published, orderMode: desc) {
+_REPORTS = """query ReportMentions($search: String, $filters: FilterGroup, $after: ID) {
+  reports(first: 200, after: $after, search: $search, filters: $filters,
+          orderBy: published, orderMode: desc) {
+    pageInfo { endCursor hasNextPage }
     edges { node {
-      name published description
-      objects(first: 100, types: ["Vulnerability", "Country"]) { edges { node {
-        ... on Vulnerability { entity_type name x_opencti_cvss_base_score x_opencti_cisa_kev }
-        ... on Country { entity_type name }
+      name published description objectMarking { standard_id }
+      objects(all: true, types: ["Vulnerability", "Country"]) { edges { node {
+        ... on Vulnerability { entity_type name x_opencti_cvss_base_score x_opencti_cisa_kev
+                               objectMarking { standard_id } }
+        ... on Country { entity_type name objectMarking { standard_id } }
       } } }
     } }
   }
@@ -81,13 +91,68 @@ def _day(iso) -> str:
     return (iso or "")[:10]
 
 
-def cisa_action(node: dict) -> dict[str, str]:
-    """The required action, due date and ransomware use from the CVE's CISA KEV note."""
+def _marking(api, contents: list[list[str]]) -> tuple[str, list[str]]:
+    """(footer marking, statements) for what a report shows: one list of marking ids per object.
+
+    The strictest marking of each type (TLP, PAP, ...) wins; an object without a TLP counts as
+    REPORT_MARKING. Statements (copyright lines) have no order, so all of them are kept.
+    """
+    default = settings.get("REPORT_MARKING", "TLP:AMBER")
+    defs = {d["standard_id"]: d for d in api.marking_definition.list(first=500)}
+    used = [[defs[i] for i in ids] for ids in contents]  # an unknown id fails, never a weaker mark
+    found = [d for ds in used for d in ds]
+    extra = []
+    if not used or any(all(d["definition_type"] != "TLP" for d in ds) for ds in used):
+        known = [d for d in defs.values() if d["definition"] == default]
+        found += known
+        extra = [] if known else [default]  # an own text, no OpenCTI marking: shown as it is
+    strictest: dict[str, dict] = {}
+    for d in found:
+        kind = d["definition_type"]
+        if kind != "statement" and (
+            kind not in strictest
+            or (d["x_opencti_order"] or 0) > (strictest[kind]["x_opencti_order"] or 0)
+        ):
+            strictest[kind] = d
+    marks = [strictest[k]["definition"] for k in sorted(strictest, key=lambda k: (k != "TLP", k))]
+    statements = {d["definition"] for d in found if d["definition_type"] == "statement"}
+    return ", ".join(marks + extra), sorted(statements)
+
+
+def _ids(node: dict) -> list[str]:
+    return [m["standard_id"] for m in node.get("objectMarking") or []]
+
+
+def _statements(r: Report, statements: list[str], lang: str) -> None:
+    if statements:
+        r.heading(t("report.statements", lang), 11)
+        for text in statements:
+            r.para(text, 8)
+
+
+def _cisa_note(node: dict) -> dict:
     for e in node.get("notes", {}).get("edges", []):
         if e["node"].get("attribute_abstract") == CISA_NOTE:
-            found = (_FIELD.match(line) for line in (e["node"].get("content") or "").splitlines())
-            return {_CISA_FIELDS[m[1]]: m[2] for m in found if m and m[1] in _CISA_FIELDS}
+            return e["node"]
     return {}
+
+
+def _threats(node: dict) -> list[dict]:
+    """The linked threats' relationships whose other end we show by name."""
+    edges = node.get("stixCoreRelationships", {}).get("edges", [])
+    return [e["node"] for e in edges if (e["node"].get("from") or {}).get("name")]
+
+
+def _shown(conn: dict, lang: str) -> str:
+    """ "5 of 9 shown" when a connection holds more than was read, else ""."""
+    total, shown = conn.get("pageInfo", {}).get("globalCount", 0), len(conn.get("edges", []))
+    return t("report.shown", lang, shown=shown, total=total) if total > shown else ""
+
+
+def cisa_action(node: dict) -> dict[str, str]:
+    """The required action, due date and ransomware use from the CVE's CISA KEV note."""
+    found = (_FIELD.match(x) for x in (_cisa_note(node).get("content") or "").splitlines())
+    return {_CISA_FIELDS[m[1]]: m[2] for m in found if m and m[1] in _CISA_FIELDS}
 
 
 def _detail(r: Report, n: dict, lang: str) -> None:
@@ -110,11 +175,10 @@ def _detail(r: Report, n: dict, lang: str) -> None:
     r.row(t("report.detail.cwe", lang), ", ".join(n.get("x_opencti_cwe") or []))
     labels = {x["value"] for x in n.get("objectLabel") or []}
     r.row(t("report.detail.exploit", lang), yes_no(EXPLOIT_LABEL in labels))
-    sources = [
-        e["node"].get("from") or {} for e in n.get("stixCoreRelationships", {}).get("edges", [])
-    ]
-    threats = sorted({f["name"] for f in sources if f.get("name")})
-    r.row(t("report.detail.threats", lang), ", ".join(threats))
+    threats = ", ".join(sorted({x["from"]["name"] for x in _threats(n)}))
+    if more := _shown(n.get("stixCoreRelationships", {}), lang):
+        threats += f" ({more})"
+    r.row(t("report.detail.threats", lang), threats)
     r.row(t("report.col.added", lang), _day(n.get("created")))
     text = (n.get("description") or "").strip()
     if text:
@@ -122,15 +186,25 @@ def _detail(r: Report, n: dict, lang: str) -> None:
     for e in n.get("externalReferences", {}).get("edges", []):
         if e["node"].get("url"):
             r.para(e["node"]["url"], 8)
+    if more := _shown(n.get("externalReferences", {}), lang):
+        r.para(f"{t('report.detail.links', lang)}: {more}", 8)
 
 
 def vulnerabilities(api, lang: str, top: int, detail: bool = False) -> Report:
-    r = Report(t("report.vulns.title", lang), lang)
-    r.heading(t("report.vulns.title", lang), 16)
-    r.para(t("report.vulns.intro", lang))
     query = _DETAIL if detail else _VULNS
     pages = {k: api.query(query, {"filters": f, "first": top})["data"]["vulnerabilities"]
              for k, f in TIERS.items()}  # fmt: skip
+    contents = []
+    for n in (e["node"] for page in pages.values() for e in page["edges"]):
+        contents.append(_ids(n))
+        if note := _cisa_note(n):
+            contents.append(_ids(note))
+        for rel in _threats(n):
+            contents += [_ids(rel), _ids(rel["from"])]
+    marking, statements = _marking(api, contents)
+    r = Report(t("report.vulns.title", lang), marking, lang)
+    r.heading(t("report.vulns.title", lang), 16)
+    r.para(t("report.vulns.intro", lang))
     for k, page in pages.items():
         r.row(t(k, lang), page["pageInfo"]["globalCount"], label_w=120)
     heads = [t("report.col.cve", lang), t("report.col.cvss", lang),
@@ -155,25 +229,34 @@ def vulnerabilities(api, lang: str, top: int, detail: bool = False) -> Report:
             for n in nodes
         ]
         r.table(heads, rows, [50, 30, 30, 40])
+    _statements(r, statements, lang)
     return r
 
 
 def asset(api, value: str, lang: str, days: int) -> Report:
     terms = [x for x in watchlist.read(api) if x.value.lower() == value.lower()]
     term = terms[0] if terms else watchlist.Term("keyword", value)
-    r = Report(t("report.asset.title", lang, term=term.value), lang)
-    r.heading(t("report.asset.title", lang, term=term.value), 16)
     since = (datetime.now(UTC) - timedelta(days=days)).isoformat()
     flt = {"mode": "and", "filterGroups": [],
            "filters": [{"key": ["created_at"], "values": [since], "operator": "gte"}]}  # fmt: skip
-    found = api.query(_REPORTS, {"search": value, "filters": flt})["data"]["reports"]["edges"]
-    nodes = [e["node"] for e in found]
+    nodes, after = [], None
+    while True:
+        page = api.query(_REPORTS, {"search": value, "filters": flt, "after": after})["data"]
+        nodes += [e["node"] for e in page["reports"]["edges"]]
+        if not page["reports"]["pageInfo"]["hasNextPage"]:
+            break
+        after = page["reports"]["pageInfo"]["endCursor"]
     named = [
         n for n in nodes if textmatch.hits(f"{n['name']}\n{n.get('description') or ''}", [term])
     ]
     linked = [o["node"] for n in named for o in n["objects"]["edges"] if o["node"]]
     cves = {o["name"]: o for o in linked if o.get("entity_type") == "Vulnerability"}
     places = sorted({o["name"] for o in linked if o.get("entity_type") == "Country"})
+    contents = [list(x.markings) for x in terms or [term]] + [_ids(n) for n in named]
+    contents += [_ids(o) for o in linked if o.get("name")]
+    marking, statements = _marking(api, contents)
+    r = Report(t("report.asset.title", lang, term=term.value), marking, lang)
+    r.heading(t("report.asset.title", lang, term=term.value), 16)
     r.row(t("report.asset.term", lang), f"{t('report.kind.' + term.kind, lang)}: {term.value}")
     r.row(t("report.asset.on_watchlist", lang), t("report.yes" if terms else "report.no", lang))
     r.row(t("report.asset.alerts", lang), ", ".join(sorted(term.alerts)))
@@ -192,4 +275,5 @@ def asset(api, value: str, lang: str, days: int) -> Report:
     ]  # fmt: skip
     r.table([t("report.col.cve", lang), t("report.col.cvss", lang), t("report.col.kev", lang)],
             rows, [60, 40, 40])  # fmt: skip
+    _statements(r, statements, lang)
     return r

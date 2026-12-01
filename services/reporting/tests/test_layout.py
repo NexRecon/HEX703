@@ -2,7 +2,7 @@ from service_reporting.layout import Report
 
 
 def test_report_renders_a_pdf_with_arabic_text_and_page_numbers(tmp_path):
-    r = Report("Test report")
+    r = Report("Test report", "TLP:GREEN")
     r.heading("Heading \u0633\u0648\u0631\u064a\u0627")
     r.row("Empty value", "")
     r.para("hash " + "a" * 64)  # a long value wraps by character
@@ -13,7 +13,7 @@ def test_report_renders_a_pdf_with_arabic_text_and_page_numbers(tmp_path):
 
 
 def test_empty_table_says_nothing_found(tmp_path):
-    r = Report("Empty")
+    r = Report("Empty", "TLP:GREEN")
     calls = []
     r.para = calls.append
     r.table(["A"], [], [40])
@@ -21,7 +21,7 @@ def test_empty_table_says_nothing_found(tmp_path):
 
 
 def test_arabic_report_is_laid_out_right_to_left(tmp_path):
-    r = Report("\u062a\u0642\u0631\u064a\u0631", lang="ar")
+    r = Report("\u062a\u0642\u0631\u064a\u0631", "TLP:GREEN", lang="ar")
     assert r.rtl and r.align == "R"
     assert r.pdf.text_shaping["direction"].value == "RTL"
     seen = {}
@@ -46,7 +46,7 @@ def test_arabic_report_is_laid_out_right_to_left(tmp_path):
 
 
 def test_arabic_row_puts_the_label_at_the_right_margin():
-    r = Report("x", lang="ar")
+    r = Report("x", "TLP:GREEN", lang="ar")
     at = []
     cell = r.pdf.cell
     r.pdf.cell = lambda *a, **k: (at.append(r.pdf.get_x()), cell(*a, **k))[1]
@@ -55,7 +55,7 @@ def test_arabic_row_puts_the_label_at_the_right_margin():
 
 
 def test_row_wraps_by_word_unless_a_word_is_too_long():
-    r = Report("x")
+    r = Report("x", "TLP:GREEN")
     modes = []
     multi = r.pdf.multi_cell
     r.pdf.multi_cell = lambda *a, **k: (modes.append(k["wrapmode"]), multi(*a, **k))[1]
