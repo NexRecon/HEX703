@@ -43,6 +43,7 @@ flock -n 9 || { echo "another backup or restore of $project is running" >&2; exi
 up=$("${compose[@]}" ps --services --status running)
 mapfile -t running < <(grep . <<<"$up" || true)
 
+started=$SECONDS
 ts=$(date -u +%Y%m%dT%H%M%SZ)
 partial="$dir/.partial-$ts"
 mkdir "$partial"
@@ -69,6 +70,15 @@ cp -a "$deploy/secrets" "$partial/secrets" # -a: owners stay, the services read 
 [ ! -d "$deploy/alerts" ] || cp -a "$deploy/alerts" "$partial/alerts" # who gets alerts (#191)
 mv "$partial" "$dir/$ts"
 echo "backup written: $dir/$ts"
+# For the Health page (#250): when, how big, how long. Never the reason a good backup fails.
+if docker volume inspect "${project}_monitorstate" >/dev/null 2>&1; then
+  jq -nc --arg at "$ts" --argjson bytes "$(du -sb "$dir/$ts" | cut -f1)" --argjson seconds "$((SECONDS - started))" \
+    --argjson kept "$(find "$dir" -mindepth 1 -maxdepth 1 -type d -name '20*Z' | wc -l)" \
+    '{at: ($at | strptime("%Y%m%dT%H%M%SZ") | mktime), bytes: $bytes, seconds: $seconds, kept: $kept}' |
+    timeout 60 docker run --rm -i -v "${project}_monitorstate:/v" busybox:1.37.0 \
+      sh -c 'cat >/v/backup.json.new && chmod 644 /v/backup.json.new && mv /v/backup.json.new /v/backup.json' ||
+    echo "note: the Health page was not told of this backup" >&2
+fi
 
 # Keep the newest $keep complete backups; leftovers of failed runs go too.
 find "$dir" -mindepth 1 -maxdepth 1 -type d -name '.partial-*' -exec rm -rf {} +

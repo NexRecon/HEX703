@@ -234,10 +234,18 @@ sleep 1
 HEX_LOCK_WAIT=5 flock "$HEX_STACK_LOCK" "$here/backup.sh" >/dev/null || fail "backup under the caller's stack lock failed"
 
 # #218: a restore turns LeakRadar spending off (the restored ledger may predate what was spent)
-sed -i 's|volumes: \["data:/data"\]|volumes: ["data:/data", "settingsstate:/s"]|; s|^  data:$|  data:\n  settingsstate:|' "$d/docker-compose.yml"
+sed -i 's|volumes: \["data:/data"\]|volumes: ["data:/data", "settingsstate:/s", "monitorstate:/m"]|; s|^  data:$|  data:\n  settingsstate:\n  monitorstate:|' "$d/docker-compose.yml"
 "${c[@]}" up -d >/dev/null
 "${c[@]}" exec -T app sh -c 'echo "{\"daily_cap\": 50}" > /s/leakradar-spend.json && chown 1234:1234 /s/leakradar-spend.json && chmod 600 /s/leakradar-spend.json'
 sleep 1; "$here/backup.sh" >/dev/null; b=$(newest)
+# #250: the Health page is told when, how big, how long, how many; the backup never fails for it
+told() { "${c[@]}" exec -T app cat /m/backup.json; }
+[ "$(told | jq -r '.at | strftime("%Y%m%dT%H%M%SZ")')" = "$(basename "$b")" ] || fail "backup.json: $(told)"
+told | jq -e '.bytes > 100 and .seconds >= 0 and .kept == 2' >/dev/null || fail "backup.json: $(told)"
+first=$(told)
+sleep 1; PATH="$(broken -i):$PATH" "$here/backup.sh" >/dev/null 2>"$t/err" || fail "a backup failed because the Health page was not told"
+grep -q 'was not told' "$t/err" && [ "$(told)" = "$first" ] || fail "not told, and not said: $(cat "$t/err")"
+b=$(newest)
 out=$("$here/restore.sh" "$b" --yes 2>&1) || fail "restore with a settings volume failed: $out"
 grep -q 'LeakRadar daily cap set to 0' <<<"$out" || fail "the cap reset was not reported: $out"
 [ "$("${c[@]}" exec -T app cat /s/leakradar-spend.json)" = '{"daily_cap": 0}' ] || fail "a restore kept the LeakRadar cap"

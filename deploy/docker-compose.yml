@@ -427,14 +427,14 @@ services:
       opencti:
         condition: service_healthy
 
-  docker-proxy: # Docker API for the monitor (#21): the container list and nothing else
+  docker-proxy: # Docker API for the monitor (#21): the container list and their CPU and memory (#250), nothing else
     image: tecnativa/docker-socket-proxy:v0.5.0
     profiles: [monitor]
     logging: *logging
     restart: always
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
-      # our rules replace the image's: GET /containers/json only, everything else 403
+      # our rules replace the image's: the list and the numbers, everything else 403
       - ./docker-proxy.cfg:/usr/local/etc/haproxy/haproxy.cfg.template:ro
     networks: [dockerapi] # only the monitor can reach it
 
@@ -462,11 +462,14 @@ services:
       - MONITOR_FAILS_BEFORE_ALERT=${MONITOR_FAILS_BEFORE_ALERT:?}
       - MONITOR_QUEUE_MAX=${MONITOR_QUEUE_MAX:?}
       - MONITOR_DISK_MAX_PERCENT=${MONITOR_DISK_MAX_PERCENT:?}
+      - MONITOR_BACKUP_MAX_HOURS=${MONITOR_BACKUP_MAX_HOURS:-26} # 0: backups are not watched (#250)
+      - MONITOR_OUTBOX_FILE=/alerting/outbox.json # alerts not sent yet: counted, never shown
       - TELEGRAM_BOT_TOKEN_FILE=/run/secrets/telegram_alerting_bot_token
       - ALERT_LANG=${ALERT_LANG:?}
       - ALERT_MAX_PER_MINUTE=${ALERT_MAX_PER_MINUTE:?}
     volumes:
-      - monitorstate:/state # its alert code numbers (#17), so a restart never reuses one; health.json for the settings page (#116)
+      - monitorstate:/state # its alert code numbers (#17), so a restart never reuses one; health.json for the settings page (#116), backup.json from backup.sh (#250)
+      - alertingstate:/alerting:ro # only outbox.json is read (#250)
       - type: bind # who gets alerts: ALERT_CHANNEL_<NAME>=... (see alert-channels.env.example);
         source: ./alerts # its folder, not the file: an edit that replaces the file is seen too
         target: /alerts
