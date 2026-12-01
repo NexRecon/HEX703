@@ -38,6 +38,7 @@ own OpenCTI user, never the admin token: `deploy/connector-user.sh` creates it (
 | Profile | What it adds | Files and settings |
 |---|---|---|
 | `telegram` | Messages naming a watchlist term in the Telegram chats listed in OpenCTI, text only (`connectors/telegram/README.md`) | `secrets/telegram_api_hash`, `secrets/telegram_session` (login step in the README), `secrets/connector_telegram_token` (`deploy/connector-user.sh telegram telegram asset-match`); `TELEGRAM_API_ID`, `TELEGRAM_POLL_SECONDS`, `TELEGRAM_FIRST_RUN_MESSAGES` in `.env` |
+| `leakradar` | LeakRadar leak alerts and dark web monitor findings as Reports, and Enrichment > LeakRadar dark web on demand (`connectors/leakradar/README.md`) | `secrets/leakradar_token` (by hand), `secrets/connector_leakradar_token` (`deploy/connector-user.sh leakradar leakradar dark-web`), `secrets/connector_leakradar-darkweb.env` (`deploy/connector-user.sh --official leakradar-darkweb`); `LEAKRADAR_*` in `.env` |
 
 | `nvd-kev` | NVD details (CVSS v3/v2, CWE, advisory links) for CISA KEV CVEs that have none, and CISA's required action, due date and ransomware use as a Note on each KEV CVE (#75), and the label `exploit-public` plus a note of links on CVEs whose NVD references are tagged Exploit (#76), daily (`connectors/nvd-kev/README.md`) | `secrets/connector_nvd-kev_token` (`deploy/connector-user.sh --confidence 100 nvd-kev exploit-public`), `secrets/nvd_api_key` (the `cve.env` key, raw); `NVD_KEV_INTERVAL_HOURS`, `NVD_EXPLOIT_FIRST_RUN_DAYS` in `.env` |
 
@@ -49,7 +50,8 @@ own OpenCTI user, never the admin token: `deploy/connector-user.sh` creates it (
 
 | `reporting` | Our service (`services/reporting`): PDF reports (vulnerability priorities, an asset), run on demand with `docker compose run --rm reporting ...` | `secrets/connector_reporting_token` (`deploy/connector-user.sh reporting`); `REPORT_LANG`, `REPORT_TOP`, `REPORT_DETAIL_TOP`, `REPORT_DAYS`, `REPORT_MARKING` in `.env` |
 
-After pulling a change to our connectors' code: `sudo docker compose -f deploy/docker-compose.yml up -d --build`.
+After a change to our connectors' code is merged, deploy it with the steps in
+[START-HERE.md](START-HERE.md), Working on the production PC (under the stack lock).
 
 Keys: NVD at nvd.nist.gov/developers/request-an-api-key, OTX in the OTX account settings,
 VirusTotal in the account's API key page. Put the real value in the file with an editor;

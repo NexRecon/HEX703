@@ -1,6 +1,6 @@
 # Start here
 
-For a new contributor (human or AI agent). State as of 2026-11-30; live status is on the
+For a new contributor (human or AI agent). State as of 2026-12-01; live status is on the
 **HEX703** project board.
 
 ## Read, in this order
@@ -16,14 +16,14 @@ For a new contributor (human or AI agent). State as of 2026-11-30; live status i
 
 | Part | What it does | State |
 |---|---|---|
-| OpenCTI core, `deploy/` | Pinned stack, backup, restore, retention, one-click update | Works; open bugs #191, #192 |
+| OpenCTI core, `deploy/` | Pinned stack, backup, restore, retention, one-click update | Works |
 | Official connectors | MITRE, CISA KEV, EPSS, CVE, OTX, VirusTotal, ransomware, datasets | Works |
-| `connectors/leakradar` | Leak alerts, dark web posts, Enrichment > LeakRadar dark web | Works; open bugs #188, #201 |
-| `connectors/telegram` | Text of listed chats that match the watchlist | Works; open bugs #199 |
-| `connectors/nvd-kev`, `connectors/report-links` | CVE details; links CVEs and countries named in RSS reports | Works; open bugs #200 |
-| `services/settings` | Watchlist, Health; for admins Setup, Search, Leaked logins, Upgrade | Works; see #198 |
-| `services/alerting` | Alerts on OpenCTI's live stream, sent to Telegram | Works; open bugs #190. Slack and email are not built (#106) |
-| `services/reporting` | PDF reports in English and Arabic, from the command line | Works; open bugs #194 |
+| `connectors/leakradar` | Leak alerts, dark web posts, Enrichment > LeakRadar dark web | Works |
+| `connectors/telegram` | Text of listed chats that match the watchlist | Works |
+| `connectors/nvd-kev`, `connectors/report-links` | CVE details; links CVEs and countries named in RSS reports | Works |
+| `services/settings` | Watchlist, Health; Search and Leaked logins by OpenCTI group (#195); for admins Setup, Upgrade | Works |
+| `services/alerting` | Alerts on OpenCTI's live stream, sent to Telegram | Works. Slack and email are not built (#106) |
+| `services/reporting` | PDF reports in English and Arabic, from the command line | Works |
 | `compat/` | Checks our OpenCTI API use against the pinned and the newest release | Works, weekly and on PRs that touch its paths (#205) |
 
 Not built: asset scoring (#12), CVE alert rules (#31), TLS (#20), live job status (#184),
@@ -33,7 +33,7 @@ real Health monitoring (#185).
 
 - **LeakRadar points are money.** Unlocks spend them within the daily cap, after a confirm step
   (#187); a restore sets the cap back to 0 (#218). Changing the cap needs the owner's OK. Only `services/settings/src/service_settings/unlock.py` may spend.
-- **Do not run a restore** on a machine that matters before #191 is done.
+- **A restore replaces all data.** Only with the owner's OK for that restore (below).
 - **A one-click update runs `main` as root** on the server (#22, #192): review `deploy/**` with care.
 - **Stored leak data holds real passwords** (D13). Never paste it, logs or screenshots anywhere.
 - **Real secrets** are in `deploy/secrets/` (gitignored). Never open, print or commit them.
@@ -79,11 +79,12 @@ update) run scripts from the live copy.
       docker compose -f deploy/docker-compose.yml up -d --no-deps --wait --wait-timeout 300 <services>'
    ```
 
-   - Two pairs share an image, so always name both: `alerting monitor`, and
+   - Two pairs share an image, so name both when both run: `alerting monitor`, and
      `connector-leakradar connector-leakradar-darkweb`.
    - `reporting` runs on demand: build it, never `up` it.
    - A change in `libs/`, `locales/` or `uv.lock` affects every service whose image copies it.
-4. After a minute, `docker compose ps` must show them up and not restarting, and their logs no errors.
+4. After a minute, `sudo docker compose -f deploy/docker-compose.yml ps <services>` must show them up and
+   not restarting, and their logs no errors.
    Comment the result on the issue. If something fails, stop and fix it with a new PR; never edit the
    live copy or a container.
 
@@ -96,14 +97,6 @@ OpenCTI data, changing the points cap, unlocking logins.
 ## What to work on
 
 [#210](https://github.com/HEX-TEAM703/HEX703/issues/210) lists every finding of the 2026-11-30
-review. Take the labels in order: `priority:H`, then `priority:M`, then `priority:L`. The first picks below
-may break that order, so a newcomer can start small.
-
-| Good first picks | Why |
-|---|---|
-| #188 malformed links (H) | small, mostly one function, clear tests |
-| #194 PDF markings (H) | one service, visible result |
-| #200 NVD incomplete passes (M) | small; two connectors, so one PR each |
-| #183 save progress (M) | one service, visible result; read #184 first |
-
-Leave `needs-decision` issues until the owner decides. One issue, one branch, one PR, one lane.
+review. Take the labels in order: `priority:H`, then `priority:M`, then `priority:L`. Skip an issue
+that carries someone's `wip:<name>` label, and leave `needs-decision` issues until the owner decides.
+One issue, one branch, one PR, one lane.
