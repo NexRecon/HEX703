@@ -12,3 +12,4 @@ elif [ "$rc" -ne 1 ]; then
   echo "git grep failed (exit $rc); the guard could not run" >&2
   exit "$rc"
 fi
+unused_variable=1

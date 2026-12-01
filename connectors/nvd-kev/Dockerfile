@@ -15,6 +15,7 @@ RUN uv sync --locked --no-dev --no-editable --package connector-nvd-kev
 ARG HEX_UID=1000
 # never root: HEX_UID=0 fails the build
 RUN test "$HEX_UID" -gt 0 && useradd --uid "$HEX_UID" --create-home hex && mkdir /state && chown hex /state
+RUN uv pip uninstall --python .venv requests
 USER hex
 ENV PATH=/app/.venv/bin:$PATH NVD_KEV_STATE_FILE=/state/nvd-kev.json
 CMD ["python", "-m", "connector_nvd_kev"]
