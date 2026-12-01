@@ -31,6 +31,10 @@ the work order are in [#210](https://github.com/HEX-TEAM703/HEX703/issues/210).
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | the map: components, lanes, environments |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | why things are the way they are |
 | [docs/setup.md](docs/setup.md) | set up a new machine, every step done by hand, in order |
+| [docs/admin-guide.md](docs/admin-guide.md) | administrators: daily checks, people and rights, changing the server |
+| [docs/analyst-guide.md](docs/analyst-guide.md) | analysts: dashboards, alerts, watchlist, leaks |
+| [docs/data-flow.md](docs/data-flow.md) | where data comes from, where it is kept, what leaves the machine |
+| [docs/troubleshooting.md](docs/troubleshooting.md) | symptom, then what to check |
 | [docs/runbook.md](docs/runbook.md) | start, stop, log in, upgrade the stack |
 | [docs/watchlist.md](docs/watchlist.md) | add what HEX703 watches, and alert rules |
 | [docs/SECRETS.md](docs/SECRETS.md) | every secret file: who reads it, how to get it |

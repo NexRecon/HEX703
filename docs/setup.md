@@ -25,8 +25,9 @@ sudo apt install -y gh && gh auth login   # GitHub.com, HTTPS, log in with a bro
 git clone https://github.com/HEX-TEAM703/HEX703.git ~/HEX703 && cd ~/HEX703
 ```
 
-An update later is `git pull`, then
-`sudo docker compose -f deploy/docker-compose.yml up -d --build` (rebuilds our images). A machine that must hold no
+To update later, follow the deploy steps in [START-HERE.md](START-HERE.md), Working on the
+production PC: review, fast-forward, then build and start the changed services under the stack
+lock. A machine that must hold no
 GitHub login can get `main` as a bundle from one that has the repo instead:
 `git bundle create /tmp/hex703.bundle main`, copy it over with `scp`, then
 `git clone -b main /tmp/hex703.bundle ~/HEX703` (update: `git pull /tmp/hex703.bundle main`).
@@ -136,7 +137,26 @@ Add `alerting` and `settings` to `COMPOSE_PROFILES` and run
 bot token (from @BotFather), send a test, restart alerting and monitor
 ([services/settings/README.md](../services/settings/README.md)).
 
-## 9. Stack monitor
+## 9. LeakRadar (leak alerts and dark web)
+
+Only if the company uses LeakRadar ([connectors/leakradar/README.md](../connectors/leakradar/README.md)).
+The key goes into the file from step 8 by hand, in an editor; LeakRadar points are money, and
+nothing here spends them.
+
+```bash
+nano deploy/secrets/leakradar_token                      # the LeakRadar key, nothing else
+deploy/connector-user.sh leakradar leakradar dark-web    # its user, and the leakradar and dark-web labels
+deploy/connector-user.sh --official leakradar-darkweb    # Enrichment > LeakRadar dark web
+```
+
+Add `leakradar` to `COMPOSE_PROFILES` (it runs both LeakRadar services), run
+`sudo docker compose -f deploy/docker-compose.yml up -d`, then restart `connector-leakradar`
+from the settings page's Setup tab after a key change. On the Setup tab an admin also manages
+the LeakRadar monitors. Who may search, see and unlock is set by OpenCTI groups
+([admin-guide.md](admin-guide.md), People and rights); unlocking stays off while the daily
+cap is 0, its default.
+
+## 10. Stack monitor
 
 Set `MONITOR_CHANNELS` in `deploy/.env` (channel names from step 8) and add `monitor` to
 `COMPOSE_PROFILES`, then `sudo docker compose -f deploy/docker-compose.yml up -d`.
@@ -144,14 +164,14 @@ Test: stop one connector; within about 3 minutes `HEALTH ALERT` shows in
 `sudo docker compose -f deploy/docker-compose.yml logs monitor` and in the settings page's
 Health tab.
 
-## 10. Alerts under OpenCTI's bell (each analyst, once)
+## 11. Alerts under OpenCTI's bell (each analyst, once)
 
 In OpenCTI: your profile (top right) > Notifications > Triggers > **Create a live trigger**:
 entity type **Note**, label **hex-alert**, event **creation**, notifier "User interface"
 (and "Default mailer" if OpenCTI's email is set up). New alerts then appear under the bell
 icon, with a link.
 
-## 11. Backups and maintenance
+## 12. Backups and maintenance
 
 Install the nightly backup and retention timers: [runbook.md](runbook.md), Backup, Alerts
 and Retention.

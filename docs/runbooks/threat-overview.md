@@ -30,7 +30,7 @@ From the top:
 
 | Panel | Data |
 |---|---|
-| HEX703 tools | Links to the settings page: dark web Search, Watchlist and alert rules, Setup (alerts, LeakRadar watches), Health. The links use `http://127.0.0.1:8090`; edit the text widget if people reach the settings page at another address |
+| HEX703 tools | Links to the settings page, each with who may open it: Watchlist and alert rules and Health (everyone), dark web Search (group `HEX703 Search`), Setup (alerts, LeakRadar watches; admins). The links use `http://127.0.0.1:8090`; edit the text widget if people reach the settings page at another address |
 | Counts | Intrusion sets, malware, reports, indicators, known-exploited CVEs, HEX703 alerts (Notes labelled `hex-alert`), each with its 24-hour change |
 | How to read | One line: "last 3 months" counts by when data was added to OpenCTI (see Known limits) |
 | Most active threats / targeted victims / active malware | `targets` and `uses` relationships of the last 3 months, by source or target (bars, polar chart) |
@@ -39,7 +39,7 @@ From the top:
 | ATT&CK techniques, most active threats (list), indicator types, KEV by severity | `uses` to attack patterns; threats by relationship count; indicators by observable type; CISA KEV CVEs by CVSS severity |
 | Latest HEX703 alerts | Alert notes, newest first |
 | Syria and its neighbours | Reports naming Syria (and those from Telegram), KEV CVEs named with Syria, threat links to Syria and its neighbours (Iraq, Israel, Jordan, Lebanon, Palestine, Saudi Arabia, Turkey, Iran, and the Middle East region), those threats and their techniques, and the watchlist terms (`hex-watch`) |
-| Leaks (LeakRadar) | Count of dark web findings (Reports labelled `dark-web`: dark web monitor alerts and Enrichment > LeakRadar dark web searches), count of all LeakRadar alerts (`leakradar`), and the newest dark web findings. Each finding's Report lists the posts as found (D13) with a *full post* link to the Settings reveal page (admins) |
+| Leaks (LeakRadar) | Count of dark web findings (Reports labelled `dark-web`: dark web monitor alerts and Enrichment > LeakRadar dark web searches), count of all LeakRadar alerts (`leakradar`), and the newest dark web findings. Each finding's Report lists the posts as found (D13) with a *full post* link to the settings page's reveal page (group `HEX703 Reveal`) |
 
 Names in the lists and rows in the tables open their OpenCTI page; bars and chart segments
 do not (OpenCTI's charts are not clickable).
