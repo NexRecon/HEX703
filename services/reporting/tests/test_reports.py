@@ -184,9 +184,9 @@ class DetailApi(Api):
                                           "content": "**Due date:** no"}},
                                 {"node": {"attribute_abstract": "CISA KEV: required action",
                                           "content": KEV_NOTE, "objectMarking": []}}]},
-            "stixCoreRelationships": {"edges": [{"node": {"objectMarking": [], "from": {"name": "APT-X",
-                                                                              "objectMarking": []}}},
-                                                {"node": {"from": {}}}, {"node": {"from": None}}]},
+            "stixCoreRelationships": {"edges": [
+                {"node": {"objectMarking": [], "from": {"name": "APT-X", "objectMarking": []}}},
+                {"node": {"from": {}}}, {"node": {"from": None}}]},
         }  # fmt: skip
         bare = {
             "name": "CVE-2026-2",
