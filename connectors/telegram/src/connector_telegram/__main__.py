@@ -37,8 +37,8 @@ async def run() -> None:
         raise settings.SettingsError("TELEGRAM_SESSION is not logged in; run the login step")
     client = collect.TextOnly(tg)
 
-    def send(bundle_json: str) -> None:
-        stix_import.import_bundle(api, bundle_json)  # a rejected object is logged (#189)
+    def send(bundle_json: str) -> list[str]:
+        return stix_import.import_bundle(api, bundle_json)  # -> what OpenCTI did not take (#189)
 
     while True:
         state = collect.load_state(state_path)

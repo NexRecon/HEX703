@@ -315,5 +315,7 @@
   "settings.logins.error.off": "Spending is off: set a daily cap first.",
   "settings.logins.error.over_cap": "That would go over today's points cap.",
   "settings.logins.error.points": "Not enough points left for that many.",
-  "settings.logins.error.ledger": "The spending ledger has a line that cannot be read, so unlocking is stopped. An admin can set the unreadable lines aside below."
+  "settings.logins.error.ledger": "The spending ledger has a line that cannot be read, so unlocking is stopped. An admin can set the unreadable lines aside below.",
+  "telegram.problem.abstract": "Telegram collector: problem with the chat {chat}",
+  "telegram.problem.content": "Since {since} the Telegram collector cannot read the chat {chat} ({ref}), or OpenCTI does not take its messages: {why}. It keeps trying on every pass. If the chat is gone or its name belongs to another chat, correct or remove the Channel."
 }

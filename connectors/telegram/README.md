@@ -45,6 +45,29 @@ country.
 - No stemming beyond that: add other word forms you care about as their own watchlist
   terms. `tests/test_match.py` lists what matches and what must not.
 
+## When something fails
+
+- **Chats are independent:** one that cannot be read, or whose messages cannot be imported,
+  never stops the others.
+- **A message OpenCTI does not take** is logged as an error and tried again on every pass until
+  it is taken (or deleted in Telegram, which is logged); newer messages go on meanwhile.
+- **A lost chat** (gone, banned, no longer a member, name not found) is logged as an error on
+  every pass. After 3 passes in a row its Channel gets one Note, labelled `hex-alert` and
+  `sev:medium`, so the analysts' alert trigger shows it (`services/alerting/README.md`). Refused
+  messages are noted the same way. There is no Note while Telegram itself is unreachable or
+  limits the account. Recovery is only logged.
+- **Renames:** from its first pass on, a chat is known by its Telegram id: it is still read
+  under its old listed name, and listing the new name goes on where the old one stopped. When
+  a message arrives under a new name, a warning is logged; the Report's link uses the new
+  name, its own name the listed one.
+- **The listed name now belongs to another chat:** that one is not read. If it is the one you
+  want, take the `hex-telegram` label off the Channel for one pass, then set it again.
+
+Known limits: edits and deletions of messages already read are not seen (a Report keeps the
+text as first read; seeing them needs a re-read of old messages or Telegram's update stream).
+A Report's name is the message's link, because its id comes from that name. List a chat in one
+Channel only: two Channels of one chat share one position.
+
 ## Security notes
 
 - **Account:** use a dedicated company Telegram account on a company phone number, never a
@@ -57,9 +80,13 @@ country.
 - **Rate limits:** one pass every `TELEGRAM_POLL_SECONDS` (5 minutes by default), only
   messages newer than the last one read. Telethon waits out Telegram's flood limits by
   itself; keep the list of chats and the poll rate modest, or Telegram may limit the account.
-- **What is stored:** in OpenCTI, the full text of matching messages (it can hold personal
-  data and leaked details; OpenCTI's access rules and retention apply). On disk, only the
-  state file: the newest message id per chat, no text.
+- **What is stored:** in OpenCTI, the full, unredacted text of matching messages (it can hold
+  personal data and leaked details; OpenCTI's access rules and retention apply). Reports and
+  problem Notes are **TLP:AMBER**, like LeakRadar's findings: even when the chat is public, they
+  say what is on our watchlist. Reports imported before this marking keep having none. CVEs
+  are public and stay unmarked. On disk, only the state file, no text: per chat the newest
+  message id, its Telegram id and access hash (useless without the session), the ids of
+  messages to retry and since when it fails.
 
 ## Setup
 
@@ -117,7 +144,7 @@ uv run python -m connector_telegram
 | `TELEGRAM_SESSION_FILE` | — | file with the session written by the login step |
 | `TELEGRAM_POLL_SECONDS` | `300` | pause between passes |
 | `TELEGRAM_FIRST_RUN_MESSAGES` | `200` | newest messages read from a chat seen for the first time |
-| `TELEGRAM_STATE_FILE` | `telegram-state.json` | newest message id read per chat |
+| `TELEGRAM_STATE_FILE` | `telegram-state.json` | newest message id read per chat, what to retry |
 
 The watchlist and the chat list are read again on every pass, so changes in OpenCTI apply
 without a restart.
