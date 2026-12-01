@@ -1,5 +1,6 @@
 import json
 
+from service_alerting import vitals
 from service_alerting.health import (
     Tracker,
     check,
@@ -193,6 +194,7 @@ def test_main_starts_even_when_opencti_is_down(monkeypatch, tmp_path):
     monkeypatch.setattr(health.time, "sleep", stop)
     monkeypatch.setattr(health.send, "outbox", lambda known: health.send.Outbox({}, 20, "en"))
     monkeypatch.setattr(health.settings, "secret", lambda name: "token")
+    monkeypatch.setenv("MONITOR_OUTBOX_FILE", str(tmp_path / "none" / "outbox.json"))
     for k, v in {"MONITOR_CHANNELS": "owner", "MONITOR_QUEUE_MAX": "1", "OPENCTI_URL": "http://o",
                  "MONITOR_DISK_MAX_PERCENT": "85", "MONITOR_INTERVAL_SECONDS": "60",
                  "MONITOR_FAILS_BEFORE_ALERT": "3", "MONITOR_DOCKER_URL": "http://d",
@@ -275,42 +277,48 @@ def test_the_fullest_disk_is_the_one_that_alerts():
 
 def test_the_history_keeps_a_day_of_points_with_gaps_for_what_was_not_read():
     history = []
-    seen = {"connectors": [{"queue": 2}, {"queue": 3}], "disk": 41.5}
-    for i in range(200):  # checks every 5 minutes: every third is a point
-        history = sample(history, seen, 1000.0 + i * 300)
-    assert len(history) == 67 and history[0] == {"at": 1000.0, "queue": 5, "disk": 41.5}
-    for i in range(200):
-        history = sample(history, {"connectors": None, "disk": None}, 1e6 + i * 900)
-    assert len(history) == 96 and history[-1] == {"at": 1e6 + 199 * 900, "queue": None,
-                                                 "disk": None}  # fmt: skip
-    assert len(sample(history, seen, 5.0)) == 96  # a clock set back still gets points
-    assert sample(history, seen, 5.0)[-1]["at"] == 5.0
+    seen = {"connectors": [{"queue": 2}, {"queue": 3}], "disk": 41.5, "waiting": 4,
+            "host": {"cpu": 10.0, "mem": 50.0}}  # fmt: skip
+    for i in range(200):  # checks every 2 minutes: every third is a point
+        history = sample(history, seen, 1000.0 + i * 120)
+    assert len(history) == 67
+    assert history[0] == {"at": 1000.0, "queue": 5, "disk": 41.5, "cpu": 10.0, "mem": 50.0,
+                          "waiting": 4}  # fmt: skip
+    for i in range(400):
+        history = sample(history, {"connectors": None, "disk": None}, 1e6 + i * 300)
+    assert len(history) == 288
+    assert history[-1] == {"at": 1e6 + 399 * 300, "queue": None, "disk": None, "cpu": None,
+                           "mem": None, "waiting": None}  # fmt: skip
+    assert sample(history, seen, 5.0)[-1]["at"] == 5.0  # a clock set back still gets points
+
+
+POINT = {"at": 5.0, "queue": None, "disk": 3.0, "cpu": None, "mem": 1.0, "waiting": 0.0}
 
 
 def test_a_restart_keeps_the_history(tmp_path):
     path = tmp_path / "health.json"
     assert load_history(path) == []
-    point = {"at": 5.0, "queue": None, "disk": 3.0}
-    path.write_text(json.dumps({"history": [point]}))
-    assert load_history(path) == [point]
-    kept = {"at": 5.0, "queue": "x", "disk": 1}
-    for broken in (
-        json.dumps({"history": [kept]}),
-        "{",
-        "{}",
-        '{"history": [1]}',
-        '{"history": [{"at": "x"}]}',
-        "[]",
-    ):
+    old = {"at": 4.0, "queue": 1, "disk": 2}  # written before #250
+    odd = {"at": 6.0, "queue": "x", "disk": True, "cpu": 10**400, "mem": float("nan")}
+    path.write_text(json.dumps({"history": [old, POINT, odd, {"at": "x"}]}))
+    none = dict.fromkeys(POINT)
+    assert load_history(path) == [none | {"at": 4.0, "queue": 1.0, "disk": 2.0}, POINT,
+                                  none | {"at": 6.0}]  # fmt: skip
+    for broken in ("{", "{}", '{"history": [1]}', '{"history": 5}', "[]", "null"):
         path.write_text(broken)
         assert load_history(path) == []
 
 
-def test_the_health_file_carries_parts_and_history(monkeypatch, tmp_path):
+def test_the_health_file_carries_parts_history_and_the_week(monkeypatch, tmp_path):
+    (tmp_path / "backup.json").write_text('{"at": 1.0, "bytes": 5, "seconds": 2, "kept": 7}')
     test_main_starts_even_when_opencti_is_down(monkeypatch, tmp_path)
     state = json.loads((tmp_path / "health.json").read_text())
-    assert state["parts"] == {"containers": [], "connectors": [], "disk": None}
-    assert len(state["history"]) == 1 and state["problems"] == []
+    assert state["parts"]["containers"] == [] and state["parts"]["backup_max"] == 26
+    assert state["parts"]["backup"] == {"at": 1.0, "bytes": 5.0, "seconds": 2.0, "kept": 7.0}
+    assert state["parts"]["waiting"] is None  # no outbox folder here
+    assert state["parts"]["host"]["mem_total"] > 0
+    assert len(state["history"]) == 1 and state["hours"][0]["bad"] == []
+    assert [p["key"] for p in state["problems"]] == ["backup"]
 
 
 def test_check_gives_what_each_part_answered():
@@ -332,8 +340,32 @@ def test_check_gives_what_each_part_answered():
 
 
 def test_main_goes_on_with_the_kept_history(monkeypatch, tmp_path):
-    point = {"at": 5.0, "queue": 1, "disk": 3.0}
-    (tmp_path / "health.json").write_text(json.dumps({"history": [point]}))
+    (tmp_path / "health.json").write_text(json.dumps({"history": [POINT]}))
     test_main_starts_even_when_opencti_is_down(monkeypatch, tmp_path)
     history = json.loads((tmp_path / "health.json").read_text())["history"]
-    assert history[0] == point and len(history) == 2
+    assert history[0] == POINT and len(history) == 2
+
+
+def test_check_adds_cpu_and_memory_and_goes_on_without_them():
+    class Full(Session):
+        refuse = False
+
+        def get(self, url, params=None, timeout=None):
+            if url.endswith("/stats?stream=false&one-shot=true"):
+                if self.refuse:
+                    raise ConnectionError("403")
+                assert params is None  # the proxy wants this query exactly
+                cpu = {"cpu_usage": {"total_usage": 5}, "system_cpu_usage": 50}
+                mem = {"usage": 100, "stats": {"inactive_file": 30}}
+                return Resp({"cpu_stats": cpu, "memory_stats": mem})
+            if "containers" in url:
+                return Resp([box("hex703-redis-1") | {"Id": "a" * 64}])
+            return super().get(url, params, timeout)
+
+    s = Full()
+    args = (Api(), s, "http://d", "http://es", "hex703", CFG, vitals.Usage())
+    problems, _, seen = check(*args)
+    assert problems == {} and seen["containers"][0]["mem"] == 70
+    s.refuse = True
+    problems, _, seen = check(*args)
+    assert problems == {} and "mem" not in seen["containers"][0]
