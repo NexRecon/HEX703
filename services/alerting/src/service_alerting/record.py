@@ -65,8 +65,8 @@ def note(code: str, severity: str, abstract: str, content: str, refs: list[str],
     )
 
 
-def post(api, n: stix2.Note) -> None:
-    """Import into OpenCTI (the labels exist: deploy/connector-user.sh creates them). A note
-    OpenCTI rejects is logged (#189); the alert itself has already gone to its channels."""
+def post(api, n: stix2.Note) -> bool:
+    """Import into OpenCTI (the labels exist: deploy/connector-user.sh creates them).
+    -> whether OpenCTI took the note (pycti reports an unreachable OpenCTI the same way, #189)."""
     bundle = stix2.Bundle(objects=[AUTHOR, n], allow_custom=True).serialize()
-    stix_import.import_bundle(api, bundle)
+    return n.id not in stix_import.import_bundle(api, bundle)

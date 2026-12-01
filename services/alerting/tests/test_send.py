@@ -2,6 +2,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 from service_alerting import __main__ as app
 from service_alerting import record, send
 from service_alerting.rules import Alert
@@ -145,11 +147,12 @@ def test_telegram_sends_and_never_leaks_the_token_in_errors():
 def test_test_command_sends_each_destination_in_both_languages():
     chat = Chat()
     known = {"owner": [("log", "me"), ("telegram", "-100")], "soc": [("email", "x@y")]}
-    assert send.test(known, {"telegram": chat}) == 0
+    assert send.test(known, {"telegram": chat}) == 2  # email cannot send yet (#106): a failure
     texts = [text for _, text in chat.got]
     assert texts[0].startswith("✅ HEX703 test alert")
     assert "\u062a\u062c\u0631\u064a\u0628\u064a" in texts[1]  # the Arabic text
-    assert send.test(known, {"telegram": Chat(fail=send.SendError("no"))}) == 2
+    assert send.test(known, {"telegram": Chat(fail=send.SendError("no"))}) == 4
+    assert send.test({"owner": [("log", "me"), ("telegram", "-100")]}, {"telegram": Chat()}) == 0
 
 
 REPORT = "report--5b1c8ab2-0000-4000-8000-000000000001"
@@ -201,12 +204,42 @@ def test_telegram_gets_only_the_code_while_opencti_gets_the_details(tmp_path):
     assert n1["created_by_ref"] == record.AUTHOR.id
 
 
-def test_a_note_that_cannot_be_stored_still_sends_the_code(tmp_path, caplog):
+@pytest.mark.parametrize("opencti", ["down", "rejects"])
+def test_an_alert_waits_for_its_note_then_goes_out_without_it(
+    tmp_path, caplog, monkeypatch, opencti
+):
+    if opencti == "rejects":  # pycti reports an unreachable OpenCTI this way too (#189)
+        monkeypatch.setattr(
+            record.stix_import, "import_bundle", lambda api, b: [json.loads(b)["objects"][1]["id"]]
+        )
     b, _ = box(Chat())
-    deliver = app.delivery("u", b, "en", OpenCTI(fail=True), record.Codes(str(tmp_path / "c")))
-    deliver(Alert("k", "keyword 'x'", ("soc",), "Report", "R", "id", 5), TG)
-    assert b.queue["telegram", "-100"][0][0].startswith("🔔 HEX703 M-1:")
-    assert "M-1: note not stored" in caplog.text
+    deliver = app.delivery("u", b, "en", OpenCTI(fail=opencti == "down"),
+                           record.Codes(str(tmp_path / "c")))  # fmt: skip
+    alert = Alert("k", "keyword 'x'", ("soc",), "Report", "R", "id", 5, stix_id=REPORT)
+    for _ in range(app.NOTE_TRIES - 1):  # handle() marks nothing raised: the event comes again
+        with pytest.raises(app.NoteNotStored):
+            deliver(alert, TG)
+        assert not any(b.queue.values())
+    deliver(alert, TG)  # never stalls the stream for good
+    assert b.queue["telegram", "-100"][0][0].startswith("🔔 HEX703 M-3:")
+    assert (
+        "note not stored in OpenCTI" in caplog.text
+        and "sent without its OpenCTI note" in caplog.text
+    )
+
+
+def test_an_alert_whose_note_is_stored_goes_out_at_once(tmp_path):
+    api, (b, _) = OpenCTI(), box(Chat())
+    deliver = app.delivery("u", b, "en", api, record.Codes(str(tmp_path / "c")))
+    deliver(Alert("k", "keyword 'x'", ("soc",), "Report", "R", "id", 5, stix_id=REPORT), TG)
+    assert len(notes(api)) == 1 and b.queue["telegram", "-100"]
+
+
+def test_a_note_with_bad_data_is_logged_and_the_code_still_goes_out(tmp_path, caplog):
+    b, _ = box(Chat())
+    deliver = app.delivery("u", b, "en", OpenCTI(), record.Codes(str(tmp_path / "c")))
+    deliver(Alert("k", "keyword 'x'", ("soc",), "Report", "R", "id", 5, stix_id="bad"), TG)
+    assert b.queue["telegram", "-100"] and "M-1: no note (its data)" in caplog.text
 
 
 def test_codes_run_on_across_restarts_and_carry_the_severity_letter(tmp_path):
@@ -249,11 +282,20 @@ def test_sending_happens_outside_the_lock():
     assert seen == [False]  # put() from the stream is never blocked by a slow Telegram
 
 
-def test_a_permanent_refusal_drops_instead_of_retrying_forever(caplog):
-    b, _ = box(Chat(fail=send.SendError("Telegram refused (400): chat not found", permanent=True)))
+def test_a_permanent_refusal_keeps_the_alert_and_retries_it_slowly(caplog):
+    chat = Chat(fail=send.SendError("Telegram refused (403): bot was kicked", permanent=True))
+    b, clock = box(chat)
     b.put(TG, "alert 1", "l1")
     b.flush()
-    assert not any(b.queue.values()) and "failed for good" in caplog.text
+    assert b.queue["telegram", "-100"] == [("alert 1", "l1")]  # kept, not dropped
+    assert "refused, kept, retried in 600 s" in caplog.text
+    chat.fail = None  # the bot is added back to the chat
+    clock.now += 599
+    b.flush()
+    assert chat.got == []
+    clock.now += 1
+    b.flush()
+    assert chat.got == [("-100", "alert 1")] and not any(b.queue.values())
 
 
 def test_an_unexpected_error_holds_and_never_resends():
@@ -272,12 +314,40 @@ def test_an_unexpected_error_holds_and_never_resends():
     assert sent == ["alert 1"] and b.queue["telegram", "-100"] == [("alert 2", "l2")]
 
 
-def test_queue_is_capped(monkeypatch):
+def test_a_full_queue_counts_alerts_instead_of_dropping_them(monkeypatch, tmp_path):
     monkeypatch.setattr(send, "MAX_QUEUED", 3)
-    b, _ = box(Chat())
+    path = str(tmp_path / "outbox.json")
+    b = send.Outbox({"telegram": Chat(fail=send.SendError("down"))}, 3, "en", clock=Clock(),
+                    path=path)  # fmt: skip
     for i in range(5):
         b.put(TG, f"a{i}", f"l{i}")
-    assert [x for x, _ in b.queue["telegram", "-100"]] == ["a2", "a3", "a4"]
+    assert [x for x, _ in b.queue["telegram", "-100"]] == ["a0", "a1", "a2"]
+    chat = Chat()
+    again = send.Outbox({"telegram": chat}, 3, "en", clock=Clock(), path=path, known=TG)
+    again.flush()  # the count survives a restart
+    ((_, digest),) = chat.got
+    assert digest.startswith("🔔 HEX703: 5 alerts at once") and "…and 2 more" in digest
+    assert again.extra["telegram", "-100"] == 0 and not any(again.queue.values())
+
+
+def test_a_burst_is_gathered_then_sent_as_one_digest():
+    chat = Chat()
+    clock = Clock()
+    b = send.Outbox({"telegram": chat}, 20, "en", clock=clock, group=30)
+    b.put(TG, "alert 0", "line 0")
+    b.flush()
+    assert chat.got == []  # gathering
+    clock.now += 10
+    for i in range(1, 40):  # one run of 40 posts
+        b.put(TG, f"alert {i}", f"line {i}")
+    clock.now += 20
+    b.flush()
+    ((_, digest),) = chat.got
+    assert digest.startswith("🔔 HEX703: 40 alerts at once")
+    b.put(TG, "alone", "l")  # a single alert later still goes out as itself
+    clock.now += 30
+    b.flush()
+    assert chat.got[-1] == ("-100", "alone")
 
 
 def test_telegram_marks_permanent_errors():

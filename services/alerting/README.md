@@ -61,15 +61,21 @@ a term found elsewhere in it (description, website). A term's `min-score` still 
 victim reports carry the connector's confidence, 100.
 
 The logs keep everything too. `log:` destinations get the same short text. Slack and email
-destinations are accepted and logged until #106 sends them. Texts come from `locales/` in
+destinations are accepted and logged until #106 sends them, and fail `--test`. Texts come from `locales/` in
 `ALERT_LANG`: `en`, `ar`, or `en,ar` for both languages in each message (one message, one
-under the other). At most `ALERT_MAX_PER_MINUTE` messages go to one chat in any minute; when more are
-waiting (a bulk import matching a common term), they go out as **one digest** listing the first
-15 and counting the rest. A send that fails stays queued and is retried (after Telegram's
-`retry_after`, at least 30 s); the alerting service keeps its queue in its state volume, so
-alerts not yet sent survive a restart. A refusal that retrying cannot fix (unknown chat, revoked
-token: Telegram 400/401/403/404) drops the message with an error in the log. At most 1,000
-messages wait per destination. The stack monitor below sends through the same bot and limits.
+under the other). A chat's queue waits 30 s after its first alert, so a burst (one LeakRadar run
+of many posts, a large save) is gathered; more than 3 waiting, or more than
+`ALERT_MAX_PER_MINUTE` (messages to one chat in any minute), go out as **one digest** listing the
+first 15 and counting the rest (#190). A send that fails stays queued and is retried (after
+Telegram's `retry_after`, at least 30 s); the alerting service keeps its queue in its state volume,
+so alerts not yet sent survive a restart. A refusal (unknown chat, bot removed, revoked token:
+Telegram 400/401/403/404) keeps the alerts too: they are retried every 10 minutes, with an error
+in the log each time, until the chat or the token is fixed. Up to 1,000 alerts are listed per
+chat; beyond that they are counted in the next digest, never dropped (each one is in OpenCTI as
+its note). If the note cannot be stored in OpenCTI, the alert is held back and the stream event
+is retried; after 3 tries the code goes out anyway, with an error in the log that it has no note,
+so one note OpenCTI refuses cannot stall alerting. The stack monitor below sends through the same
+bot and limits.
 
 ### Telegram: the alert bot
 
