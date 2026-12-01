@@ -66,7 +66,7 @@ What it can do, and nothing more:
   that mention it reach OpenCTI as reports.
   **Reveal a full post** (#143): `/leakradar/post?id=<post id>` shows one dark web post in full,
   not redacted, read live from LeakRadar. It is admins only, never stored or cached, and each
-  reveal is logged (`REVEAL by <user>: LeakRadar dark web post <id>`).
+  reveal is in the audit log (below).
 - **Search** (#161, #176, admins): search LeakRadar's dark web index for any word, with options:
   - where to search (everything, title, text, or author by exact name);
   - publish dates;
@@ -131,11 +131,39 @@ What it can do, and nothing more:
   `hex703-monitor-1` and `hex703-connector-leakradar-1`, on an internal network only the settings page joins. Anything else gets
   403.
 
-Every action is logged with who did it:
-`sudo docker compose -f deploy/docker-compose.yml logs settings | grep SETUP`.
+Every action is in the audit log.
 It cannot touch `.env`, other secrets or other containers. Everything else (connector users,
 the live stream, the OpenCTI notification trigger, `.env`) stays a step done by hand, explained
 in `docs/setup.md` (#118).
+
+## Audit log (#193)
+
+`/state/audit.jsonl` (600, in the `settingsstate` volume) has one JSON object per line:
+`at` (UTC), `id`, `user_id` and `user` (OpenCTI's id and name), `action`, `target`, `result`
+(`ok`, `partial`, `refused`, `failed`, or `started`) and `detail`. Recorded:
+
+- sign-ins (success and failure, with whatever was typed in the e-mail field) and sign-outs;
+- searches, opening a full post, and viewing leaked logins (with how many passwords were shown);
+- saves to OpenCTI, unlocks, the cap, ledger repair, every Setup and Upgrade action;
+- watchlist changes;
+- refusals, for example a user who is not an administrator.
+
+Each of these except signing in, out and refusals has two lines with the same `id`: `started` before it, the
+result after (a result that shows something is written before it is shown). **What cannot be recorded is neither done nor shown** (the page answers 503), except
+signing in and out, so an administrator can still sign in. A `started` line with no result means the
+page stopped or could not write in between. Without `SETTINGS_STATE_DIR` or with Setup off there is no
+file, only the container log; the page says so when it starts. Values are cut at 300 characters and hold no password, token or
+post text, but search terms and e-mail addresses are in there: handle the file as sensitive.
+
+The same lines go to the container log (`... logs settings | grep AUDIT`), which Docker rotates;
+the file is the record. It is append-only for the page, which never edits, rotates or deletes it;
+root on the server still can.
+
+- **Retention:** kept until an administrator archives it; about 250 bytes per line.
+- **Export:** `sudo docker compose -f deploy/docker-compose.yml cp settings:/state/audit.jsonl audit.jsonl`
+  (the copy is sensitive).
+- **Off-host copy:** the volume is in every backup; the second copy of backups is #197. A restore
+  brings back the older file, so export it first.
 
 ## Setup
 

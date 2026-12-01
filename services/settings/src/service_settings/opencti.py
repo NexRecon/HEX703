@@ -6,7 +6,7 @@ applies that user's rights to every read and write.
 
 from hex_common.watchlist import KINDS, WATCH_LABEL
 
-_ME = "query Me { me { name user_email capabilities { name } } }"
+_ME = "query Me { me { id name user_email capabilities { name } } }"
 
 _TERMS = """query SettingsTerms($filters: FilterGroup, $after: ID) {
   stixCoreObjects(first: 500, after: $after, filters: $filters, orderBy: created_at,

@@ -19,6 +19,7 @@ import secrets
 import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -32,6 +33,7 @@ from hex_common.i18n import LANGS, t
 from hex_common.watchlist import KINDS, SEVERITIES, WATCH_LABEL
 from service_alerting.channels import ChannelError
 from service_settings import leakradar, opencti, rules, setup, unlock
+from service_settings.audit import Audit, AuditError
 from service_settings.style import CSS, LOGO
 
 log = logging.getLogger("service_settings")
@@ -62,7 +64,8 @@ class App:
         # Setup tab (#117): {"channels": file, "bot": file, "restart_url": url,
         # "containers": {service: container}, "alert_lang": ALERT_LANG}; None: no Setup tab
         self.setup = setup
-        self.sessions = {}  # sid -> {api, name, admin, csrf, until, flash}
+        self.audit = Audit((setup or {}).get("state"))
+        self.sessions = {}  # sid -> {api, id, name, admin, csrf, until, flash}
         self.lock = threading.Lock()
 
     @property
@@ -102,6 +105,7 @@ class App:
         sid = secrets.token_urlsafe(32)
         s = {
             "api": api,
+            "id": user["id"],
             "name": user.get("name") or user.get("user_email"),
             "admin": opencti.is_admin(user),
             "csrf": secrets.token_urlsafe(32),
@@ -607,6 +611,7 @@ def inventory_card(state_dir: str | None, s: dict, hidden: str, tx) -> str:
 
 LOGIN_PAGE = 25  # logins listed per search
 LOGIN_SAVE = 500  # logins one save stores at most
+_BOUGHT = threading.Lock()  # a view must not drop what an unlock just put there
 
 
 def _logins_search(target: str, group: str, key: str, cap: int, spent: int, hidden: str, tx,
@@ -672,9 +677,11 @@ def _logins_pages(target: str, group: str, page_no: int, total: int, tx) -> str:
     return f"<p>{prev} {tx('report.page', page=page_no, pages=pages)} {after}</p>"
 
 
-def logins_page(s: dict, lang: str, cfg: dict, key: str, form: dict) -> str:
+def logins_page(s: dict, lang: str, cfg: dict, key: str, form: dict,
+                record=lambda target, result, detail: None) -> str:  # fmt: skip
     """Leaked logins (#178): free search, the cost before any unlock, unlock on confirm within the
-    daily cap, save to OpenCTI with the unlocked passwords (D13, #203)."""
+    daily cap, save to OpenCTI with the unlocked passwords (D13, #203). `record` is told what
+    is about to be shown, before it is shown (#193)."""
 
     def tx(k: str, **kw) -> str:
         return _e(t(k, lang, **kw))
@@ -697,18 +704,26 @@ def logins_page(s: dict, lang: str, cfg: dict, key: str, form: dict) -> str:
 <div><label class="field" for="group">{tx("settings.logins.group")}</label>
 <select id="group" name="group">{groups}</select></div>
 <button class="btn">{tx("settings.search.submit")}</button></form></section>"""
-    shown = s.get("unlocked_logins")  # bought logins: shown once, and only for their own target
-    shown = s.pop("unlocked_logins")["items"] if shown and shown["key"] == (target, group) else None
+    bought = s.get("unlocked_logins")  # bought logins: shown once, and only for their own target
+    shown = bought["items"] if bought and bought["key"] == (target, group) else None
     if target:
+        rows, result = [], "ok"
         try:
             part, rows = _logins_search(target, group, key, cap, spent, hidden, tx, page_no,
                                         (form.get("n") or [""])[0], s)  # fmt: skip
-            body += part + _logins_table(shown if shown is not None else rows, tx)
+            rows = shown if shown is not None else rows
+            body += part + _logins_table(rows, tx)
         except (rules.FormError, leakradar.LeakRadarError) as e:
             error = (tx(str(e)) if isinstance(e, rules.FormError)
                      else tx("settings.setup.leakradar_error", error=e))  # fmt: skip
             body += f'<section class="card"><p class="err">{error}</p></section>'
-            body += _logins_table(shown, tx) if shown else ""  # paid for: never lost to an error
+            rows, result = shown or [], "failed"
+            body += _logins_table(rows, tx) if rows else ""  # paid for: never lost to an error
+        passwords = sum(bool(x.get("unlocked") and x.get("password")) for x in rows)
+        record(f"{target} {group} page {page_no}", result, f"{passwords} passwords shown")
+        with _BOUGHT:  # only what was shown: not a newer unlock, not twice
+            if shown is not None and s.get("unlocked_logins") is bought:
+                del s["unlocked_logins"]
     if state:
         body += _spending_card(state, cap, spent, hidden, tx)
     return page(lang, t("settings.logins.title", lang), body + "</main>", s, "/logins")
@@ -927,15 +942,65 @@ placeholder="telegram:-1001234567890, log:owner"></div>
     return page(lang, t("settings.title", lang), body, s, "/setup")
 
 
+AUDIT_FIELDS = {  # action -> the form fields that name its target; never a secret (#193)
+    "/setup/channel": ("op", "name"),
+    "/setup/leakradar/monitor": ("id", "on"),
+    "/setup/leakradar/watch": ("term",),
+    "/setup/restart": ("service",),
+    "/logins/cap": ("cap",),
+    "/logins/unlock": ("q", "group", "n"),
+    "/logins/save": ("q", "group"),
+}
+
+
 def handler(app: App):
     class Handler(BaseHTTPRequestHandler):
         server_version = "hex703-settings"
         timeout = TIMEOUT
 
         def log_message(self, fmt, *args):  # no query strings or bodies in the log
-            log.info(
-                "%s %s %s", self.command, urlparse(self.path).path, args[1] if len(args) > 1 else ""
-            )
+            status = args[1] if len(args) > 1 else ""  # %r: a request cannot forge a log line
+            log.info("%r %r %s", self.command, urlparse(getattr(self, "path", "")).path, status)
+
+        def _guard(self, answer) -> None:
+            """What cannot be recorded is not done and not shown (#193)."""
+            try:
+                answer()
+            except AuditError:
+                lang = self._lang()
+                text = f'<p class="err">{_e(t("settings.error.audit", lang))}</p>'
+                self._send(503, page(lang, "503", text))
+
+        def _note(self, user: dict, action: str, result: str, target: str = "", detail: str = "",
+                  rid: str = "") -> None:  # fmt: skip
+            """A line after the fact: the action is done, so a failed write is only logged."""
+            try:
+                app.audit.write(user, action, result, target, detail, rid)
+            except AuditError:
+                pass  # logged by Audit
+
+        @contextmanager
+        def _recorded(self, s: dict, action: str, target: str):
+            """A "started" line before the action (or it does not happen), its result after.
+            Yields a dict; what is put in ["detail"] goes into the result line."""
+            rid, note = app.audit.write(s, action, "started", target), {"detail": ""}
+            try:
+                yield note
+            except rules.FormError as e:  # str(e) is a text key
+                result = "partial" if str(e) == "settings.error.not_taken" else "refused"
+                self._note(s, action, result, target, f"{e} {note['detail']}".strip(), rid)
+                raise
+            except Exception as e:  # never the message: it could hold a path, URL or value
+                detail = f"{type(e).__name__} {note['detail']}".strip()
+                self._note(s, action, "failed", target, detail, rid)
+                raise
+            self._note(s, action, "ok", target, note["detail"], rid)
+
+        def _admin(self, s: dict, action: str, target: str = "") -> bool:
+            if self._still_admin(s):
+                return True
+            self._note(s, action, "refused", target, "not confirmed as an OpenCTI admin")
+            return False
 
         def _cookie(self, name: str) -> str | None:
             jar = cookies.SimpleCookie(self.headers.get("Cookie", ""))
@@ -977,6 +1042,12 @@ def handler(app: App):
             self._send(status, login_page(lang, token, error), {"Set-Cookie": cookie})
 
         def do_GET(self):
+            self._guard(self._get)
+
+        def do_POST(self):
+            self._guard(self._post)
+
+        def _get(self):
             lang = self._lang()
             if not self._host_ok():
                 return self._send(421, page(lang, "421", "<p>421</p>"))
@@ -996,7 +1067,7 @@ def handler(app: App):
             if not s:
                 return self._login(lang)
             if path == "/setup":
-                if not (app.setup and self._still_admin(s)):  # not shown, not there
+                if not (app.setup and self._admin(s, "setup.view")):  # not shown, not there
                     return self._send(404, page(lang, "404", "<p>404</p>"))
                 return self._send(200, setup_page(app, s, lang), set_lang)
             if path == "/leakradar/post":
@@ -1005,13 +1076,22 @@ def handler(app: App):
                 return self._search(s, lang)
             if path == "/logins":
                 key_file = (app.setup or {}).get("leakradar")
-                if not (key_file and self._still_admin(s)):
-                    return self._send(404, page(lang, "404", "<p>404</p>"))
                 form = parse_qs(urlparse(self.path).query)
-                body = logins_page(s, lang, app.setup, leakradar.read_key(key_file), form)
+                if not (key_file and self._admin(s, "logins.view", (form.get("q") or [""])[0])):
+                    return self._send(404, page(lang, "404", "<p>404</p>"))
+
+                rid = ""
+                if (form.get("q") or [""])[0].strip():
+                    rid = app.audit.write(s, "logins.view", "started", form["q"][0].strip())
+
+                def record(target: str, result: str, detail: str) -> None:
+                    app.audit.write(s, "logins.view", result, target, detail, rid)
+
+                key = leakradar.read_key(key_file)
+                body = logins_page(s, lang, app.setup, key, form, record)
                 return self._send(200, body, set_lang)
             if path == "/upgrade":
-                if not (app.setup and self._still_admin(s)):
+                if not (app.setup and self._admin(s, "upgrade.view")):
                     return self._send(404, page(lang, "404", "<p>404</p>"))
                 return self._send(200, upgrade_page(app, s, lang), set_lang)
             if path == "/health":
@@ -1028,7 +1108,7 @@ def handler(app: App):
                 terms = []
             self._send(200, terms_page(app, s, lang, terms), set_lang)
 
-        def do_POST(self):
+        def _post(self):
             lang, path = self._lang(), urlparse(self.path).path
             if not self._host_ok():
                 return self._send(421, page(lang, "421", "<p>421</p>"))
@@ -1042,11 +1122,15 @@ def handler(app: App):
                     return self._login(lang, 403)  # a sign-in posted from another site
                 try:
                     field = {k: (form.get(k) or [""])[0] for k in ("token", "email", "password")}
-                    sid, _ = app.sign_in(
+                    sid, user = app.sign_in(
                         field["token"].strip(), field["email"].strip(), field["password"]
                     )  # a password keeps its spaces
-                except Exception:
+                except Exception as e:
+                    asked = field["email"].strip() or "API token"
+                    self._note({}, "sign-in", "refused", asked, type(e).__name__)
                     return self._login(lang, 401, t("settings.login.failed", lang))
+                how = "password" if field["email"].strip() else "API token"
+                self._note(user, "sign-in", "ok", detail=how)
                 return self._redirect(
                     {"Set-Cookie": f"{COOKIE}={sid}; Path=/; HttpOnly; SameSite=Strict"}
                 )
@@ -1058,23 +1142,28 @@ def handler(app: App):
                 return self._send(403, page(lang, "403", "<p>403</p>"))
             if path == "/logout":
                 app.end(sid)
+                self._note(s, "sign-out", "ok")
                 return self._redirect({"Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0"})
             if path.startswith(("/setup/", "/upgrade/", "/logins/")):
                 return self._setup(path, form, s, lang)
             if path == "/search/save":
                 return self._save_search(form, s, lang)
+            target = " ".join((form.get(k) or [""])[0] for k in ("kind", "value", "id")).strip()
             try:
-                s["flash"] = ("msg", self._act(path, form, s, lang))
+                with self._recorded(s, "watchlist " + path, target) as note:
+                    s["flash"] = ("msg", self._act(path, form, s, lang, note))
+            except AuditError:
+                raise
             except rules.FormError as e:
                 s["flash"] = ("err", t(str(e), lang))
             except opencti.OpenCTIError as e:
                 s["flash"] = ("err", t("settings.error.opencti", lang, error=e))
             except Exception as e:  # never drop the connection: the user sees an error instead
-                log.error("%s failed: %s", path, type(e).__name__)
+                log.error("%r failed: %s", path, type(e).__name__)
                 s["flash"] = ("err", t("settings.error.opencti", lang, error=type(e).__name__))
             self._redirect()
 
-        def _act(self, path: str, form: dict, s: dict, lang: str) -> str:
+        def _act(self, path: str, form: dict, s: dict, lang: str, note: dict) -> str:
             api = s["api"]
             if path == "/add":
                 entity, value = rules.new_term(form)
@@ -1084,8 +1173,10 @@ def handler(app: App):
             term = next((x for x in opencti.terms(api) if x["id"] == term_id), None)
             if not term:  # only terms that are on the watchlist can be edited here
                 raise rules.FormError("settings.error.no_term")
+            note["detail"] = term["value"]
             if path == "/term":
                 add, remove = rules.changes(list(term["labels"]), rules.wanted(form, app.channels))
+                note["detail"] += f" +{sorted(add)} -{sorted(remove)}"
                 opencti.relabel(api, term_id, add, {v: term["labels"][v] for v in remove})
                 return t("settings.done.saved", lang, value=term["value"])
             if path == "/unwatch":
@@ -1096,25 +1187,31 @@ def handler(app: App):
         def _reveal(self, s: dict, lang: str) -> None:
             """A dark web post in full, for admins: logged with who opened which post."""
             key_file = (app.setup or {}).get("leakradar")
-            if not (key_file and self._still_admin(s)):  # not shown, not there
-                return self._send(404, page(lang, "404", "<p>404</p>"))
             post_id = parse_qs(urlparse(self.path).query).get("id", [""])[0]
+            if not (key_file and self._admin(s, "post.reveal", post_id)):  # not shown, not there
+                return self._send(404, page(lang, "404", "<p>404</p>"))
+            rid = app.audit.write(s, "post.reveal", "started", post_id)
             try:
                 found = leakradar.post(leakradar.read_key(key_file), post_id)
             except rules.FormError:
+                self._note(s, "post.reveal", "refused", post_id, "not a post id", rid)
                 return self._send(404, page(lang, "404", "<p>404</p>"))
             except leakradar.LeakRadarError as e:
+                self._note(s, "post.reveal", "failed", post_id, type(e).__name__, rid)
                 error = t("settings.setup.leakradar_error", lang, error=e)
                 return self._send(502, post_page(s, lang, None, error))
-            log.warning("REVEAL by %s: LeakRadar dark web post %s", s["name"], post_id)
+            app.audit.write(s, "post.reveal", "ok", post_id, rid=rid)  # before it is shown
             self._send(200, post_page(s, lang, found))
 
         def _search(self, s: dict, lang: str) -> None:
             """The Search tab: admins only, like Setup. A search spends no points."""
             key_file = (app.setup or {}).get("leakradar")
-            if not (key_file and self._still_admin(s)):  # not shown, not there
+            form = parse_qs(urlparse(self.path).query)
+            asked = (form.get("q") or [""])[0]
+            if not (key_file and self._admin(s, "search", asked)):  # not shown, not there
                 return self._send(404, page(lang, "404", "<p>404</p>"))
-            form, key = parse_qs(urlparse(self.path).query), leakradar.read_key(key_file)
+            key, result = leakradar.read_key(key_file), "ok"
+            rid = app.audit.write(s, "search", "started", asked) if asked else ""
             search, found, error, sources, points = None, None, "", [], None
             try:  # the filters and the cost line are extras: the search works without them
                 sources, points = leakradar.dark_web_sources(key), leakradar.points(key)
@@ -1125,47 +1222,63 @@ def handler(app: App):
                     search = leakradar.search_from(form)
                     found = leakradar.dark_web_search(key, search)
             except rules.FormError as e:
-                error = t(str(e), lang)
+                error, result = t(str(e), lang), "refused"
             except leakradar.LeakRadarError as e:
-                error = t("settings.setup.leakradar_error", lang, error=e)
+                error, result = t("settings.setup.leakradar_error", lang, error=e), "failed"
+            if asked:
+                total = found.get("total", 0) if found else 0
+                app.audit.write(s, "search", result, asked, f"{total} posts found", rid)
             self._send(200, search_page(s, lang, search, found, error, sources, points))
 
         def _save_search(self, form: dict, s: dict, lang: str) -> None:
             """Save in the background (up to 1,000 posts can take minutes); the tab shows it."""
             key_file = (app.setup or {}).get("leakradar")
-            if not (key_file and self._still_admin(s)):
-                log.warning("SEARCH SAVE refused for %s (not an OpenCTI admin)", s["name"])
+            asked = (form.get("q") or [""])[0]
+            if not (key_file and self._admin(s, "search.save", asked)):
                 return self._send(403, page(lang, "403", "<p>403</p>"))
             try:
                 search = leakradar.search_from(form)
             except rules.FormError as e:
+                self._note(s, "search.save", "refused", asked, str(e))
                 s["flash"] = ("err", t(str(e), lang))
                 return self._redirect(to="/search")
             back = "/search?" + urlencode({"q": search.query})
+            rid = app.audit.write(s, "search.save", "started", search.query, repr(search))
             with app.lock:  # one save at a time per session, even on a double click
-                if (s.get("save_job") or {}).get("state") == "running":
-                    s["flash"] = ("err", t("settings.search.job.busy", lang))
-                    return self._redirect(to=back)
-                job = s["save_job"] = {"q": search.query, "done": 0, "total": 0,
-                                       "state": "running", "error": ""}  # fmt: skip
+                busy = (s.get("save_job") or {}).get("state") == "running"
+                if not busy:
+                    job = s["save_job"] = {"q": search.query, "done": 0, "total": 0,
+                                           "state": "running", "error": ""}  # fmt: skip
+            if busy:
+                s["flash"] = ("err", t("settings.search.job.busy", lang))
+                self._note(s, "search.save", "refused", search.query, "busy", rid)
+                return self._redirect(to=back)
             sid = self._cookie(COOKIE)
 
             def keep_going() -> bool:
                 return app.session(sid) is s and self._still_admin(s)
 
-            key, api, who = leakradar.read_key(key_file), s["api"], s["name"]
+            key, api = leakradar.read_key(key_file), s["api"]
             reveal = app.setup.get("reveal_url", "")
+
+            def ended(result: str, why: str = "") -> None:
+                lost = job.get("lost", 0)
+                if lost or (job["done"] and result != "ok"):
+                    result = "partial"  # some posts are in OpenCTI, not all
+                detail = f"{job['done']} of {job['total']} posts, {lost} objects not taken {why}"
+                self._note(s, "search.save", result, search.query, detail.strip(), rid)
 
             def work() -> None:
                 try:
-                    n = save_search(api, key, search, reveal, job, keep_going)
+                    save_search(api, key, search, reveal, job, keep_going)
                     job["state"] = "done"
-                    log.warning("SEARCH SAVE by %s: %r (%d posts)", who, search.query, n)
+                    ended("ok")
                 except rules.FormError as e:
                     job.update(state="failed", error=t(str(e), lang))
+                    ended("refused", str(e))
                 except Exception as e:  # LeakRadar or OpenCTI: say which, never a body
                     job.update(state="failed", error=type(e).__name__)
-                    log.error("SEARCH SAVE by %s failed: %s", who, type(e).__name__)
+                    ended("failed", type(e).__name__)
 
             threading.Thread(target=work, daemon=True).start()
             self._redirect(to=back)
@@ -1180,23 +1293,25 @@ def handler(app: App):
 
         def _setup(self, path: str, form: dict, s: dict, lang: str) -> None:
             """A Setup action: admins only, asked of OpenCTI again for each one (rights can
-            change during a session). Each change is logged with who did it, never a token."""
-            if not (app.setup and self._still_admin(s)):
-                log.warning("SETUP refused for %s: %s (not an OpenCTI admin)", s["name"], path)
+            change during a session). Each one is in the audit log with who did it."""
+            target = " ".join((form.get(k) or [""])[0] for k in AUDIT_FIELDS.get(path, ())).strip()
+            if not (app.setup and self._admin(s, path, target)):
                 return self._send(403, page(lang, "403", "<p>403</p>"))
             try:
-                done, what = self._setup_act(path, form, lang, s)
-                log.warning("SETUP by %s: %s", s["name"], what)
+                with self._recorded(s, path, target) as note:
+                    done, note["detail"] = self._setup_act(path, form, lang, s)
                 s["flash"] = ("msg", done)
+            except AuditError:
+                raise
             except rules.FormError as e:
                 s["flash"] = ("err", t(str(e), lang))
             except ChannelError as e:
                 s["flash"] = ("err", t("settings.setup.error.file", lang, error=e))
             except leakradar.LeakRadarError as e:  # method, path and HTTP status only
-                log.error("SETUP %s failed: %s", path, e)
+                log.error("%r failed: %s", path, e)
                 s["flash"] = ("err", t("settings.setup.leakradar_error", lang, error=e))
             except Exception as e:  # never the message: it could hold a path or a URL
-                log.error("SETUP %s failed: %s", path, type(e).__name__)
+                log.error("%r failed: %s", path, type(e).__name__)
                 s["flash"] = ("err", t("settings.setup.error.failed", lang, error=type(e).__name__))
             if path.startswith("/logins/"):
                 q = {k: (form.get(k) or [""])[0] for k in ("q", "group") if form.get(k)}
@@ -1204,7 +1319,7 @@ def handler(app: App):
             self._redirect(to="/upgrade" if path.startswith("/upgrade/") else "/setup")
 
         def _setup_act(self, path: str, form: dict, lang: str, s: dict) -> tuple[str, str]:
-            """-> (message for the page, line for the log)."""
+            """-> (message for the page, detail for the audit log)."""
             cfg = app.setup
 
             def one(key: str) -> str:
@@ -1274,7 +1389,8 @@ def handler(app: App):
                 key = leakradar.read_key(cfg["leakradar"])
                 items, spent = unlock.unlock(key, ok["q"], ok["group"], ok["n"], cfg["state"],
                                              s["name"])  # fmt: skip
-                s["unlocked_logins"] = {"key": (ok["q"], ok["group"]), "items": items}
+                with _BOUGHT:
+                    s["unlocked_logins"] = {"key": (ok["q"], ok["group"]), "items": items}
                 done = t("settings.logins.done.unlock", lang, n=len(items), points=spent)
                 return (
                     done,

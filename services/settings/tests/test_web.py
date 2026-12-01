@@ -1,8 +1,11 @@
 import base64
 import http.client
 import json
+import os
 import re
+import socket
 import threading
+import time
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
@@ -42,7 +45,11 @@ class Api:
         if self.token not in (GOOD, ADMIN):
             return {"errors": [{"message": "auth"}]}
         if self.token == ADMIN and q.split()[1] == "Me":
-            return {"data": {"me": {"name": "boss", "capabilities": [{"name": "BYPASS"}]}}}
+            return {
+                "data": {
+                    "me": {"id": "u-boss", "name": "boss", "capabilities": [{"name": "BYPASS"}]}
+                }
+            }
         if "SettingsTerms" in q:
             node = {"id": "t-1", "entity_type": "Text", "representative": {"main": "<b>acme</b>"},
                     "objectLabel": [{"id": "l-w", "value": "hex-watch"},
@@ -53,7 +60,8 @@ class Api:
             return {"data": {"labels": {"edges": [{"node": {"id": "l-w", "value": "hex-watch"}}]}}}
         if "SettingsLabelAdd" in q:
             return {"data": {"labelAdd": {"id": "l-new", "value": v["v"]}}}
-        return {"data": {"me": {"name": "analyst"}, "stixCoreObjectEdit": {"x": {"id": "ok"}},
+        return {"data": {"me": {"id": "u-analyst", "name": "analyst"},
+                         "stixCoreObjectEdit": {"x": {"id": "ok"}},
                          "labels": {"edges": []}}}  # fmt: skip
 
     import_item = None  # pycti's, swapped by hex_common.stix_import
@@ -348,6 +356,10 @@ def setup_server(tmp_path, monkeypatch):
     srv.shutdown()
 
 
+def audit(state):
+    return [json.loads(x) for x in (state / "audit.jsonl").read_text().splitlines()]
+
+
 def test_only_admins_see_and_use_setup(setup_server):
     port, chans, bot, restarted = setup_server
     cookie, csrf, _ = sign_in(port)  # an analyst, no BYPASS
@@ -388,7 +400,7 @@ def test_an_admin_sets_channels_replaces_the_bot_and_restarts(setup_server, capl
         page = post("/setup/bot", bot=BOT)
     assert bot.read_text() == BOT + "\n" and "Token set" in page
     assert BOT not in page and BOT not in caplog.text  # never shown, never logged
-    assert "SETUP by boss: alert bot token replaced" in caplog.text
+    assert "alert bot token replaced" in caplog.text
     post("/setup/restart", service="monitor")
     assert restarted == [("http://proxy", "hex703-monitor-1")]
     page = post("/setup/restart", service="opencti")  # not one of the two
@@ -504,7 +516,7 @@ def test_an_admin_switches_a_leakradar_monitor_and_replaces_the_key(setup_server
     page = call(port, "GET", "/setup", cookie=cookie)[2]
     assert "LeakRadar key replaced" in page
     assert new not in page and new not in caplog.text
-    assert "SETUP by boss: LeakRadar monitor 14914 switched on" in caplog.text
+    assert "LeakRadar monitor 14914 switched on" in caplog.text
 
 
 def test_an_analyst_cannot_switch_leakradar_monitors(setup_server, monkeypatch):
@@ -545,7 +557,7 @@ def test_an_admin_adds_a_dark_web_watch_and_errors_are_shown(setup_server, monke
         call(port, "POST", "/setup/leakradar/watch", {"csrf": csrf, "term": " corp "}, cookie)
     assert added == ["corp"] and "Dark web watch added for corp" in call(
         port, "GET", "/setup", cookie=cookie)[2]  # fmt: skip
-    assert "SETUP by boss: LeakRadar dark web watch added: corp" in caplog.text
+    assert "LeakRadar dark web watch added: corp" in caplog.text
 
     def refused(key, term):
         raise web.leakradar.LeakRadarError("LeakRadar POST /notifications: HTTP 422", 422)
@@ -569,7 +581,7 @@ def test_an_admin_reveals_a_full_post_and_it_is_logged(setup_server, monkeypatch
         status, headers, body = call(port, "GET", "/leakradar/post?id=p_1", cookie=cookie)
     assert status == 200 and asked == ["p_1"]
     assert "Summer2026!" in body and "&lt;b&gt;x&lt;/b&gt;" in body and "seller01" in body
-    assert "REVEAL by boss: LeakRadar dark web post p_1" in caplog.text
+    assert audit(chans.parent)[-1]["action"] == "post.reveal"
     assert "Summer2026" not in caplog.text
 
 
@@ -627,8 +639,6 @@ def search_server(setup_server, monkeypatch):
 
 
 def wait_for(cond, seconds=3.0):
-    import time
-
     end = time.monotonic() + seconds
     while not cond() and time.monotonic() < end:
         time.sleep(0.05)
@@ -675,7 +685,7 @@ def test_save_stores_the_word_and_one_report_as_the_signed_in_user(setup_server,
         status, headers, _ = call(port, "POST", "/search/save",
                                   {"csrf": csrf, "q": "corp.example"}, cookie)  # fmt: skip
         assert status == 303 and headers["Location"] == "/search?q=corp.example"
-        assert wait_for(lambda: "SEARCH SAVE by boss: 'corp.example' (1 posts)" in caplog.text)
+        assert wait_for(lambda: "1 of 25 posts, 0 objects not taken" in caplog.text)
     assert "Saved to OpenCTI: 1 posts about corp.example" in call(
         port, "GET", "/search?q=corp.example", cookie=cookie)[2]  # fmt: skip
 
@@ -747,7 +757,7 @@ def test_an_admin_saves_a_snapshot_and_compares_after_an_upgrade(setup_server, m
     assert stat.S_IMODE(os.stat(snap_file).st_mode) == 0o600
     assert "Snapshot saved 2026-11-29T10:00:00Z (OpenCTI 7.261127.0)." in call(
         port, "GET", "/upgrade", cookie=cookie)[2]  # fmt: skip
-    assert "SETUP by boss: upgrade check: snapshot saved (OpenCTI 7.261127.0)" in caplog.text
+    assert "upgrade check: snapshot saved (OpenCTI 7.261127.0)" in caplog.text
     now["value"] = {**SNAP, "version": "7.3", "lists": {"labels": ["leakradar", "new"],
                     "roles": ["Connector"]}, "counts": {"Report": 12}}  # fmt: skip
     call(port, "POST", "/upgrade/snapshot/compare", {"csrf": csrf}, cookie)
@@ -1000,7 +1010,7 @@ def test_the_ledger_shows_an_unsettled_reservation_and_an_admin_repairs_a_torn_l
         call(port, "POST", "/logins/repair", {"csrf": csrf}, cookie)
     page = call(port, "GET", "/logins", cookie=cookie)[2]
     assert "1 unreadable line(s) set aside" in page and 'action="/logins/repair"' not in page
-    assert "SETUP by boss: LeakRadar ledger repaired: 1" in caplog.text
+    assert "LeakRadar ledger repaired: 1" in caplog.text
 
 
 def test_analysts_cannot_search_unlock_or_set_the_cap(setup_server, monkeypatch):
@@ -1045,3 +1055,310 @@ def test_objects_opencti_did_not_take_are_shown_not_reported_as_saved(monkeypatc
     line = web._job_line({"q": "corp", "done": 3, "state": "done", "lost": 2}, tx)
     assert line.startswith('<p class="err">') and "OpenCTI did not take 2 objects" in line
     assert '<p class="msg">' in web._job_line({"q": "corp", "done": 3, "state": "done"}, tx)
+
+
+def test_sign_ins_and_sign_outs_are_recorded_without_the_credentials(setup_server, caplog):
+    port, chans, _, _ = setup_server
+    token, cookie = login_form(port)
+    bad = {"email": "x@hex.test", "password": "wrong-pass", "csrf": token}
+    with caplog.at_level("INFO"):
+        call(port, "POST", "/login", bad, cookie)
+        call(port, "POST", "/login", {"token": "wrong-token", "csrf": token}, cookie)
+        cookie, csrf, _ = sign_in(port)
+        call(port, "POST", "/logout", {"csrf": csrf}, cookie)
+    rows = [(x["action"], x["result"], x["user_id"], x["target"]) for x in audit(chans.parent)]
+    assert rows == [
+        ("sign-in", "refused", None, "x@hex.test"),
+        ("sign-in", "refused", None, "API token"),
+        ("sign-in", "ok", "u-analyst", ""),
+        ("sign-out", "ok", "u-analyst", ""),
+    ]
+    both = (chans.parent / "audit.jsonl").read_text() + caplog.text
+    assert "wrong-pass" not in both and "wrong-token" not in both and GOOD not in both
+    assert (chans.parent / "audit.jsonl").stat().st_mode & 0o777 == 0o600
+
+
+def test_viewing_passwords_is_recorded_with_how_many(setup_server, monkeypatch, caplog):
+    port, state = logins_server(setup_server, monkeypatch)
+    row = {"username": "jdoe@corp.example", "password": "Hunter2", "unlocked": True}
+    found = {"items": [LOCKED, row], "total": 2, "total_unlocked": 1}
+    monkeypatch.setattr(web.unlock, "logins", lambda key, t, g, page=1, size=25: found)
+    cookie, _, _ = sign_in(port, ADMIN)
+    with caplog.at_level("INFO"):
+        page = call(port, "GET", "/logins?q=corp.example&group=employees", cookie=cookie)[2]
+    last = audit(state)[-1]
+    assert "Hunter2" in page and last["user_id"] == "u-boss" and last["result"] == "ok"
+    assert last["action"] == "logins.view" and last["target"] == "corp.example employees page 1"
+    assert last["detail"] == "1 passwords shown"
+    assert "Hunter2" not in caplog.text + (state / "audit.jsonl").read_text()
+
+
+def test_searches_are_recorded_with_the_user(setup_server, monkeypatch):
+    port, _ = search_server(setup_server, monkeypatch)
+    state = setup_server[1].parent
+    cookie, _, _ = sign_in(port, ADMIN)
+    call(port, "GET", "/search", cookie=cookie)  # no query: nothing searched
+    assert audit(state)[-1]["action"] == "sign-in"
+    call(port, "GET", "/search?q=corp.example", cookie=cookie)
+    last = audit(state)[-1]
+    assert (last["action"], last["target"], last["user_id"]) == ("search", "corp.example", "u-boss")
+    assert last["detail"] == "40 posts found"
+    call(port, "GET", "/search?q=syria&field=everything", cookie=cookie)
+    assert audit(state)[-1]["result"] == "refused"
+
+
+def test_a_save_is_recorded_when_it_starts_and_when_it_ends(setup_server, monkeypatch):
+    port, _ = search_server(setup_server, monkeypatch)
+    state = setup_server[1].parent
+    cookie, csrf, _ = sign_in(port, ADMIN)
+    call(port, "POST", "/search/save", {"csrf": csrf, "q": "corp.example"}, cookie)
+    assert wait_for(lambda: audit(state)[-1]["result"] == "ok")
+    start, end = audit(state)[-2:]
+    assert start["result"] == "started" and start["id"] == end["id"]
+    assert end["detail"] == "1 of 25 posts, 0 objects not taken" and end["action"] == "search.save"
+
+
+def test_a_refused_action_and_page_are_recorded_with_who_asked(setup_server, monkeypatch):
+    port, state = logins_server(setup_server, monkeypatch)
+    cookie, csrf, _ = sign_in(port)
+    call(port, "POST", "/logins/unlock", {"csrf": csrf, "q": "corp.example", "n": "1"}, cookie)
+    call(port, "GET", "/leakradar/post?id=p_1", cookie=cookie)
+    for path in ("/setup", "/logins?q=a.example", "/upgrade", "/search?q=a.example"):
+        call(port, "GET", path, cookie=cookie)
+    rows = audit(state)[1:]
+    assert {x["result"] for x in rows} == {"refused"} and {x["user_id"] for x in rows} == {
+        "u-analyst"
+    }
+    assert [x["action"] for x in rows] == [
+        "/logins/unlock", "post.reveal", "setup.view", "logins.view", "upgrade.view", "search",
+    ]  # fmt: skip
+
+
+def test_a_form_value_cannot_forge_a_log_line(setup_server, monkeypatch, caplog):
+    port, state = logins_server(setup_server, monkeypatch)
+    monkeypatch.setattr(web, "save_logins", lambda *a: 1)
+    cookie, csrf, _ = sign_in(port, ADMIN)
+    forged = 'x\n2026-12-01 WARNING AUDIT {"user": "ghost"}\r\x1b[2K\u2028end'
+    with caplog.at_level("INFO"):
+        form = {"csrf": csrf, "q": "jdoe@corp.example", "group": forged}
+        call(port, "POST", "/logins/save", form, cookie)
+    rows = audit(state)  # every line parses
+    assert {x["user"] for x in rows} == {"boss"} and len(rows) == 3  # sign-in, started, ok
+    assert rows[1]["id"] == rows[2]["id"]
+    assert rows[-1]["target"] == f"jdoe@corp.example {forged}"
+    lines = [x.getMessage() for x in caplog.records if x.getMessage().startswith("AUDIT")]
+    assert len(lines) == 3 and all(x.isascii() and x.isprintable() for x in lines)
+
+
+def test_watchlist_changes_are_recorded(setup_server):
+    port, chans, _, _ = setup_server
+    cookie, csrf, _ = sign_in(port)
+    call(port, "POST", "/unwatch", {"csrf": csrf, "id": "t-1"}, cookie)
+    call(port, "POST", "/term", {"csrf": csrf, "id": "gone"}, cookie)
+    rows = audit(chans.parent)[-4:]
+    assert [(x["result"], x["target"], x["detail"]) for x in rows] == [
+        ("started", "t-1", ""), ("ok", "t-1", "<b>acme</b>"),
+        ("started", "gone", ""), ("refused", "gone", "settings.error.no_term"),
+    ]  # fmt: skip
+
+
+def test_what_cannot_be_recorded_is_neither_done_nor_shown(setup_server, monkeypatch):
+    port, state = logins_server(setup_server, monkeypatch)
+    bought = [{"username": "jdoe@corp.example", "password": "Hunter2", "unlocked": True}]
+    (state / web.unlock.CAP_FILE).write_text(json.dumps({"daily_cap": 50}))
+    monkeypatch.setattr(web.unlock, "unlock", lambda *a, **k: (bought, 1))
+    monkeypatch.setattr(web.leakradar, "post", lambda key, pid: POST)
+    cookie, csrf, _ = sign_in(port, ADMIN)
+    call(port, "POST", "/logins/unlock", confirm_form(port, cookie), cookie)
+    ready = confirm_form(port, cookie, q="other.example")  # leaves the bought logins unseen
+    log = state / "audit.jsonl"
+    log.unlink()
+    log.mkdir()  # cannot be opened for writing
+    done = []
+    monkeypatch.setattr(web.unlock, "unlock", lambda *a, **k: done.append("unlock") or ([], 0))
+    monkeypatch.setattr(web.leakradar, "dark_web_search", lambda *a, **k: done.append("search"))
+    monkeypatch.setattr(web.leakradar, "post", lambda *a: done.append("post"))
+    view = "/logins?q=corp.example&group=employees"
+    for path in (view, "/leakradar/post?id=p_1", "/search?q=corp.example"):
+        status, _, body = call(port, "GET", path, cookie=cookie)
+        assert status == 503 and "audit log could not be written" in body
+        assert "Hunter2" not in body and "Summer2026" not in body
+    for path, form in [
+        ("/logins/cap", {"cap": "99"}), ("/setup/restart", {"service": "monitor"}),
+        ("/unwatch", {"id": "t-1"}), ("/search/save", {"q": "corp.example"}),
+        ("/logins/unlock", ready),
+    ]:  # fmt: skip
+        assert call(port, "POST", path, {"csrf": csrf, **form}, cookie)[0] == 503
+    assert done == []
+    assert web.unlock.read_cap(str(state)) == 50 and not setup_server[3]
+    sign_in(port, ADMIN)  # signing in still works, to see Health and fix it
+    log.rmdir()
+    assert "Hunter2" in call(port, "GET", view, cookie=cookie)[2]  # paid for: not lost
+
+
+def test_a_torn_line_does_not_swallow_the_next_one(tmp_path):
+    log = web.Audit(str(tmp_path))
+    (tmp_path / "audit.jsonl").write_text('{"torn')
+    log.write({"id": "u", "name": "n"}, "a", "ok", "x" * 1000)
+    torn, line = (tmp_path / "audit.jsonl").read_text().splitlines()
+    assert torn == '{"torn' and len(json.loads(line)["target"]) == 300
+
+
+def test_a_result_that_cannot_be_recorded_is_not_shown(setup_server, monkeypatch):
+    """The "started" line is written, then the disk fills up: nothing is shown."""
+    port, _ = search_server(setup_server, monkeypatch)
+    monkeypatch.setattr(web.unlock, "logins", lambda *a: LEAKS)
+    monkeypatch.setattr(web.leakradar, "post", lambda key, pid: POST)
+    cookie, _, _ = sign_in(port, ADMIN)
+    write = web.Audit._append
+
+    def full(self, data):
+        if b'"started"' not in data:
+            raise OSError(28, "No space left on device")
+        write(self, data)
+
+    monkeypatch.setattr(web.Audit, "_append", full)
+    for path in ("/search?q=corp.example", "/leakradar/post?id=p_1", "/logins?q=jdoe@corp.example"):
+        status, _, body = call(port, "GET", path, cookie=cookie)
+        assert status == 503 and "seller01" not in body and "j***" not in body
+
+
+def test_failures_are_recorded_without_their_message(setup_server, monkeypatch, caplog):
+    port, _ = search_server(setup_server, monkeypatch)
+    state = setup_server[1].parent
+    cookie, csrf, _ = sign_in(port, ADMIN)
+
+    def down(*a, **k):
+        raise web.leakradar.LeakRadarError("secret-in-message")
+
+    def crash(*a, **k):
+        raise RuntimeError("secret-in-message")
+
+    monkeypatch.setattr(web.leakradar, "post", down)
+    call(port, "GET", "/leakradar/post?id=p_1", cookie=cookie)
+    monkeypatch.setattr(web.unlock, "logins", down)
+    monkeypatch.setattr(web.unlock, "counts", down)
+    call(port, "GET", "/logins?q=corp.example", cookie=cookie)
+    monkeypatch.setattr(web.setup, "restart", crash)
+    call(port, "POST", "/setup/restart", {"csrf": csrf, "service": "monitor"}, cookie)
+    monkeypatch.setattr(web.leakradar, "dark_web_search", crash)
+    call(port, "POST", "/search/save", {"csrf": csrf, "q": "corp.example"}, cookie)
+    assert wait_for(lambda: audit(state)[-1]["result"] == "failed")
+    monkeypatch.setattr(web.App, "sign_in", crash)
+    token, login = login_form(port)
+    call(port, "POST", "/login", {"token": "x", "csrf": token}, login)
+    rows = [(x["action"], x["result"]) for x in audit(state) if x["result"] != "started"]
+    assert rows == [
+        ("sign-in", "ok"), ("post.reveal", "failed"), ("logins.view", "failed"),
+        ("/setup/restart", "failed"), ("search.save", "failed"), ("sign-in", "refused"),
+    ]  # fmt: skip
+    assert "secret-in-message" not in (state / "audit.jsonl").read_text()
+    ids = [x["id"] for x in audit(state)[1:-1]]
+    assert ids[::2] == ids[1::2] and len(set(ids)) == 4  # a result repeats its started id
+
+
+@pytest.mark.parametrize(
+    "how, result, why",
+    [
+        ("stopped", "partial", "settings.search.job.stopped"),
+        ("crash", "partial", "RuntimeError"),
+        ("nothing", "refused", "settings.search.nothing_to_save"),
+    ],
+)
+def test_a_save_that_did_not_finish_says_how_far_it_got(
+    setup_server, monkeypatch, how, result, why
+):
+    port, _ = search_server(setup_server, monkeypatch)
+    state = setup_server[1].parent
+
+    def save(api, key, search, reveal, job, keep_going):
+        if how != "nothing":
+            job.update(done=100, total=250, lost=2)
+        if how == "crash":
+            raise RuntimeError("x")
+        raise web.rules.FormError(why)
+
+    monkeypatch.setattr(web, "save_search", save)
+    cookie, csrf, _ = sign_in(port, ADMIN)
+    call(port, "POST", "/search/save", {"csrf": csrf, "q": "corp.example"}, cookie)
+    assert wait_for(lambda: audit(state)[-1]["action"] == "search.save"
+                    and audit(state)[-1]["result"] != "started")  # fmt: skip
+    last = audit(state)[-1]
+    counts = "0 of 0 posts, 0" if how == "nothing" else "100 of 250 posts, 2"
+    assert last["result"] == result and last["detail"] == f"{counts} objects not taken {why}"
+
+
+def test_a_finished_save_with_rejected_objects_is_partial(setup_server, monkeypatch):
+    port, _ = search_server(setup_server, monkeypatch)
+    state = setup_server[1].parent
+    monkeypatch.setattr(web, "save_search", lambda api, key, q, u, job, go: job.update(
+        done=5, total=5, lost=1))  # fmt: skip
+    cookie, csrf, _ = sign_in(port, ADMIN)
+    call(port, "POST", "/search/save", {"csrf": csrf, "q": "corp.example"}, cookie)
+    assert wait_for(lambda: audit(state)[-1]["result"] == "partial")
+
+
+def test_a_view_drops_only_the_bought_logins_it_showed(setup_server, monkeypatch):
+    port, state = logins_server(setup_server, monkeypatch)
+    (state / "leakradar_token").write_text("lr_old_key_not_real_0123456789abc\n")
+    old, new = ({"key": ("jdoe@corp.example", "employees"), "items": [
+        {"username": "jdoe@corp.example", "password": p, "unlocked": True}]}
+        for p in ("First1", "Second2"))  # fmt: skip
+    s = {"csrf": "c", "name": "boss", "admin": True, "flash": None, "unlocked_logins": old}
+    form = {"q": ["jdoe@corp.example"], "group": ["employees"]}
+
+    def view(record):
+        return web.logins_page(s, "en", {"state": str(state)}, "key", form, record)
+
+    # a second unlock ends while the page is made
+    body = view(lambda *a: s.update(unlocked_logins=new))
+    assert "First1" in body and s["unlocked_logins"] is new
+    # another request showed the same rows first
+    assert "Second2" in view(lambda *a: s.pop("unlocked_logins"))
+
+
+def test_a_request_line_cannot_forge_a_log_line(server, caplog):
+    port, _, _, _ = server
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as c:
+        c.sendall(b"GET /x\x1b[2K\x9b HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        with caplog.at_level("INFO"):
+            while c.recv(4096):
+                pass
+    lines = [x.getMessage() for x in caplog.records if "/x" in x.getMessage()]
+    assert lines and all(x.isprintable() for x in lines)
+
+
+def test_lines_are_whole_and_synced_under_concurrent_writers(tmp_path, monkeypatch):
+    log, synced, busy = web.Audit(str(tmp_path)), [], []
+    append, sync = log._append, os.fsync
+
+    def alone(data):
+        assert not busy, "two writers at once"
+        busy.append(1)
+        time.sleep(0.002)
+        append(data)
+        busy.pop()
+
+    log._append = alone
+    monkeypatch.setattr(os, "fsync", lambda fd: synced.append(fd) or sync(fd))
+    errors = []
+
+    def many():
+        try:
+            for _ in range(10):
+                log.write({"id": "u", "name": "n"}, "a", "ok")
+        except AssertionError as e:
+            errors.append(e)
+
+    threads = [threading.Thread(target=many) for _ in range(5)]
+    [x.start() for x in threads]
+    [x.join() for x in threads]
+    assert not errors and len(audit(tmp_path)) == len(synced) == 50
+
+
+def test_a_short_write_counts_as_not_written(tmp_path, monkeypatch):
+    log = web.Audit(str(tmp_path))
+    real = os.write
+    monkeypatch.setattr(os, "write", lambda fd, data: real(fd, data[:5]))
+    with pytest.raises(web.AuditError):
+        log.write({"id": "u", "name": "n"}, "a", "ok")

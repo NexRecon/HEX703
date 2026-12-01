@@ -99,6 +99,7 @@
   "settings.done.added": "أُضيف إلى قائمة المراقبة: {value}",
   "settings.done.saved": "حُفظ: {value}",
   "settings.done.unwatched": "أُزيل من قائمة المراقبة (يبقى العنصر في OpenCTI): {value}",
+  "settings.error.audit": "تعذّر الكتابة في سجل التدقيق، لذلك لم يُنفَّذ هذا الإجراء. تحقق من مساحة القرص على الخادم ثم أعد المحاولة.",
   "settings.error.kind": "اختر نوع المصطلح.",
   "settings.error.value": "أدخل مصطلحاً حتى 200 حرف في سطر واحد.",
   "settings.error.severity": "خطورة غير معروفة.",
