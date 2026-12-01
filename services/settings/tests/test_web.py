@@ -947,7 +947,11 @@ def test_the_upgrade_tab_checks_and_starts_a_signed_release(setup_server, monkey
     page = call(port, "GET", "/upgrade", cookie=cookie)[2]
     assert "OpenCTI 7.2.0 is out, but no HEX703 release uses it yet" in page
     assert 'action="/upgrade/run"' not in page and "2026.12.01" in page
-    status(up, running="7.1.0", tested="7.1.0", newest="7.1.0", state="idle", ready=True,
+    status(up, running="7.2.0", tested="7.1.0", newest="7.2.0", state="idle", ready=False,
+           release="2026.12.01", checked="<b>now</b>")  # fmt: skip
+    page = call(port, "GET", "/upgrade", cookie=cookie)[2]
+    assert "is out" not in page and "&lt;b&gt;now" in page  # 7.2.0 runs already; escaped
+    status(up, running="7.1.0", tested="7.1.0", newest="7.3.0", state="idle", ready=True,
            release="2026.12.02.2")  # fmt: skip
     page = call(port, "GET", "/upgrade", cookie=cookie)[2]  # the same OpenCTI (#228)
     assert "Update ready: HEX703 release 2026.12.02.2, with OpenCTI 7.1.0" in page

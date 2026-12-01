@@ -929,7 +929,7 @@ def read_status(upgrade_dir: str) -> dict:
 
 
 def write_request(upgrade_dir: str, line: str) -> None:
-    """Ask the server's upgrade job (deploy/upgrade.sh): "check" or "upgrade X.Y.Z"."""
+    """Ask the server's upgrade job (deploy/upgrade.sh): "check" or "upgrade <release>"."""
     folder = os.path.join(upgrade_dir, "request")
     try:
         fd, tmp = tempfile.mkstemp(dir=folder, prefix=".request-")
@@ -966,6 +966,7 @@ def upgrade_card(upgrade_dir: str, hidden: str, tx) -> str:
     if key:
         kind = "err" if state == "failed" else "msg"
         notes += f'<p class="{kind}">{tx(key, step=step, result=result)}</p>'
+    newest, tested = _version(st.get("newest")) or (), _version(st.get("tested"))
     if not st.get("running"):
         notes += f"<p>{tx('settings.upgrade.unchecked')}</p>"
     elif update_ready(st):
@@ -973,8 +974,7 @@ def upgrade_card(upgrade_dir: str, hidden: str, tx) -> str:
         notes += f"""<p class="msg">{ready}</p>
 <form method="post" action="/upgrade/run">{hidden}
 <button class="btn">{tx("settings.upgrade.update_now", release=st["release"])}</button></form>"""
-    elif _version(st.get("newest")) and _version(st.get("tested")) and \
-            _version(st["newest"]) > _version(st["tested"]):  # fmt: skip
+    elif tested and newest > max(tested, _version(st["running"]) or ()):
         notes += f'<p class="hint">{tx("settings.upgrade.untested", version=st["newest"])}</p>'
     elif state != "running":
         key = "up_to_date" if st.get("release") else "no_release"

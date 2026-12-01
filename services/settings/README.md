@@ -110,7 +110,7 @@ What it can do, and nothing more:
     Email-Addr or User-Account and its password in the Report (D13, #203). OpenCTI keeps one per value, so saving again never duplicates.
   - D13 (amended) is the decision. `unlock.py` is the only code that spends points.
 - **Upgrade tab** (#172, admins):
-  - **OpenCTI version** shows the running OpenCTI, the newest signed HEX703 release (#228) and
+  - **HEX703 and OpenCTI version** shows the running OpenCTI, the newest signed HEX703 release (#228) and
     the newest OpenCTI, with **Check for updates**.
   - When the server says that release is newer than what is installed, also with the same OpenCTI,
     **Update now** saves a snapshot (if none for this version) and asks the server's job
