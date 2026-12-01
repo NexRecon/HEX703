@@ -12,7 +12,7 @@ trap 'docker rm -f "$name" >/dev/null' EXIT
 url="http://$(docker port "$name" 2375 | head -1)"
 id=$(docker inspect -f '{{.Id}}' "$name")
 for _ in $(seq 1 30); do curl -fs "$url/containers/json" >/dev/null 2>&1 && break; sleep 1; done
-got() { curl -s --max-time 20 --path-as-is -o "${out:-/dev/null}" -w '%{http_code}' "$@"; }
+got() { curl -s --max-time 20 --path-as-is -o "${out:-/dev/null}" -w '%{http_code}' "$@" || true; }
 [ "$(got "$url/containers/json?all=1")" = 200 ] || fail "the container list is refused"
 out=$(mktemp)
 [ "$(got "$url/containers/$id/stats?stream=false&one-shot=true")" = 200 ] || fail "the numbers are refused"
@@ -27,8 +27,9 @@ for path in "containers/$id/json" "containers/$id/logs?stdout=1" "containers/$id
   code=$(got "$url/$path")
   [ "$code" = 403 ] || [ "$code" = 400 ] || fail "answered $code for /$path"
 done
-for method in POST PUT DELETE HEAD; do
+for method in POST PUT DELETE; do
   code=$(got -X "$method" --max-time 5 "$url/containers/$id/stats?stream=false&one-shot=true")
   [ "$code" = 403 ] || fail "answered $code for $method"
 done
+[ "$(got -I "$url/containers/$id/stats?stream=false&one-shot=true")" = 403 ] || fail "answered HEAD"
 echo "docker proxy: ok"
