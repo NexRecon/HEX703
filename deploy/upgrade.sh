@@ -5,8 +5,10 @@
 # writes where the page can, and moves the request out before reading it (no symlink tricks).
 #   check            running, tested and newest versions -> status.json
 #   upgrade X.Y.Z    only to the tested version (OPENCTI_VERSION in origin/main's
-#                    deploy/.env.example: CI's compat check passed, our add-ons are pinned to it):
-#                    pull, inventory save, backup, bump, pull images, build, up, inventory compare
+#                    deploy/.env.example: CI's compat check passed, our add-ons are pinned to it),
+#                    only with backups on and every .env key the tested compose file needs (#192):
+#                    pull, inventory save, backup, pull images, build, bump, up, inventory compare;
+#                    a loss found by the compare is a failure
 #   --from-request   take deploy/upgrade/request/request ("check" or "upgrade X.Y.Z"), run it
 #   --plan ...       print what would run, run nothing (tests)
 # usage: sudo deploy/upgrade.sh check | upgrade <X.Y.Z> | --from-request | --plan <args>
@@ -40,6 +42,18 @@ tested() { # prints "<version> <commit>": the upgrade then pulls exactly that co
   local sha
   sha=$(as_owner git -C "$repo" rev-parse origin/main)
   echo "$(as_owner git -C "$repo" show "$sha:deploy/.env.example" | grep -E '^OPENCTI_VERSION=' | cut -d= -f2) $sha"
+}
+compose_at() { # the compose file of the tested commit $1 (tests: HEX_TEST_COMPOSE)
+  if [ -n "${HEX_TEST_TESTED:-}" ]; then cat "${HEX_TEST_COMPOSE:-/dev/null}"; return; fi
+  as_owner git -C "$repo" show "$1:deploy/docker-compose.yml"
+}
+missing_keys() { # the ${KEY:?} the compose file at $1 requires that deploy/.env does not set
+  local file k out=()
+  file=$(compose_at "$1")
+  for k in $(grep -oE '\$\{[A-Za-z0-9_]+:\?' <<<"$file" | sed -E 's/^\$\{//; s/:\?$//' | sort -u); do
+    [ -n "$(conf "$k" "")" ] || out+=("$k")
+  done
+  echo "${out[*]}"
 }
 newest() {
   [ -n "${HEX_TEST_NEWEST:-}" ] && { echo "$HEX_TEST_NEWEST"; return; }
@@ -99,6 +113,11 @@ do_upgrade() {
   [[ $sha =~ ^[0-9a-f]{7,40}$ ]] || refuse "could not read the tested commit"
   [ "$want" = "$t" ] || refuse "$want is not the tested version ($t)"
   newer "$want" "$r" || refuse "$want is not newer than the running $r"
+  # checked before anything changes: no fresh backup, or a key the new code needs, is a refusal
+  [ "$(conf BACKUP_ENABLED true)" = true ] || refuse "backups are off (BACKUP_ENABLED=false): an update needs a fresh one"
+  local missing
+  missing=$(missing_keys "$sha")
+  [ -z "$missing" ] || refuse "deploy/.env lacks $missing, which the tested code needs: add it (deploy/.env.example), then update"
   local stamp before
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
   before="$repo/backups/inventory-before-$stamp.json"
@@ -106,22 +125,30 @@ do_upgrade() {
   step "get the tested code" as_owner git -C "$repo" merge -q --ff-only "$sha" # the commit checked
   step "save the inventory" "$deploy/inventory.sh" save "$before"
   step "back up" "$deploy/backup.sh"
-  step "set OPENCTI_VERSION=$want" sed -i "s/^OPENCTI_VERSION=.*/OPENCTI_VERSION=$want/" "$deploy/.env"
+  # pull and build for the new version first (the shell's value wins over .env); .env changes
+  # only once the images exist, so a failed build leaves .env and the stack as they were
   # our own hex703/* images cannot be pulled (they are built next): a pull error is expected
-  step "pull the new images" sh -c "${compose[*]} pull -q || true"
-  step "build our images" "${compose[@]}" build
+  step "pull the new images" sh -c "OPENCTI_VERSION=$want ${compose[*]} pull -q || true"
+  step "build our images" env OPENCTI_VERSION="$want" "${compose[@]}" build
+  step "set OPENCTI_VERSION=$want" sed -i "s/^OPENCTI_VERSION=.*/OPENCTI_VERSION=$want/" "$deploy/.env"
   step "start the stack" "${compose[@]}" up -d --wait --wait-timeout 900
   status running "compare the inventory"
-  [ "$plan" = 1 ] && { echo "run: $deploy/inventory.sh compare $before"; return; }
   local out code=0
-  out=$("$deploy/inventory.sh" compare "$before" 2>&1) || code=$?
-  echo "$out" >>"$dir/upgrade.log"
+  if [ "$plan" = 1 ]; then # tests: HEX_TEST_COMPARE is the compare's exit code
+    echo "run: $deploy/inventory.sh compare $before"
+    [ -n "${HEX_TEST_COMPARE:-}" ] || return 0
+    out="test compare" code=$HEX_TEST_COMPARE
+  else
+    out=$("$deploy/inventory.sh" compare "$before" 2>&1) || code=$?
+    echo "$out" >>"$dir/upgrade.log"
+  fi
   case $code in
     0) status "done" "upgraded to $want" "nothing was lost" ;;
-    1) status "done" "upgraded to $want" "$(tail -1 <<<"$out"); see deploy/upgrade/state/upgrade.log" ;;
+    1) status failed "compare the inventory" "upgraded to $want, but data was lost: $(tail -1 <<<"$out"); see deploy/upgrade/state/upgrade.log" ;;
     *) status failed "compare the inventory" "the check could not run; see deploy/upgrade/state/upgrade.log" ;;
   esac
-  do_check || true
+  [ "$plan" = 1 ] || do_check || true
+  [ "$code" = 0 ] # a loss, or no check, is a failed update (#192)
 }
 
 run() {
