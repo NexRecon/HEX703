@@ -123,6 +123,13 @@ def _e(value) -> str:
 
 
 TABS = (("/", "settings.watchlist"), ("/health", "settings.tab.health"))
+
+
+def same(given: str, expected: str) -> bool:
+    """A constant-time compare that never raises: str compare_digest refuses non-ASCII (#198)."""
+    return secrets.compare_digest(given.encode("utf-8"), expected.encode("utf-8"))
+
+
 # The role each action needs (opencti.GROUPS, #195); any other action is for admins only.
 ACTION_ROLE = {"search": "search", "search.save": "search",
                "logins.view": "reveal", "/logins/save": "reveal", "post.reveal": "reveal",
@@ -1131,7 +1138,7 @@ def handler(app: App):
             if path == "/login":
                 expected = self._cookie(LOGIN_COOKIE) or ""
                 given = (form.get("csrf") or [""])[0]
-                if not expected or not secrets.compare_digest(given, expected):
+                if not expected or not same(given, expected):
                     return self._login(lang, 403)  # a sign-in posted from another site
                 try:
                     field = {k: (form.get(k) or [""])[0] for k in ("token", "email", "password")}
@@ -1141,6 +1148,8 @@ def handler(app: App):
                 except Exception as e:
                     asked = field["email"].strip() or "API token"
                     self._note({}, "sign-in", "refused", asked, type(e).__name__)
+                    if getattr(e, "unreachable", False):  # say so: not the credentials (F41)
+                        return self._login(lang, 503, t("settings.login.unreachable", lang))
                     return self._login(lang, 401, t("settings.login.failed", lang))
                 how = "password" if field["email"].strip() else "API token"
                 self._note(user, "sign-in", "ok", detail=how)
@@ -1151,7 +1160,7 @@ def handler(app: App):
             s = app.session(sid)
             if not s:
                 return self._redirect()
-            if not secrets.compare_digest((form.get("csrf") or [""])[0], s["csrf"]):
+            if not same((form.get("csrf") or [""])[0], s["csrf"]):
                 return self._send(403, page(lang, "403", "<p>403</p>"))
             if path == "/logout":
                 app.end(sid)
@@ -1188,7 +1197,8 @@ def handler(app: App):
                 raise rules.FormError("settings.error.no_term")
             note["detail"] = term["value"]
             if path == "/term":
-                add, remove = rules.changes(list(term["labels"]), rules.wanted(form, app.channels))
+                want = rules.wanted(form, app.channels)
+                add, remove = rules.changes(list(term["labels"]), want, app.channels)
                 note["detail"] += f" +{sorted(add)} -{sorted(remove)}"
                 opencti.relabel(api, term_id, add, {v: term["labels"][v] for v in remove})
                 return t("settings.done.saved", lang, value=term["value"])
@@ -1398,7 +1408,7 @@ def handler(app: App):
                     raise rules.FormError("settings.logins.error.nothing")
                 ok = s.pop("unlock_confirm", None)  # one spend per confirm page: no double submit
                 asked = (one("q"), one("group"), int(n))
-                if not (ok and secrets.compare_digest(one("nonce"), ok["nonce"])
+                if not (ok and same(one("nonce"), ok["nonce"])
                         and asked == (ok["q"], ok["group"], ok["n"])):  # fmt: skip
                     raise rules.FormError("settings.logins.error.confirm")
                 key = leakradar.read_key(cfg["leakradar"])

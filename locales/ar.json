@@ -82,6 +82,7 @@
   "settings.login.use_token": "استخدم رمز API من OpenCTI بدلاً من ذلك",
   "settings.login.token": "رمز API في OpenCTI",
   "settings.login.submit": "دخول",
+  "settings.login.unreachable": "لم يستجب OpenCTI، لذا تعذّر التحقق من تسجيل دخولك. حاول مجددًا بعد دقيقة؛ وإن استمر ذلك فتحقق من أن المنظومة تعمل.",
   "settings.login.failed": "لم يقبل OpenCTI بيانات الدخول هذه.",
   "settings.help": "مصطلحات قائمة المراقبة وقواعد تنبيهها. تُحفظ التغييرات كوسوم في OpenCTI.",
   "settings.add.title": "إضافة مصطلح إلى قائمة المراقبة",

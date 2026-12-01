@@ -82,6 +82,7 @@
   "settings.login.use_token": "Use an OpenCTI API token instead",
   "settings.login.token": "OpenCTI API token",
   "settings.login.submit": "Sign in",
+  "settings.login.unreachable": "OpenCTI did not answer, so your sign-in could not be checked. Try again in a minute; if it lasts, check that the stack is running.",
   "settings.login.failed": "OpenCTI did not accept these credentials.",
   "settings.help": "Watchlist terms and their alert rules. Changes are saved as labels in OpenCTI.",
   "settings.add.title": "Add a term to the watchlist",

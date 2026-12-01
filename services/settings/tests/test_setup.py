@@ -110,3 +110,12 @@ def test_concurrent_saves_all_land_and_the_file_stays_clean(tmp_path):
     for th in threads:
         th.join()
     assert sorted(setup.configured(str(f))) == sorted(names) and "\0" not in f.read_text()
+
+
+def test_a_secret_rewritten_in_place_holds_exactly_the_new_text(tmp_path):
+    path = tmp_path / "token"
+    setup.write_in_place(str(path), "a-long-first-value\n")
+    setup.write_in_place(str(path), "short\n")  # written over the old text, the rest cut
+    assert path.read_text() == "short\n"
+    setup.write_in_place(str(path), "a-longer-value-than-before\n")
+    assert path.read_text() == "a-longer-value-than-before\n"

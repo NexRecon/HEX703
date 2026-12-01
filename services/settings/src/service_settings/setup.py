@@ -78,8 +78,8 @@ def write_in_place(path: str, text: str) -> None:
     and a container that mounts the single file (compose secrets) sees the new content. A file
     not made yet is created 600."""
     with os.fdopen(os.open(path, os.O_RDWR | os.O_CREAT, 0o600), "r+", encoding="utf-8") as f:
-        f.truncate(0)
-        f.write(text)
+        f.write(text)  # over the old text first, then cut what is left: never an empty file (#198)
+        f.truncate()
         f.flush()
         os.fsync(f.fileno())
 
