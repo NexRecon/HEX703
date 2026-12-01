@@ -187,10 +187,10 @@ the version.
 
 The settings page's **Upgrade** tab writes a request file, and a root job on the server
 (`deploy/upgrade.sh`) does the work. Root never writes where the page can, and moves the request out of the page's folder before
-reading it, so a planted symlink or pipe is refused. The page can only ask for `check` or for the **tested**
-version: `OPENCTI_VERSION` in `origin/main`'s `deploy/.env.example`, which CI's compat check
-passed and our add-ons are pinned to. A newer OpenCTI on Docker Hub needs that version-bump PR
-first (as #157). Install once:
+reading it, so a planted symlink or pipe is refused. The page can only ask for `check` or for the newest **signed HEX703 release** (#228, "Signed
+releases" below), never for `main`. The release also sets OpenCTI's version (`OPENCTI_VERSION` in its
+`deploy/.env.example`, which CI's compat check passed and our add-ons are pinned to); a newer OpenCTI
+on Docker Hub needs that version-bump PR first (as #157). Install once:
 
 ```bash
 sudo install -d -m 755 -o root deploy/upgrade deploy/upgrade/state   # root's: status.json, upgrade.log
@@ -202,9 +202,9 @@ sudo systemctl daemon-reload && sudo systemctl enable --now hex703-upgrade.path 
 sudo systemctl start hex703-upgrade-check.service   # first check now
 ```
 
-`deploy/upgrade.sh upgrade <X.Y.Z>` runs these steps in order, each one shown in the tab and logged in
+`deploy/upgrade.sh upgrade <release>` runs these steps in order, each one shown in the tab and logged in
 `deploy/upgrade/state/upgrade.log`:
-1. git pull (as the deploy user);
+1. take the release's commit (as the deploy user);
 2. inventory save;
 3. backup (the stack is down for a few minutes);
 4. pull images and build ours, for the new version;
@@ -212,15 +212,64 @@ sudo systemctl start hex703-upgrade-check.service   # first check now
 6. start the stack;
 7. inventory compare: a loss is a **failed** update, shown in the tab (#192).
 
-It refuses any version but the tested one, and any version not newer than the running one. It
-also refuses, before changing anything, when backups are off (`BACKUP_ENABLED=false`) or when
-`deploy/.env` lacks a key the tested `docker-compose.yml` requires (`${KEY:?}`); the tab names
+It refuses any release but the newest one signed by a trusted key, a release that is not newer than
+the installed code, and one with an older OpenCTI than the running one. A release that keeps the
+same OpenCTI runs the same steps. It also refuses, before changing anything, when backups are off (`BACKUP_ENABLED=false`) or when
+`deploy/.env` lacks a key the release's `docker-compose.yml` requires (`${KEY:?}`); the tab names
 the key, which you add from `deploy/.env.example` before updating again (#192).
-It pulls exactly the commit it checked, takes `/run/hex703-stack.lock` (the nightly backup takes it
+It takes exactly the commit that was signed, takes `/run/hex703-stack.lock` (the nightly backup takes it
 too, so neither stops the stack under the other), and marks a run killed mid-way as interrupted. It
 never rolls back on its own. If a step fails, the tab shows which one. To go back, restore the
 backup it made: `sudo deploy/restore.sh backups/<time> --yes` with `OPENCTI_VERSION` set back.
-The same job runs by hand: `sudo deploy/upgrade.sh check`, `sudo deploy/upgrade.sh upgrade <X.Y.Z>`.
+The same job runs by hand: `sudo deploy/upgrade.sh check`, `sudo deploy/upgrade.sh upgrade <release>`.
+
+### Signed releases (#228)
+
+The one-click update runs as root, so it installs only what the release key signed: a git tag
+`release/<year.month.day>` (`.2`, `.3` for more on one day) on a commit of `main`.
+
+| What | Where | Who |
+|---|---|---|
+| Private key | the release maker's own PC, `~/.ssh/hex703_release`, with a passphrase; one copy offline (a USB stick or a password manager) | the repo owner only; never on the server, in git, chat or an issue |
+| Public key | the server, `/etc/hex703/release_signers`, root's | anyone may read it |
+
+**Make the key (once, on the release maker's PC).** It asks for a passphrase; choose a long one.
+
+```bash
+ssh-keygen -t ed25519 -C hex703-release -f ~/.ssh/hex703_release
+ssh-keygen -lf ~/.ssh/hex703_release.pub     # the fingerprint: note it down
+cat ~/.ssh/hex703_release.pub                # the public key: one line, not secret
+```
+
+**Trust it (once, on the server).** Paste the public key line where it says so:
+
+```bash
+sudo install -d -m 755 -o root -g root /etc/hex703
+echo 'hex703-release namespaces="git" PASTE-THE-PUBLIC-KEY-LINE' | sudo tee /etc/hex703/release_signers
+sudo chmod 644 /etc/hex703/release_signers
+awk '{print $3, $4}' /etc/hex703/release_signers | ssh-keygen -lf -   # must show the fingerprint noted down
+```
+
+**Make a release (release maker's PC, in a clone of this repository).** It signs `main` as it is on
+GitHub, only when all its CI checks passed, and asks for the passphrase:
+
+```bash
+deploy/release.sh
+```
+
+Then, in Settings > Upgrade: **Check for updates**, and **Update now**. A tag that is not signed by a
+trusted key, was moved, or is a copy of another tag is refused and named in
+`sudo journalctl -u hex703-upgrade-check -u hex703-upgrade`.
+
+**The key is lost** (no copy left). Nothing stops working; only new releases cannot be signed. Make a
+new key as above, and on the server trust it as above: it replaces the old line. Releases already
+installed need nothing.
+
+**The key may be stolen.** On the server, first trust nobody, so no release can be installed:
+`sudo mv /etc/hex703/release_signers /etc/hex703/release_signers.old`. Then make a new key, trust it
+as above, and look for releases you did not make: `git ls-remote --tags origin 'release/*'`.
+
+**A second person** may sign too: one more line in the file. To stop trusting someone, remove their line.
 
 ## Known
 
