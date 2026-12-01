@@ -177,6 +177,11 @@ printf '{"state":"failed","step":"check: could not read the releases"}' >"$s"
 [ "$(real check)" = 0 ] && [ "$(state)" = "idle/" ] || fail "a failed check stays after a good one: $(state)"
 printf '{"state":"failed","step":"compare the inventory"}' >"$s"
 [ "$(real check)" = 0 ] && [ "$(state)" = "failed/compare the inventory" ] || fail "a check hid a failed update: $(state)"
+mv "$t/origin.git" "$t/gone.git"
+[ "$(real check)" = 1 ] && [ "$(state)" = "failed/compare the inventory" ] || fail "a failed check hid a failed update: $(state)"
+printf '{"state":"done","step":"x"}' >"$s"
+[ "$(real check)" = 1 ] && [ "$(state)" = "failed/check: could not read the releases" ] || fail "a failed check is not shown: $(state)"
+mv "$t/gone.git" "$t/origin.git"
 # an update that stopped after taking the code can be run again; a finished one cannot
 git -C "$t" update-ref HEAD "$sha"
 grep -q 'ready=false' <<<"$(up check)" || fail "the installed release is offered"
@@ -187,23 +192,35 @@ grep -q 'ready=false' <<<"$(up check)" || fail "another unfinished update offers
 rm "$t/deploy/upgrade/state/unfinished"
 # for real, with stand-ins for the steps: what is left behind
 cp "$here/lib.sh" "$t/deploy/" && mkdir -p "$t/sbin" "$t/backups"
-for f in inventory.sh backup.sh; do printf '#!/bin/sh\nexit 0\n' >"$t/deploy/$f" && chmod +x "$t/deploy/$f"; done
+printf '#!/bin/sh\nexit 0\n' >"$t/deploy/backup.sh"
+# what there is: the number in $t/objects; compare: 0 the same, 1 lost, 2 cannot look ($t/blind)
+printf '#!/bin/sh\nif [ "$1" = save ]; then cp %s "$2"; exit; fi\n[ ! -e %s ] || exit 2\ncmp -s %s "$2" || { echo lost; exit 1; }\n' "$t/objects" "$t/blind" "$t/objects" >"$t/deploy/inventory.sh"
+chmod +x "$t/deploy/backup.sh" "$t/deploy/inventory.sh"
+echo 100 >"$t/objects"
 docker_exits() { printf '#!/bin/sh\ncase "$*" in *build*) exit %s;; esac\n' "$1" >"$t/sbin/docker" && chmod +x "$t/sbin/docker"; }
 run_it() { set +e; PATH="$t/sbin:$PATH" "$here/upgrade.sh" upgrade "$R" >/dev/null 2>&1; echo $?; set -e; }
 git -C "$t" update-ref HEAD "$first" && git -C "$t" read-tree "$first"
 git -C "$t" update-index -q --refresh || true
 git -C "$t" checkout -qf HEAD -- deploy/.env.example deploy/docker-compose.yml
 docker_exits 1
-[ "$(run_it)" = 1 ] && [ "$(state)" = "failed/build our images" ] && [ "$(cat "$t/deploy/upgrade/state/unfinished")" = "$sha" ] || fail "a failed build: $(state)"
+[ "$(run_it)" = 1 ] && [ "$(state)" = "failed/build our images" ] && [ "$(cut -d' ' -f1 "$t/deploy/upgrade/state/unfinished")" = "$sha" ] || fail "a failed build: $(state)"
 [ "$(git -C "$t" rev-parse HEAD)" = "$sha" ] || fail "the release was not taken"
 docker_exits 0
+# it loses data and cannot look; run again, it is still compared with what there was at first
+echo 60 >"$t/objects" && touch "$t/blind"
+[ "$(run_it)" = 1 ] && [ "$(state)" = "failed/compare the inventory" ] && [ -e "$t/deploy/upgrade/state/unfinished" ] || fail "a compare that cannot look: $(state)"
+rm "$t/blind"
+[ "$(run_it)" = 1 ] && grep -q 'data was lost' "$s" || fail "a second run hides a loss: $(cat "$s")"
+[ ! -e "$t/deploy/upgrade/state/unfinished" ] || fail "an update that runs, with a loss, is still unfinished"
+git -C "$t" update-ref HEAD "$first" && git -C "$t" read-tree "$first" && git -C "$t" checkout -qf HEAD -- deploy/.env.example deploy/docker-compose.yml
+echo 100 >"$t/objects"
 [ "$(run_it)" = 0 ] && [ "$(state)" = "done/upgraded to $R (OpenCTI 7.261127.0)" ] || fail "the update was not run again: $(state) $(tail -3 "$t/deploy/upgrade/state/upgrade.log")"
 [ ! -e "$t/deploy/upgrade/state/unfinished" ] && [ "$(run_it)" = 1 ] || fail "a finished update runs again"
 git -C "$t" update-ref HEAD "$first"
 [ "$(HEX_STATE_OWNER=root real check)" = 2 ] || fail "ran with a deploy/upgrade not owned by root"
 
 # release.sh: tags only what CI passed, and what it makes can be installed (gh is a stand-in)
-mkdir "$t/bin" && cp "$here/release.sh" "$t/dev/deploy/"
+mkdir "$t/bin" && cp "$here/release.sh" "$here/lib.sh" "$t/dev/deploy/"
 gh_says() { printf '#!/bin/sh\ncase "$*" in *total_count*) echo %s;; *) printf "%%s" "%s";; esac\n' "$1" "$2" >"$t/bin/gh" && chmod +x "$t/bin/gh"; }
 made() { echo "${2:-yes}" | PATH="$t/bin:$PATH" "$t/dev/deploy/release.sh" "$t/${1:-good}" 2>&1; }
 gh_says 5 lint-test && out=$(made) && fail "released a commit whose CI failed"
@@ -212,8 +229,17 @@ gh_says 0 "" && out=$(made) && fail "released a commit without checks"
 gh_says 5 "" && out=$(made none) && fail "released without a key"
 out=$(made good no) && fail "signed without a yes"
 grep -q 'nothing was signed' <<<"$out" && grep -q '7.261127.0' <<<"$out" || fail "does not show what it signs: $out"
-tip=$(dev rev-parse HEAD) && dev checkout -qf --detach "$first" && cp "$here/release.sh" "$t/dev/deploy/" # the clone is behind main
-made >/dev/null && made >/dev/null || fail "release.sh: $(made)"
+tip=$(dev rev-parse HEAD) && dev checkout -qf --detach "$first" && cp "$here/release.sh" "$here/lib.sh" "$t/dev/deploy/" # the clone is behind main
+made >/dev/null || fail "release.sh: $(made)"
+# a bad commit, hidden behind a tag its author pushed on it, with a subject that wipes the line
+tip=$(printf 'looks fine\033[2K\033[1A' | dev commit-tree -p "$tip" "$(dev rev-parse "$tip^{tree}")")
+dev push -q origin "$tip:refs/heads/main"
+for v in 2099.01.01 zz; do dev tag -f "release/$v" "$tip" >/dev/null && put "$v"; done
+out=$(made good no) && fail "signed without a yes"
+grep -q 'looks fine' <<<"$out" && grep -q "Since release $(date -u +%Y.%m.%d):" <<<"$out" || fail "an unsigned tag hides a commit: $out"
+! grep -q $'\033' <<<"$out" || fail "a commit subject reaches the terminal as it is"
+drop 2099.01.01 && drop zz
+made >/dev/null || fail "release.sh: $(made)"
 printf 'HEX_UID=%s\nOPENCTI_VERSION=7.261109.0\nNEW_KEY=x\n' "$(id -u)" >"$t/deploy/.env"
 grep -q "release=$(date -u +%Y.%m.%d).2 .*ready=true" <<<"$(up check)" || fail "release.sh's tags are not offered: $(up check)"
 grep -q "merge -q --ff-only $tip" <<<"$(up upgrade "$(date -u +%Y.%m.%d).2")" || fail "release.sh signed something else than main"
