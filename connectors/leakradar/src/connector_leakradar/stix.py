@@ -25,7 +25,8 @@ same run again updates the same Report; the observable's id comes from its value
 import html
 import re
 import urllib.parse
-from datetime import UTC, datetime
+import zlib
+from datetime import UTC, datetime, timedelta
 
 import pycti
 import stix2
@@ -70,7 +71,7 @@ def monitored(run: dict) -> str:
 def observable(value: str):
     """The monitored term as an observable: e-mail, domain, or free text."""
     if "@" in value and " " not in value:
-        return stix2.EmailAddress(value=value, object_marking_refs=AMBER)
+        return stix2.EmailAddress(value=value.lower(), object_marking_refs=AMBER)
     if _DOMAIN.fullmatch(value.lower()):
         return stix2.DomainName(value=value.lower(), object_marking_refs=AMBER)
     return pycti.CustomObservableText(value=value, object_marking_refs=AMBER)
@@ -104,10 +105,9 @@ def bare_url(url: str) -> str:
 
 def md_safe(text: str) -> str:
     """Forum text shown as text in OpenCTI's markdown: no image (an image a post links to would be
-    fetched by the analyst's browser and tell the poster who reads it), no link, no HTML."""
-    for c in "\\`*_[]<>!":
-        text = text.replace(c, "\\" + c)
-    return text
+    fetched by the analyst's browser and tell the poster who reads it), no link, no HTML. An _ after
+    a letter or digit can never start emphasis and stays, so first_last@ still matches (#201)."""
+    return re.sub(r"([^\W_]_+)|([\\`*_\[\]<>!])", lambda m: m[1] or "\\" + m[2], text)
 
 
 def md_exact(value: str) -> str:
@@ -274,7 +274,9 @@ def post_report(post: dict, entity_ids: list[str], reveal: str = "") -> stix2.Re
     return stix2.Report(
         id=pycti.Report.generate_id(f"leakradar dark web post {pid}", "2000-01-01T00:00:00Z"),
         name=f"Dark web: {redact(title)[:200]}",  # names reach alerts and logs: masked
-        published=_when(post),
+        # OpenCTI also merges Reports with the same name and published time (#201): the post id sets
+        # the milliseconds. shortcut: 1 in 1000 such pairs still merge; use more digits if seen
+        published=_when(post) + timedelta(milliseconds=zlib.crc32(pid.encode()) % 1000),
         description="  \n".join(fields) + "\n\n" + "`" * 3 + "text\n" + text + "\n" + "`" * 3,
         report_types=["threat-report"],
         labels=[LABEL, DARK_WEB],

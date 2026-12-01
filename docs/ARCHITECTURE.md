@@ -17,7 +17,10 @@
  OpenCTI's own dependencies: Elasticsearch, Redis, RabbitMQ, S3 object storage
 ```
 
-- **OpenCTI** stores, links and shows all intelligence. We never change its code.
+- **OpenCTI** stores, links and shows all intelligence. We never change its code. Its data stores
+  (Elasticsearch, Redis, MinIO) sit on an internal `stores` network that only OpenCTI and the
+  stack monitor join; connectors, workers and our services reach OpenCTI's API and RabbitMQ only
+  (#196, checked by `deploy/test-networks.sh`).
 - **Official connectors** come first: if OpenCTI ships a connector for a source
   (CVE, CISA KEV, AlienVault OTX, MITRE ATT&CK, …) we run its image and write no code.
 - **Our connectors** exist only for sources with no official connector (LeakRadar, Telegram)

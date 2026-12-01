@@ -57,6 +57,8 @@ jobs:
         run: deploy/test-inventory.sh
       - name: upgrade tests
         run: deploy/test-upgrade.sh
+      - name: network isolation tests
+        run: deploy/test-networks.sh
       - name: Compose file is valid with the example settings
         run: |
           cp deploy/.env.example deploy/.env

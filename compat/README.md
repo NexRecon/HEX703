@@ -24,5 +24,5 @@ with the server's message). 2: the schema could not be read.
 
 CI (`.github/workflows/compat.yml`) runs it on the pinned release (`OPENCTI_VERSION` in
 `deploy/.env.example`) and on the newest `opencti/platform` tag on Docker Hub: every Monday,
-on demand, and on PRs that touch `compat/`, `libs/`, `connectors/` or `deploy/`. On a PR a
-break in the newest release is shown but does not block; bump the pin only when it passes.
+on demand, and on PRs that touch `compat/`, `libs/`, `connectors/`, `services/` or `deploy/`.
+On a PR a break in the newest release is shown but does not block; bump the pin only when it passes.

@@ -45,6 +45,7 @@ services:
     image: redis:8.10.3
     logging: *logging
     restart: always
+    networks: [stores] # only OpenCTI (and the monitor) reach the data stores (#196)
     volumes:
       - redisdata:/data
     depends_on: *secrets-checked
@@ -58,12 +59,13 @@ services:
     image: docker.elastic.co/elasticsearch/elasticsearch:8.19.21
     logging: *logging
     restart: always
+    networks: [stores] # security is off: only OpenCTI and the monitor's health check reach it (#196)
     volumes:
       - esdata:/usr/share/elasticsearch/data
     environment:
       - discovery.type=single-node
       - xpack.ml.enabled=false
-      - xpack.security.enabled=false # not published; reachable only inside the compose network
+      - xpack.security.enabled=false # not published; only on the internal `stores` network
       - thread_pool.search.queue_size=5000
       - logger.org.elasticsearch.discovery=ERROR
       - "ES_JAVA_OPTS=-Xms${ELASTIC_MEMORY_SIZE:?} -Xmx${ELASTIC_MEMORY_SIZE:?}"
@@ -85,6 +87,7 @@ services:
     image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z
     logging: *logging
     restart: always
+    networks: [stores] # (#196)
     command: server /data
     env_file: secrets/minio.env
     volumes:
@@ -117,6 +120,7 @@ services:
     image: opencti/platform:${OPENCTI_VERSION:?}
     logging: *logging
     restart: always
+    networks: [default, stores] # the API on default; its data stores only on `stores` (#196)
     env_file: secrets/opencti.env
     environment:
       - NODE_OPTIONS=--max-old-space-size=${OPENCTI_NODE_MEMORY_MB:?}
@@ -468,7 +472,7 @@ services:
         target: /alerts
         read_only: true
         bind: { create_host_path: false } # missing: compose stops and says so
-    networks: [default, dockerapi]
+    networks: [default, dockerapi, stores] # stores: Elasticsearch's health and disk (MONITOR_ES_URL)
     depends_on: [docker-proxy] # not on opencti: an OpenCTI that is down must be reported
 
   settings: # our service (services/settings): watchlist and alert rules page (#34)
@@ -602,6 +606,8 @@ volumes:
 
 networks:
   default: {}
+  stores:
+    internal: true # no route out; holds Elasticsearch, Redis, MinIO, OpenCTI and the monitor (#196)
   dockerapi:
     internal: true # no route out; holds only the Docker proxy and the monitor
   restartapi:
