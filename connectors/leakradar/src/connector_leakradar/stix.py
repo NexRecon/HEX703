@@ -15,11 +15,14 @@ password and no full username. A dark web post is stored as found, passwords inc
 the logins an admin unlocked and saved (D13, #203). Only a Report's name is masked (redact.py):
 alerts and logs show names. Every object is TLP:AMBER, and forum text
 cannot render in OpenCTI (md_safe). Each dark web line links to the settings reveal page (#145).
+Each Report carries the same text twice: the description in markdown, and the content in HTML,
+the only field OpenCTI's PDF export prints (#181).
 
 The Report id comes from its name (run id + monitored term) and send time, so importing the
 same run again updates the same Report; the observable's id comes from its value.
 """
 
+import html
 import re
 import urllib.parse
 from datetime import UTC, datetime
@@ -110,13 +113,26 @@ def md_safe(text: str) -> str:
 def md_exact(value: str) -> str:
     """A value (a password) an analyst can copy exactly: a code span, so no markup applies. One
     with characters that are invisible or collapse on screen is shown with codes, and says so."""
-    note = ""
-    if not value.isprintable() or "  " in value or value != value.strip():
-        value = "".join(_code(c) for c in value)
-        note = " (special characters shown as codes)"
+    value, note = _exact(value)
     fence = "`" * (max((len(m) for m in re.findall("`+", value)), default=0) + 1)
     pad = " " if "`" in value else ""
     return f"{fence}{pad}{value}{pad}{fence}{note}"
+
+
+def _exact(value: str) -> tuple[str, str]:
+    if value.isprintable() and "  " not in value and value == value.strip():
+        return value, ""
+    return "".join(_code(c) for c in value), " (special characters shown as codes)"
+
+
+def _html(text) -> str:
+    """Any text as HTML text, its line breaks kept: no tag, image or link of its own."""
+    text = html.escape(str(text)).replace("\r\n", "\n").replace("\r", "\n")
+    return text.replace("\n", "<br/>")
+
+
+def _html_fields(fields: dict[str, str]) -> str:
+    return "<br/>".join(f"<strong>{_html(k)}:</strong> {_html(v)}" for k, v in fields.items())
 
 
 def _code(c: str) -> str:
@@ -125,7 +141,7 @@ def _code(c: str) -> str:
     return f"\\u{{{ord(c):x}}}"
 
 
-def _shown(item_kind: str, field: str, value):
+def _plain(item_kind: str, field: str, value):
     if field in ("url", "source_ref"):
         return bare_url(value)
     if item_kind != "dark_web":
@@ -133,7 +149,13 @@ def _shown(item_kind: str, field: str, value):
     text = " ".join(str(value).split())
     if field == "content" and len(text) > SNIPPET:
         text = text[: SNIPPET - 1].rstrip() + "…"
-    return md_safe(text)
+    return text
+
+
+def _shown(item_kind: str, field: str, value):
+    """A field as markdown; URLs, leak and raw fields are safe as they are."""
+    value = _plain(item_kind, field, value)
+    return value if item_kind != "dark_web" or field == "source_ref" else md_safe(value)
 
 
 # dark web field -> its name in a Report (#159)
@@ -155,25 +177,37 @@ def line(item: dict, reveal: str = "") -> str:
     return "\n".join(rows)
 
 
+def _html_line(item: dict) -> str:
+    """line() for the PDF, without the link to the reveal page."""
+    k = kind(item)
+    shown = {f: _plain(k, f, item[f]) for f in ITEM_FIELDS[k] if item.get(f) not in (None, "")}
+    if k != "dark_web":
+        return f"<li>{_html(', '.join(f'{f}: {v}' for f, v in shown.items()))}</li>"
+    title = _html(shown.pop("title", "untitled post"))
+    fields = _html_fields({DARK_WEB_NAMES[f]: v for f, v in shown.items()})
+    return f"<li><strong>{title}</strong><br/>{fields}</li>"
+
+
 def report(run: dict, items: list[dict], reveal: str = "") -> list:
     """[observable, post Reports..., Report] for one run; the Report contains the observable and
     each dark web post's own Report (#174)."""
     value = monitored(run) or run.get("notification_label") or "unknown monitor"
     obs = observable(value)
     shown = [line(i, reveal) for i in items[:MAX_LINES]]
+    pdf = [_html_line(i) for i in items[:MAX_LINES]]
     if len(items) > MAX_LINES:
         shown.append(f"- and {len(items) - MAX_LINES} more")
-    description = "\n".join(
-        [
-            f"LeakRadar alert for '{value}' ({run.get('notification_type')} monitor, "
-            f"dataset {run.get('dataset')}), sent {run['sent_at']}.",
-            f"{run.get('new_leaks_count', 0)} new results, {run.get('unlocked_count', 0)} "
-            f"unlocked, {run.get('points_spent', 0)} points spent.",
-            "",
-            "Results (where they were found; locked results carry no content):",
-            *shown,
-        ]
-    )
+        pdf.append(f"<li>and {len(items) - MAX_LINES} more</li>")
+    head = [
+        f"LeakRadar alert for '{value}' ({run.get('notification_type')} monitor, "
+        f"dataset {run.get('dataset')}), sent {run['sent_at']}.",
+        f"{run.get('new_leaks_count', 0)} new results, {run.get('unlocked_count', 0)} "
+        f"unlocked, {run.get('points_spent', 0)} points spent.",
+        "",
+        "Results (where they were found; locked results carry no content):",
+    ]
+    description = "\n".join([*head, *shown])
+    content = f"<p>{_html(chr(10).join(head))}</p><ul>{''.join(pdf)}</ul>"
     name = f"LeakRadar alert {run['id']}: {value}"
     dark = run.get("dataset") == "dark_web" or any(kind(i) == "dark_web" for i in items)
     posts = [
@@ -193,6 +227,8 @@ def report(run: dict, items: list[dict], reveal: str = "") -> list:
             object_refs=[obs.id, *[r.id for r in posts]],  # its posts, each kept once (#174)
             object_marking_refs=AMBER,
             external_references=[{"source_name": "LeakRadar", "external_id": str(run["id"])}],
+            x_opencti_content=content,
+            allow_custom=True,
         ),
     ]
 
@@ -220,8 +256,13 @@ def post_report(post: dict, entity_ids: list[str], reveal: str = "") -> stix2.Re
     fields += [f"**{DARK_WEB_NAMES[f]}:** {_shown('dark_web', f, post[f])}"
               for f in ("author", "source_name", "published_at", "target", "source_ref")
               if post.get(f) not in (None, "")]  # fmt: skip
+    pdf = {"title": title}
+    pdf |= {DARK_WEB_NAMES[f]: _plain("dark_web", f, post[f])
+            for f in ("author", "source_name", "published_at", "target", "source_ref")
+            if post.get(f) not in (None, "")}  # fmt: skip
     # the post itself in a plain-text block: nothing in it renders (images, links, HTML)
-    text = str(post.get("content") or "")[:FULL_TEXT].replace("`" * 3, "` ` `")
+    found = str(post.get("content") or "")[:FULL_TEXT]
+    text = found.replace("`" * 3, "` ` `")
     name = str(post.get("source_name") or "dark web")[:100]
     forum = {"source_name": name, "external_id": pid}
     if post.get("source_ref"):
@@ -241,6 +282,8 @@ def post_report(post: dict, entity_ids: list[str], reveal: str = "") -> stix2.Re
         object_refs=entity_ids,
         object_marking_refs=AMBER,
         external_references=refs,
+        x_opencti_content=f"<p>{_html_fields(pdf)}</p><p>{_html(found)}</p>",
+        allow_custom=True,
     )
 
 
@@ -251,7 +294,7 @@ def logins_report(target: str, group: str, leaks: list[dict]) -> list:
     unlocked login's password is in its line of the Report (D13, #203), never on the account. The
     Report's id comes from the target and group, so saving again updates it."""
     obs = observable(target)
-    accounts, rows = {}, []
+    accounts, rows, pdf = {}, [], []
     for leak in leaks:
         user = str(leak.get("username") or "").strip() if leak.get("unlocked") else ""
         if user:
@@ -261,21 +304,30 @@ def logins_report(target: str, group: str, leaks: list[dict]) -> list:
                 account = stix2.UserAccount(user_id=user, account_login=user,
                                             object_marking_refs=AMBER)  # fmt: skip
             accounts[account.id] = account
-        name = md_safe(" ".join((user or str(leak.get("username_masked") or "?")).split()))
-        site = md_safe(bare_url(leak["url"])) if leak.get("url") else "?"
-        password = "not unlocked"
+        name = " ".join((user or str(leak.get("username_masked") or "?")).split())
+        site = bare_url(leak["url"]) if leak.get("url") else "?"
+        password = plain = "not unlocked"
         if leak.get("unlocked"):
-            password = md_exact(str(leak["password"])) if leak.get("password") else "none given"
-        added = md_safe(" ".join(str(leak.get("added_at") or "?").split()))
+            found = str(leak["password"]) if leak.get("password") else ""
+            password = md_exact(found) if found else "none given"
+            plain = "".join(_exact(found)) if found else "none given"
+        added = " ".join(str(leak.get("added_at") or "?").split())
         strength = leak.get("password_strength") or 0
         rows.append(
-            f"- **{name}** at {site}, added {added}, password: {password} (strength {strength})"
+            f"- **{md_safe(name)}** at {md_safe(site)}, added {md_safe(added)}, "
+            f"password: {password} (strength {strength})"
+        )
+        pdf.append(
+            f"<li><strong>{_html(name)}</strong> at {_html(site)}, added {_html(added)}, "
+            f"password: {_html(plain)} (strength {_html(strength)})</li>"
         )
     label = f"{target} ({group})" if group else target
     name = f"LeakRadar leaked logins: {label}"
     description = "\n".join([f"{len(leaks)} leaked logins for {md_safe(label)}, "
                               f"{len(accounts)} unlocked:", "",
                               *rows])  # fmt: skip
+    content = (f"<p>{len(leaks)} leaked logins for {_html(label)}, {len(accounts)} unlocked:</p>"
+               f"<ul>{''.join(pdf)}</ul>")  # fmt: skip
     report = stix2.Report(
         id=pycti.Report.generate_id(
             f"leakradar leaked logins {target} {group}", "2000-01-01T00:00:00Z"
@@ -288,6 +340,8 @@ def logins_report(target: str, group: str, leaks: list[dict]) -> list:
         created_by_ref=AUTHOR.id,
         object_refs=[obs.id, *accounts],
         object_marking_refs=AMBER,
+        x_opencti_content=content,
+        allow_custom=True,
     )
     return [*accounts.values(), obs, report]
 

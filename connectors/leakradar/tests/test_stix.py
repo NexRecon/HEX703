@@ -1,4 +1,5 @@
 import json
+from html.parser import HTMLParser
 
 import pycti
 import pytest
@@ -278,3 +279,80 @@ def test_an_address_in_a_query_never_brings_the_query_back(url, bare):
 def test_a_malformed_url_with_credentials_keeps_neither():
     assert "Pw1" not in stix.bare_url("http://[x/y?m=a@b.example&pw=Pw1")
     assert "Pw1" not in stix.bare_url("http://admin:Pw1@[x/y?t=Pw1")
+
+
+class Page(HTMLParser):
+    """What OpenCTI's PDF export would print from a Report's content, and the tags it uses."""
+
+    def __init__(self, report):
+        super().__init__()
+        self.text, self.tags = "", set()
+        content = json.loads(report.serialize())["x_opencti_content"]
+        assert "\n" not in content  # a line break is <br/>: HTML joins the lines of a plain one
+        self.feed(content)
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.add(tag)
+        assert not attrs
+        if tag == "br":
+            self.text += "\n"
+
+    def handle_data(self, data):
+        self.text += data
+
+
+EVIL = "<img src=x onerror=a()>**b** [l](http://x) <code>c</code> &lt;i&gt; <!-- d -->\r\nline 2"
+
+
+def test_a_post_report_has_the_whole_post_as_content_for_the_pdf_export():
+    post = {**POST, "title": "T <b>x</b>", "author": "<script>", "content": EVIL}
+    page = Page(stix.post_report(post, [stix.observable("corp").id]))
+    assert page.tags == {"p", "strong", "br"}  # nothing of the post renders
+    assert page.text.endswith(EVIL.replace("\r\n", "\n"))  # and nothing of it is lost
+    assert "title: T <b>x</b>\nauthor: <script>" in page.text
+    assert "\\" not in page.text  # no markdown escapes
+
+
+def test_a_post_with_no_text_still_has_content():
+    page = Page(stix.post_report({"id": "p9"}, [stix.observable("corp").id]))
+    assert page.text == "title: untitled post"
+
+
+def test_an_alert_report_has_content_with_every_listed_result():
+    dark = {**POST, "item_type": "dark_web", "title": "T <b>x</b>", "content": EVIL}
+    items = [RAW_ITEM, {**LEAK_ITEM, "url": "https://u:pw@h.example/<b>?t=1"}, dark]
+    page = Page(stix.report({**RAW_RUN, "notification_label": "<u>"}, items, REVEAL)[-1])
+    assert page.tags == {"p", "ul", "li", "strong", "br"}
+    assert "LeakRadar alert for 'corp.example'" in page.text and "2 new results" in page.text
+    assert "logs/host1/passwords.txt" in page.text and "T <b>x</b>" in page.text
+    assert "pw@" not in page.text and "t=1" not in page.text and REVEAL not in page.text
+    many = Page(stix.report(RAW_RUN, [RAW_ITEM] * (stix.MAX_LINES + 5))[-1])
+    assert many.text.count("entry_path:") == stix.MAX_LINES and "and 5 more" in many.text
+
+
+def test_a_logins_report_has_content_with_exact_unlocked_passwords_only():
+    leaks = [
+        {"username": "a@corp.example", "unlocked": True, "password": "<b>&amp;*_p", "url": "x"},
+        {"username": "b@corp.example", "unlocked": True, "password": "a  b", "url": "x"},
+        {"username_masked": "c***", "unlocked": False, "password": "LockedPw", "username": "c@x"},
+    ]
+    page = Page(stix.logins_report("corp.example", "employees", leaks)[-1])
+    assert page.tags == {"p", "ul", "li", "strong"}
+    assert "3 leaked logins for corp.example (employees), 2 unlocked:" in page.text
+    assert "password: <b>&amp;*_p (strength 0)" in page.text
+    assert "password: a\\u{20}\\u{20}b (special characters shown as codes)" in page.text
+    assert "c*** at ?, added ?, password: not unlocked" in page.text
+    assert "LockedPw" not in page.text and "c@x" not in page.text
+
+
+def test_pycti_sends_the_content(monkeypatch):
+    """pycti reads x_opencti_content from the bundle and sends it as the Report's content."""
+    sent = {}
+    api = pycti.OpenCTIApiClient.__new__(pycti.OpenCTIApiClient)
+    api.report = pycti.Report(api)
+    api.stix2 = pycti.OpenCTIStix2(api)
+    monkeypatch.setattr(api.report, "create", lambda **kw: sent.update(kw))
+    report = stix.post_report(POST, [stix.observable("corp").id])
+    obj = json.loads(stix.bundle([report]))["objects"][-1]
+    api.report.import_from_stix2(stixObject=obj, extras={}, update=True)
+    assert sent["content"] == report.x_opencti_content and sent["content"]
