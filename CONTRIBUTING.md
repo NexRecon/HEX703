@@ -36,6 +36,9 @@ Then start the stack with [docs/runbook.md](docs/runbook.md).
    ```
    CI (`.github/workflows/ci.yml`) runs these, the `deploy/test-*.sh` scripts and a compose check on
    every PR and push to `main`; `compat.yml` checks OpenCTI's API weekly and on PRs that touch its paths.
+   `checks.yml` builds and starts every add-on image (`.github/scripts/test-images.sh`), runs shellcheck
+   on the shell scripts and checks that `pycti` equals `OPENCTI_VERSION`; `scan.yml` looks for known
+   vulnerabilities in `uv.lock` and the images weekly and on demand (Actions > scan > Run workflow).
 5. Push and open a PR: fill the template, include `Closes #<issue#>`.
 6. `/hexchecker` reviews and squash-merges what passes (AGENTS.md §5); fix its comments in new commits.
 

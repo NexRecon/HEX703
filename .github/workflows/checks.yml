@@ -1,0 +1,58 @@
+name: checks
+
+# Builds and starts the add-on images, shellcheck, and the pycti version check (#205).
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash # with pipefail
+
+jobs:
+  scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck v0.11.0
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/shellcheck.tar.xz" \
+            https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz
+          echo "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198  $RUNNER_TEMP/shellcheck.tar.xz" | sha256sum -c
+          tar -xJf "$RUNNER_TEMP/shellcheck.tar.xz" -C "$RUNNER_TEMP"
+          sc=$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck
+          git ls-files -z '*.sh' ':!deploy/lib.sh' | xargs -0 "$sc" -S warning -x -P SCRIPTDIR
+          # sourced: it has no shebang, and $compose comes from the script that sources it
+          "$sc" -S warning -s bash -e SC2154 deploy/lib.sh
+      - name: pycti equals OPENCTI_VERSION
+        run: |
+          .github/scripts/test-pycti-version.sh
+          .github/scripts/pycti-version.sh
+
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # a PR's merge commit and its base
+      - name: Build and start the add-on images
+        # The job always runs, so it can be a required check; a docs-only PR skips the work.
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- . ':!docs' ':!*.md'; then
+            echo "docs only: nothing to build"
+            exit 0
+          fi
+          .github/scripts/test-images.sh

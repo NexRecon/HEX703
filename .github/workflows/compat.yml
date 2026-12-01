@@ -7,7 +7,7 @@ on:
     - cron: "0 5 * * 1" # Mondays 05:00 UTC
   workflow_dispatch:
   pull_request:
-    paths: ["compat/**", "libs/**", "connectors/**", "deploy/**", ".github/workflows/compat.yml"]
+    paths: ["compat/**", "libs/**", "connectors/**", "services/**", "deploy/**", ".github/workflows/compat.yml"]
 
 permissions:
   contents: read

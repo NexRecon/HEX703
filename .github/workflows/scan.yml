@@ -1,0 +1,58 @@
+name: scan
+
+# Known vulnerabilities in our dependencies (uv.lock) and add-on images (#205), weekly and on
+# demand. Red = a high or critical finding that has a fix. grype downloads its public database
+# and matches inside the runner: no package list, code or result goes to a third party.
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch:
+  pull_request:
+    paths: [".github/workflows/scan.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scan-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash # with pipefail
+
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # On a PR (one that changes this file) findings are shown but do not block; weekly they fail.
+    continue-on-error: ${{ github.event_name == 'pull_request' }}
+    env:
+      GRYPE_CHECK_FOR_APP_UPDATE: "false"
+      GRYPE_EXTERNAL_SOURCES_ENABLE: "false" # no online package lookups
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: grype v0.122.1 and its vulnerability database
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/grype.tar.gz" \
+            https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_amd64.tar.gz
+          echo "f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538  $RUNNER_TEMP/grype.tar.gz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/grype"
+          tar -xzf "$RUNNER_TEMP/grype.tar.gz" -C "$RUNNER_TEMP/grype"
+          "$RUNNER_TEMP/grype/grype" db update
+      - name: Build the add-on images
+        run: .github/scripts/test-images.sh
+      - name: Scan uv.lock and the images
+        run: |
+          images=$(docker compose -f deploy/docker-compose.yml --env-file deploy/.env.example --profile '*' config --images |
+            grep '^hex703/' | sort -u)
+          failed=0
+          for target in file:uv.lock ${images//hex703\//docker:hex703/}; do
+            rc=0
+            "$RUNNER_TEMP/grype/grype" "$target" --only-fixed --fail-on high >out.txt 2>err.txt || rc=$?
+            { echo "### $target (exit $rc)"; echo '```'; cat out.txt; tail -5 err.txt; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+            [ "$rc" -eq 0 ] || failed=1
+          done
+          exit "$failed"
