@@ -3,7 +3,7 @@
 # Dockerfile.dockerignore reach the build; deploy/secrets never does.
 FROM ghcr.io/astral-sh/uv:0.13.7 AS uv
 
-FROM python:3.12.15-slim-trixie
+FROM python:3.12.16-slim-trixie
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_NO_CACHE=1
 WORKDIR /app
