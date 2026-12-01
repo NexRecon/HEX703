@@ -70,16 +70,25 @@ PENDING_DAYS = 30  # a tagged CVE not yet in OpenCTI is tried again for this lon
 
 
 def exploit_pass(api_query, client: nvd.NvdClient, send, start: datetime, end: datetime,
-                 pending: dict) -> tuple[int, dict]:  # fmt: skip
+                 pending: dict) -> tuple[datetime, int, dict]:  # fmt: skip
     """NVD records modified in [start, end): label and note each CVE in OpenCTI that has a
     reference tagged Exploit (#76). A tagged CVE OpenCTI does not hold yet (the CVE connector
     imports later, or not at all) stays pending and is tried again on later passes.
-    `pending`: {cve: {"refs": [...], "seen": iso date}}. Returns (CVEs marked, still pending)."""
+    `pending`: {cve: {"refs": [...], "seen": iso date}}. Returns (how far NVD was read in full,
+    CVEs marked, still pending): what NVD did not give in full is asked again next pass."""
     now = end.isoformat()
     tagged = {c: dict(p) for c, p in pending.items()}
-    for cve in client.modified(start - OVERLAP, end):
-        if refs := exploits.references(cve):
-            tagged[cve["id"]] = {"refs": refs, "seen": tagged.get(cve["id"], {}).get("seen", now)}
+    reached = start
+    try:
+        for stop, records in client.modified(start - OVERLAP, end):
+            for cve in records:
+                if refs := exploits.references(cve):
+                    seen = tagged.get(cve["id"], {}).get("seen", now)
+                    tagged[cve["id"]] = {"refs": refs, "seen": seen}
+            reached = max(reached, stop)  # a window inside the overlap must not move it back
+    except nvd.NvdError as e:  # what was read is still used, and pending CVEs still tried
+        log.error("NVD read in full only up to %s, the next pass goes on from there: %s",
+                  reached.isoformat(timespec="seconds"), e)  # fmt: skip
     present = sorted(exploits.in_opencti(api_query, sorted(tagged)))
     for i in range(0, len(present), BATCH):
         batch = present[i : i + BATCH]
@@ -87,7 +96,7 @@ def exploit_pass(api_query, client: nvd.NvdClient, send, start: datetime, end: d
     oldest = end - timedelta(days=PENDING_DAYS)
     left = {c: p for c, p in tagged.items()
             if c not in present and datetime.fromisoformat(p["seen"]) > oldest}  # fmt: skip
-    return len(present), left
+    return reached, len(present), left
 
 
 def load_state(path: Path, first_days: int) -> tuple[datetime, dict]:
@@ -137,8 +146,8 @@ def main() -> None:
         try:  # exploits named by NVD since the last pass; a failed pass is redone next time
             end = datetime.now(UTC)
             since, pending = load_state(state, first_days)
-            marked, pending = exploit_pass(api, client, send, since, end, pending)
-            save_state(state, end, pending)
+            reached, marked, pending = exploit_pass(api, client, send, since, end, pending)
+            save_state(state, reached, pending)
             log.info("CVEs marked %s: %d (%d tagged, not in OpenCTI yet)", exploits.LABEL,
                      marked, len(pending))  # fmt: skip
         except Exception as e:
