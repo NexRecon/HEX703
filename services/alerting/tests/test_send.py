@@ -161,10 +161,13 @@ class OpenCTI:
         self.bundles, self.fail = [], fail
         self.stix2 = self
 
+    import_item = None  # pycti's, swapped by hex_common.stix_import
+
     def import_bundle_from_json(self, bundle, update):
         if self.fail:
             raise RuntimeError("OpenCTI down")
         self.bundles.append(json.loads(bundle))
+        return [{"id": o["id"], "type": o["type"]} for o in json.loads(bundle)["objects"]], []
 
 
 def notes(api):

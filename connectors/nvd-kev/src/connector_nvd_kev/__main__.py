@@ -17,7 +17,7 @@ from pathlib import Path
 import pycti
 
 from connector_nvd_kev import cisa, exploits, kev, nvd, stix
-from hex_common import settings
+from hex_common import settings, stix_import
 
 log = logging.getLogger("connector_nvd_kev")
 BATCH = 50  # vulnerabilities per bundle
@@ -121,7 +121,7 @@ def main() -> None:
     first_days = settings.get_int("NVD_EXPLOIT_FIRST_RUN_DAYS")
 
     def send(bundle_json: str) -> None:
-        api.stix2.import_bundle_from_json(bundle_json, update=True)
+        stix_import.import_bundle(api, bundle_json)  # a rejected object is logged (#189)
 
     while True:
         started = time.monotonic()

@@ -27,6 +27,11 @@ def who(auth: str) -> str:
     return auth.removeprefix("Bearer ")
 
 
+def taken(bundle):
+    """What pycti returns when OpenCTI takes every object: (imported, refused)."""
+    return [{"id": o["id"], "type": o["type"]} for o in json.loads(bundle)["objects"]], []
+
+
 class Api:
     def __init__(self, auth, log):
         self.token, self.log = who(auth), log
@@ -51,8 +56,11 @@ class Api:
         return {"data": {"me": {"name": "analyst"}, "stixCoreObjectEdit": {"x": {"id": "ok"}},
                          "labels": {"edges": []}}}  # fmt: skip
 
+    import_item = None  # pycti's, swapped by hex_common.stix_import
+
     def import_bundle_from_json(self, bundle, update=False):
         self.log.append((self.token, "import", json.loads(bundle)))
+        return taken(bundle)
 
     def create(self, **kw):
         self.log.append((self.token, "create", kw))
@@ -689,13 +697,17 @@ def test_save_search_takes_the_chosen_number_page_by_page_one_report_per_post(mo
     sent = []
 
     class Stix2:
+        import_item = None
+
         def import_bundle_from_json(self, bundle, update=False):
             sent.append((json.loads(bundle), update))
+            return taken(bundle)
 
     api = type("Api", (), {"stix2": Stix2()})()
     job = {"done": 0, "total": 0}
     s = web.leakradar.Search("corp.example", count="all")
     assert web.save_search(api, "key", s, "http://r/post", job) == 150 and job["total"] == 150
+    assert job["lost"] == 0  # every object taken
     assert asked == [(1, 100), (2, 100)] and all(update for _, update in sent)
     reports = [o for b, _ in sent for o in b["objects"] if o["type"] == "report"]
     assert len(reports) == 150 and len({r["id"] for r in reports}) == 150
@@ -1013,7 +1025,23 @@ def test_save_logins_sends_unlocked_passwords_only(monkeypatch):
     leaks = {"items": [found, {**LOCKED, "password": "LockedPw"}], "total": 2}
     monkeypatch.setattr(web.unlock, "logins", lambda *a, **k: leaks)
     sent = []
-    api = type("Api", (), {"stix2": type("S", (), {
-        "import_bundle_from_json": lambda self, b, update=False: sent.append(b)})()})()  # fmt: skip
+
+    def keep(self, b, update=False):
+        sent.append(b)
+        return taken(b)
+
+    stix2 = type("S", (), {"import_item": None, "import_bundle_from_json": keep})()
+    api = type("Api", (), {"stix2": stix2})()
     assert web.save_logins(api, "key", "corp.example", "employees") == 2
     assert "password: `Hunter2`" in sent[0] and "LockedPw" not in sent[0]
+
+
+def test_objects_opencti_did_not_take_are_shown_not_reported_as_saved(monkeypatch):
+    monkeypatch.setattr(web.stix_import, "import_bundle", lambda api, b, update=True: ["report--x"])
+    monkeypatch.setattr(web.unlock, "logins", lambda *a, **k: {"items": [LOCKED], "total": 1})
+    with pytest.raises(web.rules.FormError, match="not_taken"):
+        web.save_logins(None, "key", "corp.example", "employees")
+    tx = lambda k, **kw: web.t(k, "en", **kw)  # noqa: E731
+    line = web._job_line({"q": "corp", "done": 3, "state": "done", "lost": 2}, tx)
+    assert line.startswith('<p class="err">') and "OpenCTI did not take 2 objects" in line
+    assert '<p class="msg">' in web._job_line({"q": "corp", "done": 3, "state": "done"}, tx)
