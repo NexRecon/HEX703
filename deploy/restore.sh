@@ -86,6 +86,15 @@ for v in "${volumes[@]}"; do
   docker run --rm -v "${project}_$v:/v" -v "$src:/b:ro" busybox:1.37.0 \
     sh -c "find /v -mindepth 1 -delete && $untar"
 done
+# LeakRadar spending restarts off: the restored ledger may predate points spent since, so the
+# daily cap could be passed (#218). An admin sets the cap again in Settings > Leaked logins.
+if [[ " ${volumes[*]} " == *" settingsstate "* ]] && docker volume inspect "${project}_settingsstate" >/dev/null 2>&1; then
+  docker run --rm -v "${project}_settingsstate:/v" busybox:1.37.0 sh -c '
+    f=/v/leakradar-spend.json
+    [ -e "$f" ] || exit 0 # no file: the cap is 0 already
+    printf "{\"daily_cap\": 0}" >"$f.new" && chown "$(stat -c %u:%g "$f")" "$f.new" && chmod 600 "$f.new" && mv "$f.new" "$f"'
+  echo "LeakRadar daily cap set to 0 (spending off); set it again in Settings > Leaked logins" >&2
+fi
 if [ -d "$src/alerts" ]; then # who gets alerts (#191); a changed file is kept beside it
   mkdir -p "$deploy/alerts"
   for f in "$src/alerts"/* "$src/alerts"/.[!.]*; do
