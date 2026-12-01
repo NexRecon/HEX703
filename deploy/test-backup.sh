@@ -63,7 +63,7 @@ running || fail "app not running after restore"
 # #263: a new machine, without secrets or with an empty folder for them
 "${c[@]}" exec -T app sh -c 'echo changed > /data/marker'
 mv "$d/secrets" "$t/first-secrets"
-cp -r "$b" "$t/cut" && : >"$t/cut/data.tgz"
+mkdir "$t/cut" && cp -r "$b/secrets" "$b/env" "$b/volumes" "$t/cut/" && : >"$t/cut/data.tgz"
 for new in missing empty; do
   [ "$new" = missing ] || mkdir "$d/secrets"
   if out=$("$here/restore.sh" "$t/cut" --yes 2>&1); then fail "restore accepted a cut backup ($new secrets)"; fi
@@ -79,9 +79,18 @@ for new in missing empty; do
   mv "$d/secrets" "$t/secrets-$new"
 done
 mv "$t/first-secrets" "$d/secrets"
+if "$here/restore.sh" "$t/cut" --yes >/dev/null 2>&1; then fail "restore accepted a cut backup"; fi
+[ "$(cat "$d/secrets/a.env")" = K=v ] || fail "a refused restore took out secrets it did not bring"
+if [ "$(id -u)" != 0 ]; then # root reads every folder
+  chmod 300 "$d/secrets"
+  if "$here/restore.sh" "$t/cut" --yes >/dev/null 2>&1; then fail "restore ran with a secrets folder it cannot read"; fi
+  chmod 700 "$d/secrets"
+  [ "$(cat "$d/secrets/a.env")" = K=v ] || fail "a secrets folder that cannot be read was taken for an empty one"
+fi
 
 echo "K=other" >"$d/secrets/a.env"
 if "$here/restore.sh" "$b" --yes >/dev/null 2>&1; then fail "restore accepted different secrets"; fi
+[ "$(cat "$d/secrets/a.env")" = K=other ] || fail "a refused restore changed the secrets"
 echo "K=v" >"$d/secrets/a.env"
 
 n=$(find "$t/bk" -mindepth 1 -maxdepth 1 -name '20*Z' | wc -l)

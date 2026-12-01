@@ -16,12 +16,18 @@ case $(basename "$src") in .partial-*) echo "$src is an unfinished backup; pick 
 take_stack_lock
 [ -d "$src/secrets" ] || { echo "missing secrets/ in $src" >&2; exit 1; }
 # A new machine has no secrets yet, and compose reads nothing without them (#263): the backup's are
-# copied in first, and taken out again when the restore is refused before it changes anything.
+# copied in first, and those files taken out again when the restore is refused before any change.
 copied=0
-unchanged() { [ "$copied" = 0 ] || find "$deploy/secrets" -mindepth 1 -delete; }
+unchanged() {
+  local f
+  [ "$copied" = 1 ] || return 0
+  for f in "$src"/secrets/* "$src"/secrets/.[!.]*; do rm -f "$deploy/secrets/$(basename "$f")"; done
+}
 trap unchanged EXIT
-if [ ! -d "$deploy/secrets" ] || [ -z "$(ls -A "$deploy/secrets")" ]; then
-  mkdir -p "$deploy/secrets" && chmod 700 "$deploy/secrets"
+mkdir -p "$deploy/secrets"
+have=$(ls -A "$deploy/secrets") # a folder that cannot be read stops here: it may not be empty
+if [ -z "$have" ]; then
+  chmod 700 "$deploy/secrets"
   copied=1
   cp -a "$src/secrets/." "$deploy/secrets/"
 fi
