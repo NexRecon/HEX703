@@ -14,6 +14,23 @@ src=$(cd "$src" && pwd -P)
 case $(basename "$src") in .partial-*) echo "$src is an unfinished backup; pick a complete one" >&2; exit 1 ;; esac
 
 take_stack_lock
+[ -d "$src/secrets" ] || { echo "missing secrets/ in $src" >&2; exit 1; }
+# A new machine has no secrets yet, and compose reads nothing without them (#263): the backup's are
+# copied in first, and those files taken out again when the restore is refused before any change.
+copied=0
+unchanged() {
+  local f
+  [ "$copied" = 1 ] || return 0
+  for f in "$src"/secrets/* "$src"/secrets/.[!.]*; do rm -f "$deploy/secrets/$(basename "$f")"; done
+}
+trap unchanged EXIT
+mkdir -p "$deploy/secrets"
+have=$(ls -A "$deploy/secrets") # a folder that cannot be read stops here: it may not be empty
+if [ -z "$have" ]; then
+  copied=1
+  cp -a "$src/secrets/." "$deploy/secrets/"
+  chmod 700 "$deploy/secrets" # after the copy: cp -a also sets the folder's mode
+fi
 project=$("${compose[@]}" config --format json | jq -r .name)
 [ -n "$project" ] && [ "$project" != null ] || { echo "no compose project name" >&2; exit 1; }
 all=$(all_volumes)
@@ -28,7 +45,6 @@ flock -n 9 || { echo "another backup or restore of $project is running" >&2; exi
 # which updates the same Reports). Backups made before the list existed: every archive must be
 # here, except volumes added since then.
 legacy_newer=(telegramstate) # added in #79, before backups listed their volumes
-[ -d "$src/secrets" ] || { echo "missing secrets/ in $src" >&2; exit 1; }
 # The data belongs to the OpenCTI release that wrote it: run that one (D12; docs/runbook.md).
 was=$(conf OPENCTI_VERSION "" "$src/env") now=$(conf OPENCTI_VERSION "")
 [ "$was" = "$now" ] || {
@@ -58,17 +74,13 @@ done
 for v in "${added[@]}"; do echo "note: $v is newer than this backup; it will be emptied" >&2; done
 
 # The data is encrypted with the backup's APP__ENCRYPTION_KEY: its secrets must be the ones in use.
-if [ -d "$deploy/secrets" ] && [ -n "$(ls -A "$deploy/secrets")" ]; then
-  diff -rq "$src/secrets" "$deploy/secrets" >/dev/null || {
-    echo "deploy/secrets differs from the backup's secrets; move it aside first (docs/runbook.md)" >&2
-    exit 1
-  }
-else
-  mkdir -p "$deploy/secrets" && chmod 700 "$deploy/secrets"
-  cp -a "$src/secrets/." "$deploy/secrets/"
-fi
+diff -rq "$src/secrets" "$deploy/secrets" >/dev/null || {
+  echo "deploy/secrets differs from the backup's secrets; move it aside first (docs/runbook.md)" >&2
+  exit 1
+}
 
 "${compose[@]}" stop -t 120 >/dev/null || { echo "could not stop the stack; no volume was changed" >&2; exit 1; }
+copied=0 # from here on they belong to the restored stack
 "${compose[@]}" create >/dev/null # makes sure every active volume exists with compose's labels
 for v in "${volumes[@]}"; do
   if [[ " ${added[*]} " == *" $v "* ]]; then # not in the backup
