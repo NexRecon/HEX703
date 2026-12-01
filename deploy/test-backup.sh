@@ -234,10 +234,27 @@ sleep 1
 HEX_LOCK_WAIT=5 flock "$HEX_STACK_LOCK" "$here/backup.sh" >/dev/null || fail "backup under the caller's stack lock failed"
 
 # #218: a restore turns LeakRadar spending off (the restored ledger may predate what was spent)
-sed -i 's|volumes: \["data:/data"\]|volumes: ["data:/data", "settingsstate:/s"]|; s|^  data:$|  data:\n  settingsstate:|' "$d/docker-compose.yml"
+sed -i 's|volumes: \["data:/data"\]|volumes: ["data:/data", "settingsstate:/s", "monitorstate:/m"]|; s|^  data:$|  data:\n  settingsstate:\n  monitorstate:|' "$d/docker-compose.yml"
 "${c[@]}" up -d >/dev/null
 "${c[@]}" exec -T app sh -c 'echo "{\"daily_cap\": 50}" > /s/leakradar-spend.json && chown 1234:1234 /s/leakradar-spend.json && chmod 600 /s/leakradar-spend.json'
 sleep 1; "$here/backup.sh" >/dev/null; b=$(newest)
+# #250: the Health page is told when, how big, how long, how many; the backup never fails for it
+told() { "${c[@]}" exec -T app cat /m/backup.json; }
+[ "$(told | jq -r '.at | strftime("%Y%m%dT%H%M%SZ")')" = "$(basename "$b")" ] || fail "backup.json: $(told)"
+told | jq -e '.bytes > 100 and .seconds >= 0 and .kept == 2' >/dev/null || fail "backup.json: $(told)"
+first=$(told)
+sleep 1; PATH="$(broken -i):$PATH" "$here/backup.sh" >/dev/null 2>"$t/err" || fail "a backup failed because the Health page was not told"
+grep -q 'was not told' "$t/err" && [ "$(told)" = "$first" ] || fail "not told, and not said: $(cat "$t/err")"
+mkdir "$t/nodu" && printf '#!/bin/sh\nexit 1\n' >"$t/nodu/du" && chmod +x "$t/nodu/du"
+sleep 1; PATH="$t/nodu:$PATH" "$here/backup.sh" >/dev/null 2>"$t/err" || fail "a backup failed because its size is not known"
+grep -q 'was not told' "$t/err" && [ "$(told)" = "$first" ] || fail "a bad report replaced the last good one: $(told)"
+running || fail "the stack is down after a report that failed"
+# an old backup that cannot be removed is a failure (the disk fills), and the stack runs
+mkdir "$t/norm" && printf '#!/bin/sh\ncase "$*" in *20*Z) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v rm)" >"$t/norm/rm" && chmod +x "$t/norm/rm"
+sleep 1; PATH="$t/norm:$PATH" "$here/backup.sh" >/dev/null 2>"$t/err" && fail "an old backup that stays is not a failure"
+grep -q 'could not be removed' "$t/err" && running || fail "old backup kept: $(cat "$t/err")"
+sleep 1; "$here/backup.sh" >/dev/null || fail "no backup after one whose clean-up failed"
+b=$(newest)
 out=$("$here/restore.sh" "$b" --yes 2>&1) || fail "restore with a settings volume failed: $out"
 grep -q 'LeakRadar daily cap set to 0' <<<"$out" || fail "the cap reset was not reported: $out"
 [ "$("${c[@]}" exec -T app cat /s/leakradar-spend.json)" = '{"daily_cap": 0}' ] || fail "a restore kept the LeakRadar cap"
