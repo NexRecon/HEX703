@@ -140,18 +140,19 @@ in `docs/setup.md` (#118).
 
 `/state/audit.jsonl` (600, in the `settingsstate` volume) has one JSON object per line:
 `at` (UTC), `id`, `user_id` and `user` (OpenCTI's id and name), `action`, `target`, `result`
-(`ok`, `refused`, `failed`, or `started`) and `detail`. Recorded:
+(`ok`, `partial`, `refused`, `failed`, or `started`) and `detail`. Recorded:
 
-- sign-ins (success and failure, with the e-mail typed) and sign-outs;
+- sign-ins (success and failure, with whatever was typed in the e-mail field) and sign-outs;
 - searches, opening a full post, and viewing leaked logins (with how many passwords were shown);
 - saves to OpenCTI, unlocks, the cap, ledger repair, every Setup and Upgrade action;
 - watchlist changes;
 - refusals, for example a user who is not an administrator.
 
-An action that changes something has two lines with the same `id`: `started` before it, the
-result after. **What cannot be recorded is neither done nor shown** (the page answers 503), except
+Each of these except signing in, out and refusals has two lines with the same `id`: `started` before it, the
+result after (a result that shows something is written before it is shown). **What cannot be recorded is neither done nor shown** (the page answers 503), except
 signing in and out, so an administrator can still sign in. A `started` line with no result means the
-page stopped in between. Values are cut at 300 characters and hold no password, token or
+page stopped or could not write in between. Without `SETTINGS_STATE_DIR` or with Setup off there is no
+file, only the container log; the page says so when it starts. Values are cut at 300 characters and hold no password, token or
 post text, but search terms and e-mail addresses are in there: handle the file as sensitive.
 
 The same lines go to the container log (`... logs settings | grep AUDIT`), which Docker rotates;

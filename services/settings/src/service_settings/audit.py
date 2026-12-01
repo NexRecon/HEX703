@@ -27,6 +27,8 @@ class Audit:
     def __init__(self, state_dir: str | None):
         self.path = os.path.join(state_dir, FILE) if state_dir else None  # None: container log only
         self.lock = threading.Lock()
+        if not self.path:
+            log.warning("SETTINGS_STATE_DIR or Setup is off: audit lines go to this log only")
 
     def write(self, user: dict, action: str, result: str, target: str = "", detail: str = "",
               rid: str = "") -> str:  # fmt: skip
@@ -36,14 +38,14 @@ class Audit:
                "user_id": user.get("id"), "user": user.get("name"), "action": action,
                "target": target, "result": result, "detail": detail}  # fmt: skip
         line = json.dumps({k: v[:MAX_TEXT] if isinstance(v, str) else v for k, v in row.items()})
-        log.warning("AUDIT %s", line)
         if self.path:
             try:
                 with self.lock:
                     self._append(line.encode("ascii") + b"\n")
             except OSError as e:
-                log.error("audit log not written: %s", type(e).__name__)
+                log.error("audit log not written (%s): %s", type(e).__name__, line)
                 raise AuditError(type(e).__name__) from None
+        log.warning("AUDIT %s", line)
         return rid
 
     def _append(self, data: bytes) -> None:
