@@ -65,11 +65,25 @@ sign good "$R" "$(dev rev-parse "$sha^{tree}")"
 refused "a signed tag of something that is not a commit" "'$R' refused: it is signed as another tag"
 sign good "$R" "$(dev commit-tree -m side "$(dev rev-parse "$sha^{tree}")")"
 refused "a commit that does not follow the installed one" 'not newer than the installed code'
+dev checkout -q --detach "$sha" && dev rm -q --cached deploy/.env.example && dev commit -q -m x
+sign good "$R" "$(dev rev-parse HEAD)" && dev checkout -qf main
+refused "a release without an OpenCTI version" "'$R' refused: no OpenCTI version"
+# an OpenPGP signature, and a gpg in the server's git configuration that likes everything
+printf '#!/bin/sh\ncat >/dev/null\necho "[GNUPG:] NEWSIG"; echo "[GNUPG:] GOODSIG 0123456789ABCDEF x"; echo "[GNUPG:] VALIDSIG x"; echo "[GNUPG:] TRUST_ULTIMATE 0 pgp"\n' >"$t/gpg" && chmod +x "$t/gpg"
+for k in gpg.program gpg.openpgp.program; do git -C "$t" config "$k" "$t/gpg"; done
+pgp=$(printf 'object %s\ntype commit\ntag release/%s\ntagger t <t@example.org> 1577836800 +0000\n\nr\n-----BEGIN PGP SIGNATURE-----\n\nx\n-----END PGP SIGNATURE-----\n' "$sha" "$R" | dev hash-object -t tag -w --stdin)
+dev update-ref "refs/tags/release/$R" "$pgp" && put "$R"
+git -C "$t" fetch -q origin "+refs/tags/release/$R:refs/hex703/release/$R" && git -C "$t" verify-tag "refs/hex703/release/$R" >/dev/null 2>&1 || fail "the stand-in gpg accepts nothing: this test shows nothing"
+refused "an OpenPGP signature" "'$R' refused: not signed"
 sign good "$R" "$sha"
+# GitHub not reached: what was fetched before is not offered
+mv "$t/origin.git" "$t/gone.git" && refused "a release that GitHub was not asked about" 'could not read the releases' && mv "$t/gone.git" "$t/origin.git"
 bad_signers() { refused "$1" 'could not read the releases'; }
 chmod 666 "$HEX_SIGNERS" && bad_signers "with a signers file anyone can write" && chmod 644 "$HEX_SIGNERS"
 chmod 777 "$t/etc" && bad_signers "with a signers folder anyone can write" && chmod 755 "$t/etc"
-mv "$HEX_SIGNERS" "$t/kept" && bad_signers "without a signers file"
+[ "$(HEX_STATE_OWNER=root code check)" = 1 ] || fail "took a signers file that is not root's"
+mv "$HEX_SIGNERS" "$t/kept" && refused "without a signers file" 'no release is trusted yet'
+[ "$(code check)" = 0 ] || fail "a check before the first key is an error"
 ln -s "$t/kept" "$HEX_SIGNERS" && bad_signers "with a signers link"
 mv -f "$t/kept" "$HEX_SIGNERS"
 out=$(HEX_TEST_RUNNING=7.261200.0 up upgrade "$R" 2>&1) && fail "downgraded OpenCTI"
@@ -157,17 +171,50 @@ s="$t/deploy/upgrade/state/status.json"
 [ "$(jq -r .running "$s")/$(jq -r .tested "$s")/$(jq -r .newest "$s")/$(jq -r .release "$s")/$(jq -r .ready "$s")" = "7.261109.0/7.261127.0/7.261201.0/$R/true" ] || fail "status: $(cat "$s")"
 [ "$(jq -r .state "$s")" = failed ] && jq -r .step "$s" | grep -q 'interrupted during: back up' || fail "a killed run still shows running"
 [ "$(stat -c %a "$s")" = 644 ] || fail "status.json is not readable by the page"
+# a failed check is cleared by the next good one; the result of an update stays
+state() { jq -r '"\(.state)/\(.step)"' "$s"; }
+printf '{"state":"failed","step":"check: could not read the releases"}' >"$s"
+[ "$(real check)" = 0 ] && [ "$(state)" = "idle/" ] || fail "a failed check stays after a good one: $(state)"
+printf '{"state":"failed","step":"compare the inventory"}' >"$s"
+[ "$(real check)" = 0 ] && [ "$(state)" = "failed/compare the inventory" ] || fail "a check hid a failed update: $(state)"
+# an update that stopped after taking the code can be run again; a finished one cannot
+git -C "$t" update-ref HEAD "$sha"
+grep -q 'ready=false' <<<"$(up check)" || fail "the installed release is offered"
+echo "$sha" >"$t/deploy/upgrade/state/unfinished"
+grep -q 'ready=true' <<<"$(up check)" && grep -q '^run: ' <<<"$(up upgrade "$R")" || fail "an unfinished update cannot be run again"
+echo "$first" >"$t/deploy/upgrade/state/unfinished"
+grep -q 'ready=false' <<<"$(up check)" || fail "another unfinished update offers this one"
+rm "$t/deploy/upgrade/state/unfinished"
+# for real, with stand-ins for the steps: what is left behind
+cp "$here/lib.sh" "$t/deploy/" && mkdir -p "$t/sbin" "$t/backups"
+for f in inventory.sh backup.sh; do printf '#!/bin/sh\nexit 0\n' >"$t/deploy/$f" && chmod +x "$t/deploy/$f"; done
+docker_exits() { printf '#!/bin/sh\ncase "$*" in *build*) exit %s;; esac\n' "$1" >"$t/sbin/docker" && chmod +x "$t/sbin/docker"; }
+run_it() { set +e; PATH="$t/sbin:$PATH" "$here/upgrade.sh" upgrade "$R" >/dev/null 2>&1; echo $?; set -e; }
+git -C "$t" update-ref HEAD "$first" && git -C "$t" read-tree "$first"
+git -C "$t" update-index -q --refresh || true
+git -C "$t" checkout -qf HEAD -- deploy/.env.example deploy/docker-compose.yml
+docker_exits 1
+[ "$(run_it)" = 1 ] && [ "$(state)" = "failed/build our images" ] && [ "$(cat "$t/deploy/upgrade/state/unfinished")" = "$sha" ] || fail "a failed build: $(state)"
+[ "$(git -C "$t" rev-parse HEAD)" = "$sha" ] || fail "the release was not taken"
+docker_exits 0
+[ "$(run_it)" = 0 ] && [ "$(state)" = "done/upgraded to $R (OpenCTI 7.261127.0)" ] || fail "the update was not run again: $(state) $(tail -3 "$t/deploy/upgrade/state/upgrade.log")"
+[ ! -e "$t/deploy/upgrade/state/unfinished" ] && [ "$(run_it)" = 1 ] || fail "a finished update runs again"
+git -C "$t" update-ref HEAD "$first"
 [ "$(HEX_STATE_OWNER=root real check)" = 2 ] || fail "ran with a deploy/upgrade not owned by root"
 
 # release.sh: tags only what CI passed, and what it makes can be installed (gh is a stand-in)
 mkdir "$t/bin" && cp "$here/release.sh" "$t/dev/deploy/"
 gh_says() { printf '#!/bin/sh\ncase "$*" in *total_count*) echo %s;; *) printf "%%s" "%s";; esac\n' "$1" "$2" >"$t/bin/gh" && chmod +x "$t/bin/gh"; }
-made() { PATH="$t/bin:$PATH" "$t/dev/deploy/release.sh" "$t/${1:-good}" 2>&1; }
+made() { echo "${2:-yes}" | PATH="$t/bin:$PATH" "$t/dev/deploy/release.sh" "$t/${1:-good}" 2>&1; }
 gh_says 5 lint-test && out=$(made) && fail "released a commit whose CI failed"
 grep -q 'is not green: lint-test' <<<"$out" || fail "red CI: $out"
 gh_says 0 "" && out=$(made) && fail "released a commit without checks"
 gh_says 5 "" && out=$(made none) && fail "released without a key"
+out=$(made good no) && fail "signed without a yes"
+grep -q 'nothing was signed' <<<"$out" && grep -q '7.261127.0' <<<"$out" || fail "does not show what it signs: $out"
+tip=$(dev rev-parse HEAD) && dev checkout -qf --detach "$first" && cp "$here/release.sh" "$t/dev/deploy/" # the clone is behind main
 made >/dev/null && made >/dev/null || fail "release.sh: $(made)"
 printf 'HEX_UID=%s\nOPENCTI_VERSION=7.261109.0\nNEW_KEY=x\n' "$(id -u)" >"$t/deploy/.env"
 grep -q "release=$(date -u +%Y.%m.%d).2 .*ready=true" <<<"$(up check)" || fail "release.sh's tags are not offered: $(up check)"
+grep -q "merge -q --ff-only $tip" <<<"$(up upgrade "$(date -u +%Y.%m.%d).2")" || fail "release.sh signed something else than main"
 echo "upgrade.sh: ok"

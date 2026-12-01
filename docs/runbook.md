@@ -219,7 +219,8 @@ same OpenCTI runs the same steps. It also refuses, before changing anything, whe
 the key, which you add from `deploy/.env.example` before updating again (#192).
 It takes exactly the commit that was signed, takes `/run/hex703-stack.lock` (the nightly backup takes it
 too, so neither stops the stack under the other), and marks a run killed mid-way as interrupted. It
-never rolls back on its own. If a step fails, the tab shows which one. To go back, restore the
+never rolls back on its own. If a step fails, the tab shows which one, and after the cause is fixed the
+same release can be run again. To go back, restore the
 backup it made: `sudo deploy/restore.sh backups/<time> --yes` with `OPENCTI_VERSION` set back.
 The same job runs by hand: `sudo deploy/upgrade.sh check`, `sudo deploy/upgrade.sh upgrade <release>`.
 
@@ -250,8 +251,10 @@ sudo chmod 644 /etc/hex703/release_signers
 awk '{print $3, $4}' /etc/hex703/release_signers | ssh-keygen -lf -   # must show the fingerprint noted down
 ```
 
-**Make a release (release maker's PC, in a clone of this repository).** It signs `main` as it is on
-GitHub, only when all its CI checks passed, and asks for the passphrase:
+**Make a release (release maker's PC, in a clone of this repository;** `gh` signed in, git name and
+e-mail set**).** It shows what changed since the last release, above all in `deploy/`; read it, because the
+server runs it as root. It signs `main` as it is on GitHub, only when all its CI checks passed and you
+typed `yes`, and asks for the passphrase:
 
 ```bash
 deploy/release.sh
@@ -262,14 +265,14 @@ trusted key, was moved, or is a copy of another tag is refused and named in
 `sudo journalctl -u hex703-upgrade-check -u hex703-upgrade`.
 
 **The key is lost** (no copy left). Nothing stops working; only new releases cannot be signed. Make a
-new key as above, and on the server trust it as above: it replaces the old line. Releases already
-installed need nothing.
+new key as above, and on the server trust it as above: that replaces the whole file, so a second
+person's line must be added again. Releases already installed need nothing.
 
 **The key may be stolen.** On the server, first trust nobody, so no release can be installed:
 `sudo mv /etc/hex703/release_signers /etc/hex703/release_signers.old`. Then make a new key, trust it
 as above, and look for releases you did not make: `git ls-remote --tags origin 'release/*'`.
 
-**A second person** may sign too: one more line in the file. To stop trusting someone, remove their line.
+**A second person** may sign too: one more line in the file (`sudo tee -a`, not `sudo tee`). To stop trusting someone, remove their line.
 
 ## Known
 

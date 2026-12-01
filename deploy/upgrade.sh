@@ -15,6 +15,7 @@
 # It never rolls back on its own: on failure the status says which step; docs/runbook.md says how.
 set -euo pipefail
 shopt -s inherit_errexit
+export LC_ALL=C # [0-9] is ASCII only
 deploy=$(cd "${HEX_DEPLOY_DIR:-$(dirname "$0")}" && pwd -P)
 repo=$(dirname "$deploy")
 inbox="$deploy/upgrade/request" # the settings page writes here
@@ -49,12 +50,16 @@ signers_ok() { # root's, and nobody else may write it or swap it
 # The release to install: "<release> <commit> <its OpenCTI version>", or nothing. The newest tag
 # release/<release> signed by a trusted key; any other tag is named and passed over. The name is
 # read from the signed text too (a signed tag can be copied under another name), and OpenPGP and
-# X.509 signatures, which would be checked against other keys, never count.
+# X.509 signatures, which would be checked against other keys, never count. Fails (called in a
+# condition, where errexit is off) when GitHub cannot be asked: what was fetched before may be gone.
 release() {
-  local ref name obj tag sha v
+  local refs ref name obj tag sha v
+  [ -e "$signers" ] || [ -L "$signers" ] || { echo "no $signers: no release is trusted yet (docs/runbook.md, Signed releases)" >&2; return 0; }
   signers_ok || { echo "$signers must be a root-owned file in a root-owned folder (docs/runbook.md, Signed releases)" >&2; return 1; }
-  as_owner git -C "$repo" fetch -q --prune --no-tags origin '+refs/tags/release/*:refs/hex703/release/*'
-  for ref in $(as_owner git -C "$repo" for-each-ref --format='%(refname)' refs/hex703/release/ | sort -rV); do
+  as_owner git -C "$repo" fetch -q --prune --no-tags origin '+refs/tags/release/*:refs/hex703/release/*' ||
+    { echo "the release tags could not be fetched" >&2; return 1; }
+  refs=$(as_owner git -C "$repo" for-each-ref --format='%(refname)' refs/hex703/release/) || return 1
+  for ref in $(sort -rV <<<"$refs"); do
     name=${ref#refs/hex703/release/}
     release_ok "$name" || { echo "release tag '$name' ignored: not a release name" >&2; continue; }
     obj=$(as_owner git -C "$repo" rev-parse --verify -q "$ref") || continue
@@ -75,10 +80,12 @@ release() {
     return
   done
 }
-ahead() { # the release commit $1 is newer than what is checked out
+unfinished="$dir/unfinished" # the commit of an update that did not get to its end: it may be run again
+ahead() { # the release commit $1 is newer than what is checked out, or its update did not finish
   local head
-  head=$(as_owner git -C "$repo" rev-parse HEAD)
-  [ "$head" != "$1" ] && as_owner git -C "$repo" merge-base --is-ancestor "$head" "$1"
+  head=$(as_owner git -C "$repo" rev-parse HEAD) || return 1
+  if [ "$head" = "$1" ]; then [ -f "$unfinished" ] && [ "$(cat "$unfinished")" = "$1" ]; return; fi
+  as_owner git -C "$repo" merge-base --is-ancestor "$head" "$1"
 }
 compose_at() { as_owner git -C "$repo" show "$1:deploy/docker-compose.yml"; } # the compose file of commit $1
 missing_keys() { # the ${KEY:?} the compose file at $1 requires that deploy/.env does not set
@@ -120,7 +127,7 @@ do_check() {
   local r n rel name="" sha="" t="" ready=false
   r=$(running || true) n=$(newest)
   version_ok "$r" || { status failed "check: could not read the versions"; return 1; }
-  rel=$(release) || { status failed "check: could not read the releases" "see journalctl -u hex703-upgrade-check"; return 1; }
+  rel=$(release) || { status failed "check: could not read the releases" "see journalctl -u hex703-upgrade-check -u hex703-upgrade"; return 1; }
   if [ -n "$rel" ]; then
     read -r name sha t <<<"$rel"
     ahead "$sha" && ! newer "$r" "$t" && ready=true
@@ -129,7 +136,8 @@ do_check() {
   [ "$plan" = 1 ] && { echo "running=$r release=$name tested=$t ready=$ready newest=$n"; return; }
   # tested: the release's OpenCTI
   write_status '$old + {running: $r, release: $rel, ready: $ready, tested: $t, newest: $n, checked: $at}
-    + (if ($old.state // "") == "failed" or ($old.state // "") == "done" then {} else {state: "idle"} end)' \
+    + (if ($old.state // "") == "done" or (($old.state // "") == "failed" and (($old.step // "") | startswith("check: ") | not))
+       then {} else {state: "idle", step: "", result: ""} end)' \
     --arg r "$r" --arg rel "$name" --argjson ready "$ready" --arg t "$t" --arg n "$n"
 }
 
@@ -163,6 +171,7 @@ do_upgrade() {
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
   before="$repo/backups/inventory-before-$stamp.json"
   local compose=(docker compose -f "$deploy/docker-compose.yml")
+  [ "$plan" = 1 ] || echo "$sha" >"$unfinished"
   step "get the release" as_owner git -C "$repo" merge -q --ff-only "$sha" # the commit that was signed
   step "save the inventory" "$deploy/inventory.sh" save "$before"
   step "back up" "$deploy/backup.sh"
@@ -183,6 +192,7 @@ do_upgrade() {
     out=$("$deploy/inventory.sh" compare "$before" 2>&1) || code=$?
     echo "$out" >>"$dir/upgrade.log"
   fi
+  [ "$plan" = 1 ] || [ "$code" -gt 1 ] || rm -f "$unfinished" # it runs, whatever the compare found
   case $code in
     0) status "done" "upgraded to $want (OpenCTI $t)" "nothing was lost" ;;
     1) status failed "compare the inventory" "upgraded to $want, but data was lost: $(tail -1 <<<"$out"); see deploy/upgrade/state/upgrade.log" ;;
