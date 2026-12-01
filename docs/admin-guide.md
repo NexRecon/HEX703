@@ -71,7 +71,7 @@ threat overview's tools panel links to the settings page; each link says which g
 | Upgrade OpenCTI | the settings page's Upgrade tab, or by hand ([runbook.md](runbook.md), Upgrade OpenCTI); only with the owner's OK |
 | Restore a backup | [runbook.md](runbook.md), Restore; only with the owner's OK |
 | Retention | [runbook.md](runbook.md), Retention; deploying a change needs the owner's OK |
-| A secret | typed into its file by hand ([SECRETS.md](SECRETS.md)); never in chat, a browser or a command line |
+| A secret | typed into its file by hand ([SECRETS.md](SECRETS.md)), or for the alert bot token and the LeakRadar key, on the settings page's Setup tab; never in chat, an issue or a command line |
 
 [START-HERE.md](START-HERE.md) lists the actions that always need the owner's OK.
 
