@@ -403,7 +403,7 @@ services:
     profiles: [alerting]
     logging: *logging
     restart: always
-    secrets: [connector_alerting_token, telegram_alerting_bot_token] # own user; alert bot (#17)
+    secrets: [connector_alerting_token, telegram_alerting_bot_token, alert_slack_webhooks, alert_smtp_password] # own user; alert bot (#17); Slack, e-mail (#106)
     environment:
       - ALERT_CHANNELS_FILE=/alerts/alert-channels.env # read at start; Setup tab edits it (#117)
       - OPENCTI_URL=http://opencti:8080
@@ -413,6 +413,12 @@ services:
       - ALERT_BACKFILL_DAYS=${ALERT_BACKFILL_DAYS:?} # a newly added term: look back this far (#98)
       - ALERT_BACKFILL_MAX=${ALERT_BACKFILL_MAX:?} # and send at most this many alerts for it
       - TELEGRAM_BOT_TOKEN_FILE=/run/secrets/telegram_alerting_bot_token # read if a telegram: chat is set
+      - ALERT_SLACK_WEBHOOKS_FILE=/run/secrets/alert_slack_webhooks # read if a slack: destination is set (#106)
+      - ALERT_SMTP_PASSWORD_FILE=/run/secrets/alert_smtp_password # empty: no SMTP login
+      - ALERT_SMTP_HOST=${ALERT_SMTP_HOST:-} # email: destinations (#106); empty: none can be sent
+      - ALERT_SMTP_PORT=${ALERT_SMTP_PORT:-587}
+      - ALERT_SMTP_USER=${ALERT_SMTP_USER:-}
+      - ALERT_SMTP_FROM=${ALERT_SMTP_FROM:-}
       - ALERT_LANG=${ALERT_LANG:?} # en or ar: the language of alert messages (#17)
       - ALERT_MAX_PER_MINUTE=${ALERT_MAX_PER_MINUTE:?} # per chat; more at once go as one digest
       - OPENCTI_TLS_REJECT_UNAUTHORIZED=true # verify TLS to OpenCTI if it moves to https (pycti default off, warns)
@@ -448,7 +454,7 @@ services:
     profiles: [monitor]
     logging: *logging
     restart: always
-    secrets: [connector_monitor_token, telegram_alerting_bot_token] # own user; alert bot (#17)
+    secrets: [connector_monitor_token, telegram_alerting_bot_token, alert_slack_webhooks, alert_smtp_password] # own user; alert bot (#17); Slack, e-mail (#106)
     environment:
       - ALERT_CHANNELS_FILE=/alerts/alert-channels.env # shared with alerting
       - OPENCTI_URL=http://opencti:8080
@@ -463,6 +469,12 @@ services:
       - MONITOR_QUEUE_MAX=${MONITOR_QUEUE_MAX:?}
       - MONITOR_DISK_MAX_PERCENT=${MONITOR_DISK_MAX_PERCENT:?}
       - TELEGRAM_BOT_TOKEN_FILE=/run/secrets/telegram_alerting_bot_token
+      - ALERT_SLACK_WEBHOOKS_FILE=/run/secrets/alert_slack_webhooks # read if a slack: destination is set (#106)
+      - ALERT_SMTP_PASSWORD_FILE=/run/secrets/alert_smtp_password # empty: no SMTP login
+      - ALERT_SMTP_HOST=${ALERT_SMTP_HOST:-} # email: destinations (#106); empty: none can be sent
+      - ALERT_SMTP_PORT=${ALERT_SMTP_PORT:-587}
+      - ALERT_SMTP_USER=${ALERT_SMTP_USER:-}
+      - ALERT_SMTP_FROM=${ALERT_SMTP_FROM:-}
       - ALERT_LANG=${ALERT_LANG:?}
       - ALERT_MAX_PER_MINUTE=${ALERT_MAX_PER_MINUTE:?}
     volumes:
@@ -617,6 +629,10 @@ secrets:
     file: ./secrets/leakradar_token
   telegram_alerting_bot_token: # the alert bot (#17), raw token; empty if no telegram: chat is set
     file: ./secrets/telegram_alerting_bot_token
+  alert_slack_webhooks: # <name>=<Slack incoming webhook URL> per slack:<name> destination (#106); may be empty
+    file: ./secrets/alert_slack_webhooks
+  alert_smtp_password: # the SMTP password for email: destinations (#106), raw; empty: no login
+    file: ./secrets/alert_smtp_password
 
 volumes:
   esdata:

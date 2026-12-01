@@ -116,7 +116,8 @@ Consumers column shows it ([services/alerting/README.md](../services/alerting/RE
 ## 8. Who gets alerts, and the alert bot
 
 The bot token file must exist before `alerting`, `monitor` or `settings` is in
-`COMPOSE_PROFILES` (they mount it). It may stay empty while no `telegram:` destination is set.
+`COMPOSE_PROFILES` (they mount it); so must the Slack and e-mail files, which may stay empty
+while no `slack:` or `email:` destination is set. It may stay empty while no `telegram:` destination is set.
 The LeakRadar key file must exist too (`settings` mounts it for its LeakRadar card); it may stay
 empty while LeakRadar is not used.
 The `deploy/upgrade/request` and `deploy/upgrade/state` folders must exist too (`settings` mounts
@@ -125,6 +126,7 @@ update from the settings page".
 
 ```bash
 install -m 600 /dev/null deploy/secrets/telegram_alerting_bot_token
+for f in alert_slack_webhooks alert_smtp_password; do [ -e deploy/secrets/$f ] || install -m 600 /dev/null deploy/secrets/$f; done   # Slack, e-mail (#106)
 [ -e deploy/secrets/leakradar_token ] || install -m 600 /dev/null deploy/secrets/leakradar_token
 sudo install -d -m 755 -o root deploy/upgrade deploy/upgrade/state   # one-click update (#172): root's folders
 sudo install -d -m 700 -o "$USER" deploy/upgrade/request          # the only folder the settings page writes
