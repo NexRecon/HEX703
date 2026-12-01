@@ -70,6 +70,12 @@ cp -a "$deploy/secrets" "$partial/secrets" # -a: owners stay, the services read 
 [ ! -d "$deploy/alerts" ] || cp -a "$deploy/alerts" "$partial/alerts" # who gets alerts (#191)
 mv "$partial" "$dir/$ts"
 echo "backup written: $dir/$ts"
+
+# Keep the newest $keep complete backups; leftovers of failed runs go too.
+find "$dir" -mindepth 1 -maxdepth 1 -type d -name '.partial-*' -exec rm -rf {} +
+mapfile -t old < <(find "$dir" -mindepth 1 -maxdepth 1 -type d -name '20*Z' | sort | head -n -"$keep")
+for o in "${old[@]}"; do rm -rf "$o" && echo "removed old backup: $o"; done
+
 # For the Health page (#250): when, how big, how long. Never the reason a good backup fails.
 if docker volume inspect "${project}_monitorstate" >/dev/null 2>&1; then
   jq -nc --arg at "$ts" --argjson bytes "$(du -sb "$dir/$ts" | cut -f1)" --argjson seconds "$((SECONDS - started))" \
@@ -79,8 +85,3 @@ if docker volume inspect "${project}_monitorstate" >/dev/null 2>&1; then
       sh -c 'cat >/v/backup.json.new && chmod 644 /v/backup.json.new && mv /v/backup.json.new /v/backup.json' ||
     echo "note: the Health page was not told of this backup" >&2
 fi
-
-# Keep the newest $keep complete backups; leftovers of failed runs go too.
-find "$dir" -mindepth 1 -maxdepth 1 -type d -name '.partial-*' -exec rm -rf {} +
-mapfile -t old < <(find "$dir" -mindepth 1 -maxdepth 1 -type d -name '20*Z' | sort | head -n -"$keep")
-for o in "${old[@]}"; do rm -rf "$o" && echo "removed old backup: $o"; done
