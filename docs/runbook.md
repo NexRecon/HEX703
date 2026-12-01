@@ -114,7 +114,29 @@ too (creating them as compose would; one the backup does not hold is left as it 
 restored ledger may not know points spent after the backup, so an admin sets the cap again in
 Settings > Leaked logins (#218).
 
-On a new machine (empty `deploy/secrets/`) the backup's secrets are copied in. If
+**On a new machine**, as tried on 2026-12-01 (#225; below), from the repository and a copy of one backup:
+
+```bash
+sudo cp backups/<UTC time>/env deploy/.env && sudo chown "$USER" deploy/.env
+#   check in it: HEX_UID (your `id -u`), ELASTIC_MEMORY_SIZE (about a quarter of the memory)
+sudo install -d -m 755 -o root deploy/upgrade deploy/upgrade/state
+sudo install -d -m 700 -o "$USER" deploy/upgrade/request
+sudo docker compose -f deploy/docker-compose.yml build    # or `docker load` the images of the old machine
+sudo deploy/restore.sh backups/<UTC time> --yes
+sudo docker compose -f deploy/docker-compose.yml up -d --wait --wait-timeout 600
+```
+
+Never start it while the old machine runs, unless it has no network at all: both would use the same
+Telegram session (Telegram then ends it), the same keys, and send every alert twice.
+
+Tried: backup `20261201T181327Z`, 2.1 GB, onto an empty virtual machine (Ubuntu 24.04, 12 CPUs, 20 GB
+memory, 4 GB for Elasticsearch, no network; the images loaded). The restore took **104 s** and the stack
+was healthy **135 s** after its start; a second time, from nothing, 103 s and 133 s. All 26 containers
+ran, Elasticsearch was green, and 519 of 519 LeakRadar Reports equalled the live ones read just before the
+backup, field by field. It found #263 (fixed). The same data on prod's hardware was not tried, nor a
+failed disk: the virtual machine ran on the production PC.
+
+On a new machine (empty or missing `deploy/secrets/`) the backup's secrets are copied in. If
 `deploy/secrets/` holds different secrets, restore refuses: move it aside first
 (`sudo mv deploy/secrets deploy/secrets.old`), restore, and delete the old copy once it works.
 
