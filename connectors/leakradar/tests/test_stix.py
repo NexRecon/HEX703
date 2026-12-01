@@ -6,6 +6,8 @@ import pytest
 import stix2
 
 from connector_leakradar import stix
+from hex_common import textmatch
+from hex_common.watchlist import Term
 
 RAW_RUN = {
     "id": 7,
@@ -53,6 +55,7 @@ def test_monitored_term_becomes_the_right_observable():
     assert isinstance(stix.observable("Corp.Example"), stix2.DomainName)
     assert stix.observable("Corp.Example").value == "corp.example"
     assert isinstance(stix.observable("ceo@corp.example"), stix2.EmailAddress)
+    assert stix.observable("CEO@corp.example") == stix.observable("ceo@corp.example")
     assert stix.observable("project falcon").type == "text"
 
 
@@ -174,6 +177,40 @@ def test_each_post_is_its_own_report_with_an_id_from_the_post_only():
     assert refs["Forum A"]["external_id"] == "p1" and "sid=" not in refs["Forum A"]["url"]
     assert refs["HEX703 full post (admins)"]["url"] == f"{REVEAL}?id=p1"
     assert first.published.year == 2026
+
+
+def test_posts_with_the_same_title_and_date_are_two_reports_for_opencti():
+    """OpenCTI computes its own id from name and published, whatever STIX id it is given."""
+
+    def platform_id(report):
+        obj = json.loads(report.serialize())
+        return pycti.Report.generate_id(obj["name"], obj["published"])
+
+    a = stix.observable("corp").id
+    first = stix.post_report(POST, [a])
+    other = stix.post_report({**POST, "id": "p2"}, [a])
+    assert first.name == other.name and platform_id(first) != platform_id(other)
+    assert platform_id(first) == platform_id(stix.post_report(POST, [a]))
+    for r in (first, other):  # still the post's own second
+        assert r.published.isoformat().startswith("2026-11-20T00:00:00")
+        assert r.published.microsecond % 1000 == 0  # OpenCTI keeps milliseconds only
+
+
+@pytest.mark.parametrize("field", ["title", "author", "target", "source_name", "content"])
+@pytest.mark.parametrize("address", ["jdoe@corp.example", "jane_doe@corp.example",
+                                     "j__d_@corp.example"])  # fmt: skip
+def test_an_email_watchlist_word_matches_the_stored_post(field, address):
+    """Alerting and reporting match a Report's name and description (hex_common.textmatch)."""
+    post = {**POST, "content": "", field: f"combo {address}:Summer2026! for sale"}
+    report = stix.post_report(post, [stix.observable("corp").id])
+    words = [Term("email", address.upper()), Term("email", "x" + address)]
+    assert textmatch.hits(f"{report.name}\n{report.description}", words) == words[:1]
+    assert address not in report.name  # names reach alerts and logs: still masked (D13)
+
+
+def test_an_underscore_that_could_start_emphasis_is_escaped():
+    assert stix.md_safe("a_b __c__ _d_ (_e_) f_*g*") == (
+        r"a_b \_\_c__ \_d_ (\_e_) f_\*g\*")  # fmt: skip
 
 
 def test_a_dark_web_alert_contains_its_posts_each_kept_once():
