@@ -114,7 +114,40 @@ too (creating them as compose would; one the backup does not hold is left as it 
 restored ledger may not know points spent after the backup, so an admin sets the cap again in
 Settings > Leaked logins (#218).
 
-On a new machine (empty `deploy/secrets/`) the backup's secrets are copied in. If
+**On a new machine.** Never while the old one runs, unless the new one has no network at all: `restore.sh`
+starts the stack, both would use the same Telegram session (Telegram then ends it) and the same keys, and
+every alert would go out twice. Then:
+
+1. "Once per machine" above (docker, compose, jq, curl, `vm.max_map_count`), as a user with the **same
+   uid** as on the old machine (`HEX_UID` in the backup's `env`, usually 1000): secrets and the add-ons'
+   state keep their owner's number. With another uid, change the owner of `deploy/secrets`, `deploy/alerts`
+   and of the files in the add-ons' state volumes too.
+2. Copy one backup into `backups/` with its owners and modes: as root, `rsync -a --numeric-ids` or `tar`,
+   never a plain `scp`.
+3. Check out a commit of this repository with the backup's OpenCTI version (`OPENCTI_VERSION` in its `env` and
+   in `deploy/.env.example`). A newer compose file may need `.env` keys the backup lacks: docs/setup.md, 3.
+
+```bash
+sudo cp backups/<UTC time>/env deploy/.env && sudo chown "$USER" deploy/.env
+nano deploy/.env                                          # ELASTIC_MEMORY_SIZE: about a quarter of the memory
+sudo install -d -m 755 -o root deploy/upgrade deploy/upgrade/state
+sudo install -d -m 700 -o "$USER" deploy/upgrade/request
+mkdir -p reports                                          # the PDFs; not in the backup
+sudo docker compose -f deploy/docker-compose.yml build    # not tried: the images were loaded (docker save, load)
+sudo deploy/restore.sh backups/<UTC time> --yes
+sudo docker compose -f deploy/docker-compose.yml up -d --wait --wait-timeout 600
+```
+
+Then install the systemd units again (Backup, Alerts, One-click update), or the machine makes no backups.
+
+Tried: backup `20261201T181327Z`, 2.1 GB, onto an empty virtual machine (Ubuntu 24.04, 12 CPUs, 20 GB
+memory, 4 GB for Elasticsearch, no network; the images loaded). The restore took **104 s** and the stack
+was healthy **135 s** after its start; a second time, from nothing, 103 s and 133 s. All 26 containers
+ran, Elasticsearch was green, and 519 of 519 LeakRadar Reports equalled the live ones read just before the
+backup, field by field. It found #263 (fixed). The same data on prod's hardware was not tried, nor a
+failed disk: the virtual machine ran on the production PC.
+
+On a new machine (empty or missing `deploy/secrets/`) the backup's secrets are copied in. If
 `deploy/secrets/` holds different secrets, restore refuses: move it aside first
 (`sudo mv deploy/secrets deploy/secrets.old`), restore, and delete the old copy once it works.
 
