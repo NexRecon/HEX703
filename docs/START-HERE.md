@@ -31,8 +31,8 @@ real Health monitoring (#185).
 
 ## Be careful with
 
-- **LeakRadar points are money.** Keep the daily cap at 0 until #218 is done: a restore rewinds the
-  spending ledger, so the cap can be passed. Only `services/settings/src/service_settings/unlock.py` may spend.
+- **LeakRadar points are money.** Unlocks spend them within the daily cap, after a confirm step
+  (#187); a restore sets the cap back to 0 (#218). Changing the cap needs the owner's OK. Only `services/settings/src/service_settings/unlock.py` may spend.
 - **Do not run a restore** on a machine that matters before #191 is done.
 - **A one-click update runs `main` as root** on the server (#22, #192): review `deploy/**` with care.
 - **Stored leak data holds real passwords** (D13). Never paste it, logs or screenshots anywhere.

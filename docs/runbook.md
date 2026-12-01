@@ -110,7 +110,9 @@ Restore takes `/run/hex703-stack.lock`, refuses a backup of another OpenCTI rele
 changing no data, if the stack cannot be stopped. It restores the volumes of inactive profiles
 too (creating them as compose would; one the backup does not hold is left as it is), and
 `deploy/alerts/`: a changed file there is kept as
-`<name>.before-restore` (#191).
+`<name>.before-restore` (#191). It also sets the LeakRadar daily cap to 0 (spending off): the
+restored ledger may not know points spent after the backup, so an admin sets the cap again in
+Settings > Leaked logins (#218).
 
 On a new machine (empty `deploy/secrets/`) the backup's secrets are copied in. If
 `deploy/secrets/` holds different secrets, restore refuses: move it aside first

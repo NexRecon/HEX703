@@ -203,6 +203,20 @@ wait
 sleep 1
 HEX_LOCK_WAIT=5 flock "$HEX_STACK_LOCK" "$here/backup.sh" >/dev/null || fail "backup under the caller's stack lock failed"
 
+# #218: a restore turns LeakRadar spending off (the restored ledger may predate what was spent)
+sed -i 's|volumes: \["data:/data"\]|volumes: ["data:/data", "settingsstate:/s"]|; s|^  data:$|  data:\n  settingsstate:|' "$d/docker-compose.yml"
+"${c[@]}" up -d >/dev/null
+"${c[@]}" exec -T app sh -c 'echo "{\"daily_cap\": 50}" > /s/leakradar-spend.json && chown 1234:1234 /s/leakradar-spend.json && chmod 600 /s/leakradar-spend.json'
+sleep 1; "$here/backup.sh" >/dev/null; b=$(newest)
+out=$("$here/restore.sh" "$b" --yes 2>&1) || fail "restore with a settings volume failed: $out"
+grep -q 'LeakRadar daily cap set to 0' <<<"$out" || fail "the cap reset was not reported: $out"
+[ "$("${c[@]}" exec -T app cat /s/leakradar-spend.json)" = '{"daily_cap": 0}' ] || fail "a restore kept the LeakRadar cap"
+[ "$("${c[@]}" exec -T app stat -c '%u %a' /s/leakradar-spend.json)" = "1234 600" ] || fail "the cap file lost its owner or mode"
+"${c[@]}" exec -T app rm /s/leakradar-spend.json
+sleep 1; "$here/backup.sh" >/dev/null # a backup without a cap file:
+"$here/restore.sh" "$(newest)" --yes >/dev/null 2>&1 || fail "restore without a cap file failed"
+"${c[@]}" exec -T app test ! -e /s/leakradar-spend.json || fail "a restore created a cap file"
+
 "${c[@]}" stop >/dev/null; sleep 1; "$here/backup.sh" >/dev/null
 [ -z "$("${c[@]}" ps --services --status running)" ] || fail "a stopped stack was started by backup"
 echo "backup/restore: all tests passed"
