@@ -10,11 +10,13 @@
 }
 
 https://{$TLS_NAME}:8443 {
+	header >Strict-Transport-Security max-age=2592000 # in place of OpenCTI's own, a year with every subdomain
 	tls /run/secrets/tls_cert /run/secrets/tls_key
 	reverse_proxy opencti:8080
 }
 
 https://{$TLS_NAME}:8444 {
+	header >Strict-Transport-Security max-age=2592000 # in place of OpenCTI's own, a year with every subdomain
 	tls /run/secrets/tls_cert /run/secrets/tls_key
 	reverse_proxy settings:8090
 }

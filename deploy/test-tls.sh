@@ -54,17 +54,27 @@ done
 
 # off by default; on, it publishes on 127.0.0.1 unless told otherwise, and reaches no data store
 [[ " $(dc config --services | xargs) " != *" tls-proxy "* ]] || fail "the proxy is on by default"
-model=$(dc --profile tls config --format json)
+model=$(dc --profile tls --profile settings config --format json)
 service() { jq -e ".services[\"tls-proxy\"] | $1" <<<"$model" >/dev/null || fail "$2"; }
 service '.ports | length == 2 and all(.host_ip == "127.0.0.1")' "published elsewhere than 127.0.0.1"
 service '.networks | keys == ["default"]' "the proxy is on other networks"
 service '.cap_drop == ["ALL"] and .read_only == true and .user != null' "the proxy has more rights than it needs"
 
+hosts() { jq -r '.services.settings.environment.SETTINGS_HOSTS' <<<"$1"; }
+[ "$(hosts "$model")" = 127.0.0.1,localhost ] || fail "the settings page answers to other names by default"
+sed -i 's/^SETTINGS_HOSTS=.*/SETTINGS_HOSTS=127.0.0.1,localhost,hex703.example.org/' "$t/deploy/.env"
+[ "$(hosts "$(dc --profile settings config --format json)")" = 127.0.0.1,localhost,hex703.example.org ] || fail "SETTINGS_HOSTS does not reach the settings page"
+
 # the proxy itself: our Caddyfile and service, stand-ins behind it
 cp "$certs/tls.crt" "$t/deploy/secrets/tls_cert"
 cp "$certs/tls.key" "$t/deploy/secrets/tls_key"
 for s in opencti settings; do mkdir "$t/$s" && echo "this is $s" >"$t/$s/index.html"; done
-chmod 755 "$t" "$t/opencti" "$t/settings"
+for s in opencti settings; do # says what reached it, and has an HSTS of its own as OpenCTI does
+  mkdir "$t/$s/cgi-bin"
+  printf '#!/bin/sh\nprintf "Content-Type: text/plain\\r\\nStrict-Transport-Security: max-age=31536000; includeSubDomains\\r\\n\\r\\n"\necho "proto=$HTTP_X_FORWARDED_PROTO host=$HTTP_HOST"\n' >"$t/$s/cgi-bin/h"
+  chmod 755 "$t/$s" "$t/$s/cgi-bin" "$t/$s/cgi-bin/h"
+done
+chmod 755 "$t"
 jq --arg t "$t" --arg uid "$(id -u)" 'def page($port; $dir): {image: "busybox:1.37.0", init: true,
       command: ["httpd", "-f", "-p", $port, "-h", "/w"], volumes: ["\($t)/\($dir):/w:ro"]};
   {services: {
@@ -78,11 +88,20 @@ ask() { # ask <container port> <curl args...>
   local p
   p=$(tc port tls-proxy "$1" | cut -d: -f2)
   shift
-  curl -sS --max-time 10 --noproxy '*' --resolve "hex703.example.org:$p:127.0.0.1" "$@" "https://hex703.example.org:$p/"
+  curl -sS --max-time 10 --noproxy '*' --resolve "hex703.example.org:$p:127.0.0.1" "$@" "https://hex703.example.org:$p/${path:-}"
 }
 for _ in $(seq 1 30); do ask 8443 --cacert "$certs/ca.crt" >/dev/null 2>&1 && break; sleep 1; done
 [ "$(ask 8443 --cacert "$certs/ca.crt")" = "this is opencti" ] || fail "OpenCTI not reached: $(tc logs tls-proxy | tail -5)"
 [ "$(ask 8444 --cacert "$certs/ca.crt")" = "this is settings" ] || fail "the settings page not reached"
+for port in 8443 8444; do
+  path=cgi-bin/h
+  got=$(ask "$port" --cacert "$certs/ca.crt" -D - -o /dev/null | tr -d '\r' | grep -i '^strict-transport-security:')
+  [ "${got,,}" = "strict-transport-security: max-age=2592000" ] || fail "HSTS on $port: $got"
+done
+# the page marks its cookies Secure by this header: the proxy sets it, also against a client's own
+path=cgi-bin/h
+[[ "$(ask 8444 --cacert "$certs/ca.crt" -H 'X-Forwarded-Proto: http')" == "proto=https host=hex703.example.org:"* ]] || fail "the proxy does not say https: $(ask 8444 --cacert "$certs/ca.crt")"
+path=""
 ! ask 8443 >/dev/null 2>&1 || fail "a PC without our authority trusts the certificate"
 ! ask 8443 --cacert "$certs/ca.crt" -H 'Host: localhost' | grep -q 'this is' || fail "serves another host name"
 p=$(tc port tls-proxy 8443 | cut -d: -f2)

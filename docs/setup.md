@@ -180,8 +180,7 @@ and Retention.
 
 Today OpenCTI and the settings page listen on this machine only (`OPENCTI_BIND=127.0.0.1`); from elsewhere
 they are reached through an SSH tunnel, which is encrypted. Turn this on when browsers on the network should
-reach them directly. Until #253 the settings page refuses any host name but localhost (error 421), so behind
-the proxy only OpenCTI works, and the session cookies are not yet marked Secure (#253).
+reach them directly.
 
 1. **Certificate.** With a company certificate authority: ask it for a certificate for the server's name.
    Without one, on the owner's PC (never on the server), `openssl` installed:
@@ -196,12 +195,19 @@ the proxy only OpenCTI works, and the session cookies are not yet marked Secure 
    `install -m 600 tls.crt deploy/secrets/tls_cert && install -m 600 tls.key deploy/secrets/tls_key`, and delete
    the copies, also `tls.key` on the owner's PC.
 4. **`deploy/.env`:** `TLS_NAME=hex703.company.example`, `TLS_BIND=` the server's address on the network,
-   `OPENCTI_BASE_URL=https://hex703.company.example`, and add `tls` to `COMPOSE_PROFILES`. Leave
+   `OPENCTI_BASE_URL=https://hex703.company.example`, `SETTINGS_HOSTS=127.0.0.1,localhost,hex703.company.example`,
+   `LEAKRADAR_REVEAL_URL=https://hex703.company.example:8444/leakradar/post`, and add `tls` to `COMPOSE_PROFILES`. Leave
    `OPENCTI_BIND=127.0.0.1`: then nothing is reachable from the network without TLS.
 5. `sudo docker compose -f deploy/docker-compose.yml up -d` (OpenCTI restarts, a few minutes; after a later change
    of `deploy/Caddyfile` add `--force-recreate tls-proxy`). Test from a PC:
-   `curl -I https://hex703.company.example` answers without `-k`.
+   `curl -I https://hex703.company.example` answers without `-k`; the settings page is on port 8444. Its cookies are
+   marked Secure there. OpenCTI's is not: once nobody uses the plain `http://localhost` address any more, add
+   `APP__HTTPS_CERT__COOKIE_SECURE=true` to `deploy/secrets/opencti.env` (not tried; sign-in over plain HTTP then
+   stops).
 
 Renew before 825 days: run `make-certs.sh` again in the same folder with the same name, steps 3 and 5 (add
-`--force-recreate tls-proxy`). To turn it off, take `tls` out of `COMPOSE_PROFILES`, set `OPENCTI_BASE_URL` back, and
+`--force-recreate tls-proxy`). To turn it off, take `tls` out of `COMPOSE_PROFILES`, set `OPENCTI_BASE_URL`,
+`SETTINGS_HOSTS` and `LEAKRADAR_REVEAL_URL` back, take `APP__HTTPS_CERT__COOKIE_SECURE` out again if you set it, and
 `sudo docker compose -f deploy/docker-compose.yml --profile tls rm -sf tls-proxy`, then `up -d`.
+After a visit over HTTPS a browser refuses plain HTTP for that host name, on every port, for 30 days (HSTS):
+use a name that serves nothing else over plain HTTP. Links already stored in Reports keep the address they had.
