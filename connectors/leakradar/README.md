@@ -21,7 +21,9 @@ for each such monitor, so turn it off in LeakRadar unless you mean it.
 
 Only the fields listed in `stix.py` (`ITEM_FIELDS`) are read from an alert's result, so nothing else
 LeakRadar sends with it can reach OpenCTI. `redact.py` masks Report names
-(shown in alerts and logs) and the Search preview in Settings, as best effort. Ids are stable (from run id, term and send time): a second
+(shown in alerts and logs) and the Search preview in Settings, as best effort; there it also blanks
+hashes and other runs of 32 or more letters and digits, which the description keeps. An e-mail on the watchlist
+matches a post's description, where addresses are stored as found (#201). Ids are stable (from run id, term and send time): a second
 run of the same alert updates the same Report and creates nothing new. An alert whose data cannot
 become a Report is logged (`run <id> skipped`) and passed over, so it cannot block later alerts;
 a LeakRadar or OpenCTI outage stops the pass, and the next pass retries it (#188). Field names follow
@@ -85,7 +87,10 @@ is free: a search unlocks nothing. It sends back **one Report per post** (#174),
 - a post the search returned truncated is read in full first; if that read fails, the post is saved
   as the search returned it and the status says how many were saved as preview only (#188);
 - the Report's id comes from LeakRadar's post id, so the same post saved again (another word,
-  day, alert or click) updates that Report and links the new entity, and is never duplicated.
+  day, alert or click) updates that Report and links the new entity, and is never duplicated;
+- OpenCTI also computes an id from a Report's name and published time and merges Reports that share
+  it, so the post id sets the milliseconds of the published time: two posts with the same title and
+  date stay two Reports, except about 1 pair in 1000 (#201).
 
 Dark web monitor alerts contain their posts' Reports the same way. An entity marked TLP:RED, TLP:AMBER+STRICT or PAP:RED is never sent
 to LeakRadar. It runs only
