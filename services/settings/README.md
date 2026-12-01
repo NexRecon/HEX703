@@ -65,7 +65,7 @@ What it can do, and nothing more:
   `dark_web` monitor on the account's first alert channel, with auto unlock always off; new posts
   that mention it reach OpenCTI as reports.
   **Reveal a full post** (#143): `/leakradar/post?id=<post id>` shows one dark web post in full,
-  not redacted, read live from LeakRadar. It is admins only, never stored or cached, and each
+  not redacted, read live from LeakRadar. It needs HEX703 Reveal (or admin), is never stored or cached, and each
   reveal is in the audit log (below).
 - **Search** (#161, #176, group HEX703 Search, see Who may do what): search LeakRadar's dark web index for any word, with options:
   - where to search (everything, title, text, or author by exact name);
@@ -153,6 +153,8 @@ everything. Every refusal is in the audit log.
 | OpenCTI admins only | Setup (channels, bot token, LeakRadar key and monitors, restarts), Upgrade |
 
 A member sees only the tabs of their groups; the other pages answer 404, and other actions 403.
+Anyone who can manage OpenCTI's groups (the "Manage access" right, or admin) can add themselves to
+these groups, so give that right to admins only.
 
 ## Audit log (#193)
 

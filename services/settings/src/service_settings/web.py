@@ -1198,7 +1198,7 @@ def handler(app: App):
             raise rules.FormError("settings.error.unknown")
 
         def _reveal(self, s: dict, lang: str) -> None:
-            """A dark web post in full, for admins: logged with who opened which post."""
+            """A dark web post in full (HEX703 Reveal, #195): logged with who opened which post."""
             key_file = (app.setup or {}).get("leakradar")
             post_id = parse_qs(urlparse(self.path).query).get("id", [""])[0]
             if not (key_file and self._may(s, "post.reveal", post_id)):  # not shown, not there
@@ -1217,7 +1217,7 @@ def handler(app: App):
             self._send(200, post_page(s, lang, found))
 
         def _search(self, s: dict, lang: str) -> None:
-            """The Search tab: admins only, like Setup. A search spends no points."""
+            """The Search tab (HEX703 Search, #195). A search spends no points."""
             key_file = (app.setup or {}).get("leakradar")
             form = parse_qs(urlparse(self.path).query)
             asked = (form.get("q") or [""])[0]
@@ -1306,7 +1306,8 @@ def handler(app: App):
             return s["roles"]
 
         def _setup(self, path: str, form: dict, s: dict, lang: str) -> None:
-            """A Setup action: admins only, asked of OpenCTI again for each one (rights can
+            """A Setup, Upgrade or Leaked logins action, for its role (ACTION_ROLE; else admins),
+            asked of OpenCTI again for each one (rights can
             change during a session). Each one is in the audit log with who did it."""
             target = " ".join((form.get(k) or [""])[0] for k in AUDIT_FIELDS.get(path, ())).strip()
             if not (app.setup and self._may(s, path, target)):
