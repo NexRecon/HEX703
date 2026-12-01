@@ -13,7 +13,7 @@ import pycti
 
 from connector_leakradar import stix
 from connector_leakradar.client import LeakRadarClient
-from hex_common import settings, stix_import
+from hex_common import heartbeat, settings, stix_import
 
 log = logging.getLogger("connector_leakradar")
 
@@ -75,6 +75,7 @@ def main() -> None:
     def send(bundle_json: str) -> None:
         stix_import.import_bundle(api, bundle_json)  # a rejected object is logged (#189)
 
+    heartbeat.start(every)
     while True:
         since = load_since(state, first_run_days, datetime.now(UTC))
         try:
@@ -84,6 +85,7 @@ def main() -> None:
             log.error("pass skipped: %s: %s", type(e).__name__, e)
         else:
             state.write_text(json.dumps({"since": since}))
+            heartbeat.beat(every)
             log.info("%d LeakRadar alerts sent to OpenCTI", sent)
         time.sleep(every)
 

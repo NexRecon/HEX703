@@ -23,6 +23,19 @@ def test_containers_stopped_and_unhealthy():
     }
 
 
+def test_an_add_on_that_completes_no_pass_has_its_own_text():
+    listing = [
+        box("hex703-connector-telegram-1", status="Up 2 hours (unhealthy)",
+            **{"hex703.heartbeat": "on"}),
+        box("hex703-connector-nvd-kev-1", status="Up 2 hours (healthy)",
+            **{"hex703.heartbeat": "on"}),
+    ]  # fmt: skip
+    assert en(containers(listing)) == {
+        "container:hex703-connector-telegram-1": "hex703-connector-telegram-1 runs but has not "
+        "completed its work in time; see its log",
+    }
+
+
 def test_containers_skip_compose_run_jobs_and_one_shot_checks():
     listing = [
         box("hex703-reporting-run-1", "exited", **{"com.docker.compose.oneoff": "True"}),

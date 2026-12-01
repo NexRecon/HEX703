@@ -17,4 +17,8 @@ RUN test "$HEX_UID" -gt 0 && useradd --uid "$HEX_UID" --create-home hex && mkdir
 USER hex
 ENV PATH=/app/.venv/bin:$PATH ALERT_STATE_FILE=/state/alerting.json \
     ALERT_OUTBOX_FILE=/state/outbox.json ALERT_CODES_FILE=/state/codes.json MONITOR_HEALTH_FILE=/state/health.json HEX_LOCALES_DIR=/app/locales
+# unhealthy when no pass was completed in time (#242); the monitor alerts on it
+ENV HEARTBEAT_FILE=/state/heartbeat.json
+LABEL hex703.heartbeat="on"
+HEALTHCHECK --interval=30s --timeout=10s --retries=3 CMD ["python", "-m", "hex_common.heartbeat"]
 CMD ["python", "-m", "service_alerting"]

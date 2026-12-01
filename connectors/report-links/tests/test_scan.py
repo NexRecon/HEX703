@@ -338,3 +338,35 @@ def test_main_keeps_the_retry_list_between_passes(tmp_path, monkeypatch):
     with pytest.raises(Stop):
         app.main()
     assert api.report.added == [("r1", CVE1)] and app.load_state(state, 1)[1] == {}
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_only_a_completed_pass_is_a_heartbeat(fails, tmp_path, monkeypatch):
+    token = tmp_path / "token"
+    token.write_text("t")
+    monkeypatch.setenv("OPENCTI_TOKEN_FILE", str(token))
+    monkeypatch.setenv("REPORT_LINKS_STATE_FILE", str(tmp_path / "s.json"))
+    monkeypatch.setattr(app.pycti, "OpenCTIApiClient", lambda *a, **k: None)
+
+    class Stop(Exception):
+        pass
+
+    def countries(_):
+        if fails:
+            raise ConnectionError
+        return []
+
+    def sleep(_):
+        raise Stop
+
+    done = []
+    monkeypatch.setattr(app.countries, "read", countries)
+    monkeypatch.setattr(app, "scan", lambda *a: ("2026-11-01T00:00:00Z", {"reports": 0}))
+    monkeypatch.setattr(app.heartbeat, "beat", done.append)
+    started = []
+    monkeypatch.setattr(app.heartbeat, "start", started.append)
+    monkeypatch.setattr(app.time, "sleep", sleep)
+    with pytest.raises(Stop):
+        app.main()
+    assert done == ([] if fails else [900])
+    assert started == [900]

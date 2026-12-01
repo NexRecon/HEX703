@@ -16,7 +16,7 @@ from pathlib import Path
 import pycti
 
 from connector_report_links import links, reports
-from hex_common import countries, settings, stix_import
+from hex_common import countries, heartbeat, settings, stix_import
 
 log = logging.getLogger("connector_report_links")
 
@@ -154,6 +154,7 @@ def main() -> None:
     every = settings.get_int("REPORT_LINKS_INTERVAL_MINUTES", 15) * 60
     first_days = settings.get_int("REPORT_LINKS_FIRST_RUN_DAYS", 30)
 
+    heartbeat.start(every)
     while True:
         since, retry = load_state(state, first_days)
         try:
@@ -162,6 +163,7 @@ def main() -> None:
         except Exception as e:  # OpenCTI down for a moment: resume from the saved point
             log.error("pass failed: %s: %s", type(e).__name__, e)
         else:
+            heartbeat.beat(every)
             log.info("pass done: %s, %d waiting for another try",
                      ", ".join(f"{v} {k}" for k, v in counts.items()),
                      sum(not e.get("given_up") for e in retry.values()))  # fmt: skip

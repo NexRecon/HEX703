@@ -17,4 +17,8 @@ ARG HEX_UID=1000
 RUN test "$HEX_UID" -gt 0 && useradd --uid "$HEX_UID" --create-home hex && mkdir /state && chown hex /state
 USER hex
 ENV PATH=/app/.venv/bin:$PATH NVD_KEV_STATE_FILE=/state/nvd-kev.json
+# unhealthy when no pass was completed in time (#242); the monitor alerts on it
+ENV HEARTBEAT_FILE=/state/heartbeat.json
+LABEL hex703.heartbeat="on"
+HEALTHCHECK --interval=30s --timeout=10s --retries=3 CMD ["python", "-m", "hex_common.heartbeat"]
 CMD ["python", "-m", "connector_nvd_kev"]
