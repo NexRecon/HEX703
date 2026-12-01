@@ -48,8 +48,8 @@ threat overview's tools panel links to the settings page; each link says which g
   ([watchlist.md](watchlist.md)).
 - **Channels and the alert bot:** the settings page's Setup tab; then restart alerting and
   monitor from the same tab.
-- **Alerts under OpenCTI's bell:** each analyst creates a trigger once ([setup.md](setup.md),
-  step 11).
+- **Alerts under OpenCTI's bell:** one trigger on the analysts' group, created once by an admin
+  ([setup.md](setup.md), step 11).
 
 ## LeakRadar
 
