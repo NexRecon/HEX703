@@ -60,8 +60,9 @@ def containers(listing: list[dict]) -> dict[str, tuple]:
             problems[f"container:{name}"] = ("health.container.state",
                                              {"name": name, "state": c["State"],
                                               "status": c["Status"]})  # fmt: skip
-        elif "(unhealthy)" in c["Status"]:
-            problems[f"container:{name}"] = ("health.container.unhealthy", {"name": name})
+        elif "(unhealthy)" in c["Status"]:  # an add-on's own check: hex_common.heartbeat (#242)
+            why = "overdue" if "hex703.heartbeat" in labels else "unhealthy"
+            problems[f"container:{name}"] = (f"health.container.{why}", {"name": name})
     return problems
 
 

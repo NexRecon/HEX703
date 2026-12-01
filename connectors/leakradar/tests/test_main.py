@@ -2,6 +2,9 @@ import json
 import logging
 from datetime import UTC, datetime
 
+import pytest
+
+import connector_leakradar.__main__ as app
 from connector_leakradar.__main__ import load_since, poll, warn_auto_unlock
 
 NOW = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
@@ -97,3 +100,33 @@ def test_an_outage_still_stops_the_pass_so_nothing_is_lost():
     client.run_items = down
     with pytest.raises(LeakRadarError):
         poll(client, [].append, "2026-11-01T00:00:00Z")
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_only_a_completed_pass_is_a_heartbeat(fails, tmp_path, monkeypatch):
+    secret = tmp_path / "secret"
+    secret.write_text("x")
+    for name in ("LEAKRADAR_TOKEN_FILE", "OPENCTI_TOKEN_FILE"):
+        monkeypatch.setenv(name, str(secret))
+    monkeypatch.setenv("LEAKRADAR_STATE_FILE", str(tmp_path / "s.json"))
+    client = FakeClient([])
+    if fails:
+        client.notifications = None  # calling it raises
+    monkeypatch.setattr(app, "LeakRadarClient", lambda token: client)
+    monkeypatch.setattr(app.pycti, "OpenCTIApiClient", lambda *a, **k: None)
+
+    class Stop(Exception):
+        pass
+
+    def sleep(_):
+        raise Stop
+
+    done = []
+    monkeypatch.setattr(app.heartbeat, "beat", done.append)
+    started = []
+    monkeypatch.setattr(app.heartbeat, "start", started.append)
+    monkeypatch.setattr(app.time, "sleep", sleep)
+    with pytest.raises(Stop):
+        app.main()
+    assert done == ([] if fails else [3600])
+    assert started == [3600]

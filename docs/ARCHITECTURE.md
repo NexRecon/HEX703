@@ -41,7 +41,7 @@ user-facing string there); that stays within its lane.
 | `deploy/` | deploy | Docker Compose for the whole stack, `.env.example`, pinned versions |
 | `connectors/<name>/` | connector-<name> | One folder per custom connector: `src/`, `tests/`, `Dockerfile`, `README.md` |
 | `services/<name>/` | service-<name> | Long-running add-ons that are not connectors (alerting, reporting, settings) |
-| `libs/hex_common/` | libs | Shared Python: settings, `t()` translations, watchlist, text matching, countries, upgrade inventory, bundle import that reports what OpenCTI rejected (#189) |
+| `libs/hex_common/` | libs | Shared Python: settings, `t()` translations, watchlist, text matching, countries, upgrade inventory, bundle import that reports what OpenCTI rejected (#189), heartbeat of polling add-ons (#242) |
 | `locales/` | locales | `en.json`, `ar.json` — every user-facing string |
 | `compat/` | compat | The list of OpenCTI API types/fields we use + the release checker |
 | `docs/` | docs | This map, decisions, runbooks |

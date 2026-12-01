@@ -17,7 +17,7 @@ from pathlib import Path
 import pycti
 
 from connector_nvd_kev import cisa, exploits, kev, nvd, stix
-from hex_common import settings, stix_import
+from hex_common import heartbeat, settings, stix_import
 
 log = logging.getLogger("connector_nvd_kev")
 BATCH = 50  # vulnerabilities per bundle
@@ -132,13 +132,16 @@ def main() -> None:
     def send(bundle_json: str) -> None:
         stix_import.import_bundle(api, bundle_json)  # a rejected object is logged (#189)
 
+    heartbeat.start(every)
     while True:
+        done = 0  # of the three parts below
         started = time.monotonic()
         try:
             counts = enrich(api, client, send)
         except Exception as e:  # OpenCTI down for a moment: try again next pass
             log.error("pass failed: %s: %s", type(e).__name__, e)
         else:
+            done += counts["failed"] < GIVE_UP
             took = round(time.monotonic() - started)
             log.info(
                 "pass done in %d s: %s", took, ", ".join(f"{v} {k}" for k, v in counts.items())
@@ -148,14 +151,18 @@ def main() -> None:
             since, pending = load_state(state, first_days)
             reached, marked, pending = exploit_pass(api, client, send, since, end, pending)
             save_state(state, reached, pending)
+            done += reached >= end
             log.info("CVEs marked %s: %d (%d tagged, not in OpenCTI yet)", exploits.LABEL,
                      marked, len(pending))  # fmt: skip
         except Exception as e:
             log.error("exploit pass failed: %s: %s", type(e).__name__, e)
         try:  # its own try: NVD trouble must not hold up CISA's notes, nor the other way round
             log.info("CISA KEV notes added: %d", kev_notes(api, cisa.catalog(), send))
+            done += 1
         except Exception as e:
             log.error("CISA KEV notes failed: %s: %s", type(e).__name__, e)
+        if done == 3:
+            heartbeat.beat(every)
         time.sleep(every)
 
 

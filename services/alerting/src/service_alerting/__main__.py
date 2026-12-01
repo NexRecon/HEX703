@@ -12,11 +12,12 @@ from pathlib import Path
 import pycti
 import requests
 
-from hex_common import settings, watchlist
+from hex_common import heartbeat, settings, watchlist
 from hex_common.i18n import t as text_for
 from service_alerting import channels, lookback, record, rules, send, stream
 
 log = logging.getLogger("service_alerting")
+BEAT = 60  # overdue two of these plus heartbeat.GRACE after the stream was last read (#242)
 NOTE_TRIES = 3  # an alert waits for its OpenCTI note this many tries, then goes out without it
 
 
@@ -177,6 +178,7 @@ def main() -> None:
         return terms, time.monotonic()
 
     session = requests.Session()
+    heartbeat.start(BEAT)
     while True:
         try:
             stream_id = stream.find(api)
@@ -196,6 +198,7 @@ def main() -> None:
                 # save at once after an alert (raised-once), else at most every 10 s
                 if handle(event, terms, known, state, deliver) or time.monotonic() - saved_at > 10:
                     state.save()
+                    heartbeat.beat(BEAT)  # a quiet stream too: OpenCTI sends heartbeat events
                     saved_at = time.monotonic()
         except Exception as e:  # stream dropped or OpenCTI restarting: resume from last event
             log.error("stream: %s: %s; reconnecting in 15 s", type(e).__name__, e)

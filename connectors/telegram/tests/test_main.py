@@ -314,3 +314,58 @@ def test_after_a_lost_connection_the_next_pass_uses_a_new_client_and_reads_on(
     assert len(used) == 2 and used[0] is not used[1]
     assert json.loads(path.read_text())["positions"] == {f"-100{A}": 7}
     assert "connection to Telegram lost" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("listed", "error", "beats"),
+    [(1, None, 1), (1, "refused", 0), (2, "refused once", 1), (1, "gone", 1), (0, None, 1)],
+)
+def test_a_pass_telegram_gave_nothing_in_is_not_a_completed_pass(
+    listed, error, beats, settings, monkeypatch, tmp_path
+):
+    class Stop(Exception):
+        pass
+
+    class Telegram:
+        lost = False
+        asked = 0
+
+        def is_connected(self):
+            return True
+
+        async def connect(self):
+            pass
+
+        async def is_user_authorized(self):
+            return True
+
+        async def get_entity(self, ref):
+            return Channel(A, "x", None, None, access_hash=99)
+
+        async def iter_messages(self, peer, **kwargs):
+            Telegram.asked += 1
+            if error == "refused" or (error == "refused once" and Telegram.asked == 1):
+                raise errors.AuthKeyDuplicatedError(None)
+            if error == "gone":  # one chat's own problem: Telegram answered
+                raise errors.ChannelPrivateError(None)
+            for _ in ():
+                yield
+
+    async def stop(seconds):
+        raise Stop
+
+    done = []
+    monkeypatch.setenv("TELEGRAM_STATE_FILE", str(tmp_path / "state.json"))
+    monkeypatch.setattr(main, "telegram", Telegram)
+    monkeypatch.setattr(main.pycti, "OpenCTIApiClient", lambda *a, **k: None)
+    monkeypatch.setattr(main.watchlist, "read", lambda api: TERMS)
+    monkeypatch.setattr(main.chats, "read", lambda api: [CHAT] * listed)
+    monkeypatch.setattr(main.countries, "read", lambda api: [])
+    monkeypatch.setattr(main.heartbeat, "beat", done.append)
+    started = []
+    monkeypatch.setattr(main.heartbeat, "start", started.append)
+    monkeypatch.setattr(main.asyncio, "sleep", stop)
+    with pytest.raises(Stop):
+        asyncio.run(main.run())
+    assert len(done) == beats
+    assert started == [1]  # the settings fixture's TELEGRAM_POLL_SECONDS

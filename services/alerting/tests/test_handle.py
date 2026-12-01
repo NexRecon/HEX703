@@ -1,4 +1,7 @@
 import logging
+from types import SimpleNamespace
+
+import pytest
 
 from hex_common.watchlist import Term
 from service_alerting import __main__ as app
@@ -100,3 +103,43 @@ def test_a_failed_delivery_marks_nothing_raised_and_keeps_the_event_for_a_retry(
     with pytest.raises(RuntimeError):
         app.handle(create("2-0", "report--1", "example.com leak"), [DOMAIN], KNOWN, state, down)
     assert state.raised == set() and state.last_event == "1-0"
+
+
+@pytest.mark.parametrize(("stream_id", "beats"), [("s1", 1), (None, 0)])
+def test_reading_the_stream_is_the_heartbeat_also_when_it_is_quiet(
+    stream_id, beats, tmp_path, monkeypatch
+):
+    token = tmp_path / "token"
+    token.write_text("t")
+    monkeypatch.setenv("OPENCTI_TOKEN_FILE", str(token))
+    monkeypatch.setenv("ALERT_STATE_FILE", str(tmp_path / "s.json"))
+    monkeypatch.setenv("ALERT_CODES_FILE", str(tmp_path / "c.json"))
+    monkeypatch.setattr(app.pycti, "OpenCTIApiClient", lambda *a, **k: None)
+    monkeypatch.setattr(app.channels, "read", dict)
+    monkeypatch.setattr(app.send, "outbox", lambda *a: SimpleNamespace(langs=("en",)))
+    monkeypatch.setattr(app.watchlist, "read", lambda api: [])
+    monkeypatch.setattr(app.stream, "find", lambda api: stream_id)
+    monkeypatch.setattr(app.stream, "connect", lambda *a: [])
+    clock = iter(range(0, 10_000, 11))  # every look at the clock is 11 s later
+    monkeypatch.setattr(app.time, "monotonic", lambda: next(clock))
+
+    class Stop(BaseException):
+        pass
+
+    def events(lines):
+        yield "1-0", "heartbeat", {}
+        raise Stop
+
+    def sleep(_):
+        raise Stop
+
+    done = []
+    monkeypatch.setattr(app.stream, "events", events)
+    monkeypatch.setattr(app.heartbeat, "beat", done.append)
+    started = []
+    monkeypatch.setattr(app.heartbeat, "start", started.append)
+    monkeypatch.setattr(app.time, "sleep", sleep)
+    with pytest.raises(Stop):
+        app.main()
+    assert len(done) == beats
+    assert started == [app.BEAT]

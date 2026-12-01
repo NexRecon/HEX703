@@ -99,7 +99,11 @@ it alerts when the stack itself breaks, so a stopped service is noticed within m
 
 - **Containers** of the `hex703` compose project: not running (a stopped container stays
   listed as exited) or unhealthy. `compose run` jobs (reports) and containers labelled
-  `hex703.monitor: "off"` (`secrets-check`, which ends by design) are skipped.
+  `hex703.monitor: "off"` (`secrets-check`, which ends by design) are skipped. Telegram,
+  LeakRadar alerts, NVD/KEV, report links and alerting keep a heartbeat (`hex_common.heartbeat`,
+  #242) and are unhealthy when no pass was completed for two intervals plus 30 minutes (alerting:
+  when the stream was not read for 32 minutes). One container's last pass:
+  `sudo docker inspect -f '{{json .State.Health}}' hex703-connector-telegram-1`.
 - **OpenCTI:** its API answers; every connector that is not built in is active (OpenCTI marks
   one inactive when its heartbeat stops); no connector queue holds more than `MONITOR_QUEUE_MAX`.
 - **Elasticsearch:** cluster status is not red; its data disk is at most

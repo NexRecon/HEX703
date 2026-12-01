@@ -13,7 +13,7 @@ from telethon import TelegramClient
 from telethon.sessions import StringSession
 
 from connector_telegram import chats, collect
-from hex_common import countries, settings, stix_import, watchlist
+from hex_common import countries, heartbeat, settings, stix_import, watchlist
 
 log = logging.getLogger("connector_telegram")
 
@@ -80,6 +80,7 @@ async def run() -> None:
     every = settings.get_int("TELEGRAM_POLL_SECONDS", 300)
     first_run = settings.get_int("TELEGRAM_FIRST_RUN_MESSAGES", 200)
 
+    heartbeat.start(every)
     tg = await connected(None)
 
     def send(bundle_json: str) -> list[str]:
@@ -91,13 +92,18 @@ async def run() -> None:
             tg = await connected(tg)
             client = collect.TextOnly(tg)
             terms, listed, known = watchlist.read(api), chats.read(api), countries.read(api)
-            hits = await collect.poll(client, listed, terms, state, send, first_run, known)
+            unreached = []
+            hits = await collect.poll(
+                client, listed, terms, state, send, first_run, known, unreached
+            )
         except (
             Exception
         ) as e:  # OpenCTI or Telegram down for a moment: state is not saved, retry next pass
             log.error("pass skipped: %s: %s", type(e).__name__, e)
         else:
             collect.save_state(state_path, state)
+            if not listed or len(unreached) < len(listed):  # else Telegram gave nothing at all
+                heartbeat.beat(every)
             log.info("%d chats, %d watchlist terms, %d hits sent", len(listed), len(terms), hits)
         await asyncio.sleep(every)
 

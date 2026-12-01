@@ -181,10 +181,12 @@ def track(chat: Chat, kind: str, why: str, state: dict, send) -> None:
             log.error("chat %s: note not stored: %s: %s", chat.name, type(e).__name__, e)
 
 
-async def poll(client, chats, terms, state: dict, send, first_run: int, known=()) -> int:
+async def poll(client, chats, terms, state: dict, send, first_run: int, known=(),
+               unreached: list | None = None) -> int:  # fmt: skip
     """One pass over every chat; updates `state` in place. Returns the number of hits.
     `send(bundle)` -> the ids OpenCTI did not take. `known`: the countries to look for in hits
-    (countries.read). A chat that fails keeps its state; the others go on."""
+    (countries.read). A chat that fails keeps its state; the others go on. `unreached` gets each
+    chat that Telegram itself kept from being read (NOT_THE_CHAT)."""
     total = 0
     # A Channel no longer listed forgets its chat: listing it again looks its name up afresh.
     refs, ids = {str(c.ref) for c in chats}, {c.channel_id for c in chats}
@@ -196,6 +198,8 @@ async def poll(client, chats, terms, state: dict, send, first_run: int, known=()
             hits, refused = await read_chat(client, chat, terms, state, send, first_run, known)
         except NOT_THE_CHAT as e:
             log.error("chat %s (%s): %s: %s", chat.name, chat.ref, type(e).__name__, e)
+            if unreached is not None:
+                unreached.append(chat)
         except Exception as e:  # not a member, gone, banned: tell, keep going
             track(chat, "read", f"{type(e).__name__}: {e}"[:300], state, send)
         else:

@@ -51,6 +51,7 @@
   "alert.digest.more": "…and {n} more; see OpenCTI or the alerting log.",
   "alert.test": "✅ HEX703 test alert: this chat receives alerts for channel \"{channel}\".",
   "health.container.state": "container {name} is {state} ({status})",
+  "health.container.overdue": "{name} runs but has not completed its work in time; see its log",
   "health.container.unhealthy": "container {name} is unhealthy",
   "health.connector.inactive": "connector {name} is not active",
   "health.queue": "queue of {name} holds {n} messages",
