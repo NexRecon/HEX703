@@ -19,6 +19,13 @@ the Telegram collector matches messages: whole words, Arabic-aware, a domain wit
 subdomains. Each term and object pair alerts **once**, also across restarts; the watchlist
 objects themselves never alert.
 
+**Events OpenCTI no longer holds** (#223): OpenCTI keeps about the newest 2,000,000 events in
+its stream and, after a longer outage, resumes from the oldest one it still has, without an
+error. The service compares that first event (from the stream's `connected` event) with the
+last one it handled; when events may be gone it logs an error and looks back over every
+alerting term again, as below, over at least the days since its last event. The same per-term
+cap and once-only keys apply, and such alerts are marked `[stored data]`.
+
 **A term added later also checks stored data** (#98): when the service first sees a term with
 an `alert:` label, it searches the objects created in the last `ALERT_BACKFILL_DAYS` for it,
 confirms each hit with the same matching, and sends at most `ALERT_BACKFILL_MAX` alerts for
@@ -43,10 +50,9 @@ or `H-S…` (the rest), numbered apart.
   link, labelled `hex-alert` and `sev:<level>`, attached to the matched object and carrying
   its markings (a TLP:AMBER report gives a TLP:AMBER note). Search the code to find it. These
   notes never raise alerts themselves (they name the term; the service skips `hex-alert`).
-- **OpenCTI's own notifications:** each analyst sets one trigger, once: their profile (top
-  right) > Notifications > Triggers > Create a live trigger: entity type **Note**, label
-  **hex-alert**, event **creation**, notifier "User interface" (and "Default mailer" if
-  OpenCTI's email is set up). New alerts then appear under the bell icon, with a link.
+- **OpenCTI's own notifications:** an admin creates one live trigger on the analysts' group
+  (docs/setup.md, step 11): entity type **Note**, label **hex-alert**, event **creation**,
+  notifier "User interface". New alerts then appear under each member's bell icon, with a link.
 
 **Ransomware victims (#70).** The official ransomware.live connector writes a Report per
 victim post ("*group* has published a new victim: *name*", type `Ransomware-report`, author
