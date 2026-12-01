@@ -116,8 +116,9 @@ Consumers column shows it ([services/alerting/README.md](../services/alerting/RE
 ## 8. Who gets alerts, and the alert bot
 
 The bot token file must exist before `alerting`, `monitor` or `settings` is in
-`COMPOSE_PROFILES` (they mount it); so must the Slack and e-mail files, which may stay empty
-while no `slack:` or `email:` destination is set. It may stay empty while no `telegram:` destination is set.
+`COMPOSE_PROFILES` (they mount it); the token may stay empty while no `telegram:` destination
+is set. So must the Slack and e-mail files exist, empty while no `slack:` or `email:`
+destination is set.
 The LeakRadar key file must exist too (`settings` mounts it for its LeakRadar card); it may stay
 empty while LeakRadar is not used.
 The `deploy/upgrade/request` and `deploy/upgrade/state` folders must exist too (`settings` mounts
