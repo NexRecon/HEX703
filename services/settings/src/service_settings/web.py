@@ -278,6 +278,73 @@ def _say(item: dict, lang: str) -> str:
         return str(item.get("key", "?"))
 
 
+DAY = 86400
+
+
+def _sparkline(points: list[tuple], now: float, top: float) -> str:
+    """The last day as an inline SVG line, 0 to `top`; a point without a value breaks the line."""
+    runs, run = [], []
+    for at, value in points:
+        if value is None:
+            runs, run = [*runs, run], []
+        elif at >= now - DAY:
+            run.append(f"{240 * (1 - (now - at) / DAY):.1f},{38 - 36 * min(value / top, 1):.1f}")
+    lines = "".join(f'<polyline points="{" ".join(r if len(r) > 1 else r * 2)}"/>'
+                    for r in [*runs, run] if r)  # fmt: skip
+    return f'<svg class="spark" viewBox="0 0 240 40" aria-hidden="true">{lines}</svg>'
+
+
+def _history(history: list | None, lang: str) -> str:
+    """The last day of the disk and of the messages waiting, as the monitor kept them (#185)."""
+    if not history:
+        return ""
+    now, cards = history[-1]["at"], []
+    for key in ("disk", "queue"):
+        points = [(p["at"], p[key]) for p in history if p["at"] <= now]
+        known = [v for at, v in points if v is not None and at >= now - DAY]
+        if not known:
+            continue
+        top = 100 if key == "disk" else max(*known, 1)
+        shown = [_iso(f"{v:.0f}") for v in (known[-1], max(known))]
+        text = t(f"settings.health.history.{key}", lang, now=shown[0], max=shown[1])
+        cards.append(f'<div class="card trend">{_sparkline(points, now, top)}'
+                     f'<div class="status-text">{_e(text)}</div></div>')  # fmt: skip
+    return (f'<h2>{_e(t("settings.health.history", lang))}</h2>'
+            f'<div class="statuses">{"".join(cards)}</div>') if cards else ""  # fmt: skip
+
+
+def _parts(parts: dict | None, keys: set, lang: str, stale: bool) -> str:
+    """Every container and connector the monitor watches (#185). `keys`: the open problems."""
+    if not parts:  # a monitor from before #185
+        return ""
+
+    def row(key: str, name: str, text: str) -> str:
+        cls = "unknown" if stale else "bad" if key in keys else "good"
+        state = t(f"settings.health.part.{cls}", lang)
+        return (f'<li class="status {cls}"><span class="dot" role="img" aria-label="{_e(state)}">'
+                f'</span><span class="what">{_e(_iso(name))}</span>'
+                f'<span class="hint">{_e(text)}</span></li>')  # fmt: skip
+
+    def section(title: str, rows: list | None) -> str:
+        body = (f'<p class="hint">{_e(t("settings.health.unknown", lang))}</p>' if rows is None
+                else f'<ul class="events parts">{"".join(rows)}</ul>')  # fmt: skip
+        return f'<section class="card"><h2>{_e(t(title, lang))}</h2>{body}</section>'
+
+    found, nodes = parts["containers"], parts["connectors"]
+    boxes = None if found is None else [
+        row(f"container:{c['name']}", c["name"], _iso(c["status"])) for c in found
+    ]  # fmt: skip
+    if nodes is not None:
+        nodes = [n for n in nodes if not n["built_in"] or n["queue"]]  # idle feeds say nothing
+    lines = None if nodes is None else [
+        row(f"queue:{n['name']}" if f"queue:{n['name']}" in keys else f"connector:{n['name']}",
+            n["name"], t("settings.health.queued", lang, n=_iso(n["queue"])))
+        for n in nodes
+    ]  # fmt: skip
+    return section("settings.health.group.containers", boxes) + section(
+        "settings.health.group.connectors", lines)  # fmt: skip
+
+
 def health_page(s: dict, lang: str, state: dict | None, now: float) -> str:
     def body_of(content: str) -> str:
         return f"""<main><h1>{_e(t("settings.health.title", lang))}</h1>{content}</main>"""
@@ -290,13 +357,16 @@ def health_page(s: dict, lang: str, state: dict | None, now: float) -> str:
     problems = state.get("problems") or []
     head = f'<p class="lead">{_e(t("settings.health.help", lang, n=interval))} '
     head += f"{_e(t('settings.health.checked', lang, time=_when(checked)))}</p>"
-    if now - checked > STALE_CHECKS * interval:
+    stale = now - checked > STALE_CHECKS * interval
+    if stale:
         head += f'<p class="err">{_e(t("settings.health.stale", lang, time=_when(checked)))}</p>'
     keys = {p["key"] for p in problems}
     cards = []
     for name, (down, prefix) in GROUPS.items():
         n = sum(k.startswith(prefix) for k in keys)
-        if n:
+        if stale:  # nobody looked since: neither good nor bad
+            cls, text = "unknown", t("settings.health.unknown", lang)
+        elif n:
             cls, text = "bad", t("settings.health.problems", lang, n=n)
         elif down in keys:  # Docker, OpenCTI or Elasticsearch not answering: red, not unknown
             cls, text = "bad", t("settings.health.unreachable", lang)
@@ -324,7 +394,8 @@ def health_page(s: dict, lang: str, state: dict | None, now: float) -> str:
 <section class="card"><h2>{_e(t("settings.health.open", lang))}</h2>
 {'<ul class="events">' + "".join(rows) + "</ul>" if rows else none_open}</section>
 <section class="card"><h2>{_e(t("settings.health.recovered", lang))}</h2>
-{'<ul class="events">' + "".join(gone) + "</ul>" if gone else none_gone}</section>"""
+{'<ul class="events">' + "".join(gone) + "</ul>" if gone else none_gone}</section>
+{_history(state.get("history"), lang)}{_parts(state.get("parts"), keys, lang, stale)}"""
     return page(lang, t("settings.title", lang), body_of(content), s, "/health")
 
 

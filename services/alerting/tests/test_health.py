@@ -1,6 +1,16 @@
 import json
 
-from service_alerting.health import Tracker, check, connectors, containers, elastic, say
+from service_alerting.health import (
+    Tracker,
+    check,
+    connectors,
+    containers,
+    elastic,
+    load_history,
+    parts,
+    sample,
+    say,
+)
 
 
 def en(problems):
@@ -144,17 +154,18 @@ CFG = {"queue_max": 500, "disk_max": 85}
 
 def test_check_filters_on_the_project_and_reports_unreachable_parts():
     s = Session()
-    assert check(Api(), s, "http://d:2375", "http://es:9200", "hex703", CFG) == ({}, set())
+    assert check(Api(), s, "http://d:2375", "http://es:9200", "hex703", CFG)[:2] == ({}, set())
     project = '{"label": ["com.docker.compose.project=hex703"]}'
     assert s.calls[0] == ("http://d:2375/containers/json", {"all": 1, "filters": project})
-    problems, unknown = check(Api(fail=True), Session(fail=["d:2375", "es:9200"]),
+    problems, unknown, seen = check(Api(fail=True), Session(fail=["d:2375", "es:9200"]),
                               "http://d:2375", "http://es:9200", "hex703", CFG)  # fmt: skip
     assert set(problems) == {"docker", "opencti", "elastic"}
     assert unknown == {"container:", "connector:", "queue:", "elastic:"}
+    assert seen == {"containers": None, "connectors": None, "disk": None}  # unknown, not empty
 
 
 def test_check_an_elasticsearch_error_reply_is_not_healthy():
-    problems, _ = check(Api(), Session(status=503), "http://d", "http://es", "hex703", CFG)
+    problems, _, _ = check(Api(), Session(status=503), "http://d", "http://es", "hex703", CFG)
     assert set(problems) == {"elastic"}
 
 
@@ -175,7 +186,7 @@ def test_main_starts_even_when_opencti_is_down(monkeypatch, tmp_path):
         raise Stop
 
     monkeypatch.setattr(health.pycti, "OpenCTIApiClient", Client)
-    monkeypatch.setattr(health, "check", lambda *a: ({}, set()))
+    monkeypatch.setattr(health, "check", lambda *a: ({}, set(), health.parts([], [], {})))
     monkeypatch.setattr(health.time, "sleep", stop)
     monkeypatch.setattr(health.send, "outbox", lambda known: health.send.Outbox({}, 20, "en"))
     monkeypatch.setattr(health.settings, "secret", lambda name: "token")
@@ -209,3 +220,71 @@ def test_snapshot_gives_codes_once_alerted_and_start_times(tmp_path):
     path = tmp_path / "health.json"
     save(path, snap)
     assert json.loads(path.read_text()) == snap and not path.with_suffix(".tmp").exists()
+
+
+def fs(*used):
+    nodes = {str(i): {"fs": {"total": {"available_in_bytes": 100 - u, "total_in_bytes": 100}}}
+             for i, u in enumerate(used)}  # fmt: skip
+    return {"nodes": nodes}
+
+
+def test_parts_lists_what_is_watched_in_order():
+    listing = [
+        box("hex703-worker-1"),
+        box("hex703-opencti-1", status="Up 2 hours (healthy)"),
+        box("hex703-reporting-run-1", "exited", **{"com.docker.compose.oneoff": "True"}),
+    ]
+    nodes = [
+        {"name": "kev", "active": True, "built_in": False, "connector_queue_details": None},
+        {"name": "CVE", "active": False, "built_in": True,
+         "connector_queue_details": {"messages_number": 7}},
+    ]  # fmt: skip
+    assert parts(listing, nodes, fs(40, 60)) == {
+        "containers": [
+            {"name": "hex703-opencti-1", "state": "running", "status": "Up 2 hours (healthy)"},
+            {"name": "hex703-worker-1", "state": "running", "status": "Up 1 hour"},
+        ],
+        "connectors": [
+            {"name": "CVE", "active": False, "built_in": True, "queue": 7},
+            {"name": "kev", "active": True, "built_in": False, "queue": 0},
+        ],
+        "disk": 60.0,
+    }
+
+
+def test_the_fullest_disk_is_the_one_that_alerts():
+    assert en(elastic({}, fs(90, 40), 85)) == {
+        "elastic:disk": "Elasticsearch data disk is 90% full"
+    }
+
+
+def test_the_history_keeps_a_day_of_points_with_gaps_for_what_was_not_read():
+    history = []
+    seen = {"connectors": [{"queue": 2}, {"queue": 3}], "disk": 41.5}
+    for i in range(200):  # checks every 5 minutes: every third is a point
+        history = sample(history, seen, 1000.0 + i * 300)
+    assert len(history) == 67 and history[0] == {"at": 1000.0, "queue": 5, "disk": 41.5}
+    for i in range(200):
+        history = sample(history, {"connectors": None, "disk": None}, 1e6 + i * 900)
+    assert len(history) == 96 and history[-1] == {"at": 1e6 + 199 * 900, "queue": None,
+                                                 "disk": None}  # fmt: skip
+    assert len(sample(history, seen, 5.0)) == 96  # a clock set back still gets points
+    assert sample(history, seen, 5.0)[-1]["at"] == 5.0
+
+
+def test_a_restart_keeps_the_history(tmp_path):
+    path = tmp_path / "health.json"
+    assert load_history(path) == []
+    point = {"at": 5.0, "queue": None, "disk": 3.0}
+    path.write_text(json.dumps({"history": [point]}))
+    assert load_history(path) == [point]
+    for broken in ("{", "{}", '{"history": [1]}', '{"history": [{"at": "x"}]}', "[]"):
+        path.write_text(broken)
+        assert load_history(path) == []
+
+
+def test_the_health_file_carries_parts_and_history(monkeypatch, tmp_path):
+    test_main_starts_even_when_opencti_is_down(monkeypatch, tmp_path)
+    state = json.loads((tmp_path / "health.json").read_text())
+    assert state["parts"] == {"containers": [], "connectors": [], "disk": None}
+    assert len(state["history"]) == 1 and state["problems"] == []

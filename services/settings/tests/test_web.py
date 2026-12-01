@@ -310,7 +310,80 @@ def test_health_tab_without_a_report_or_with_an_old_one(tmp_path):
     finally:
         srv.shutdown()
     assert "may have stopped" in body and "No open problems." in body
-    assert body.count('class="card status good"') == 5
+    assert body.count('class="card status unknown"') == 5  # nobody looked: not good (#185)
+    assert "status good" not in body
+
+
+def health_body(tmp_path, state, now=1000.0):
+    srv = health_server(tmp_path, {"interval": 60, "problems": [], "recovered": []} | state, now)
+    try:
+        cookie, _, _ = sign_in(srv.server_address[1])
+        status, _, body = call(srv.server_address[1], "GET", "/health", cookie=cookie)
+    finally:
+        srv.shutdown()
+    assert status == 200
+    return body
+
+
+PARTS = {
+    "containers": [
+        {"name": "hex703-<x>-1", "state": "running", "status": "Up 2 hours (healthy)"},
+        {"name": "hex703-redis-1", "state": "exited", "status": "Exited (137)"},
+    ],
+    "connectors": [
+        {"name": "CVE", "active": True, "built_in": False, "queue": 12},
+        {"name": "[FEED] idle", "active": False, "built_in": True, "queue": 0},
+        {"name": "KEV", "active": True, "built_in": False, "queue": 0},
+    ],
+    "disk": 40.0,
+}
+
+
+def health_rows(body):
+    found = r'<li class="status (\w+)"><span class="dot" role="img" aria-label="(\w+)"></span>'
+    found += r'<span class="what">\u2068([^<]+)\u2069</span><span class="hint">([^<]+)<'
+    return [tuple(x.replace("\u2068", "").replace("\u2069", "") for x in m)
+            for m in re.findall(found, body)]  # fmt: skip
+
+
+def test_health_tab_lists_every_container_and_connector(tmp_path):
+    problems = [
+        {"key": "container:hex703-redis-1", "text": "x", "values": {}, "since": 1.0},
+        {"key": "queue:CVE", "text": "x", "values": {}, "since": 1.0},
+    ]
+    state = {"checked": 990.0, "problems": problems, "parts": PARTS}
+    assert health_rows(health_body(tmp_path, state)) == [
+        ("good", "OK", "hex703-&lt;x&gt;-1", "Up 2 hours (healthy)"),
+        ("bad", "Problem", "hex703-redis-1", "Exited (137)"),
+        ("bad", "Problem", "CVE", "12 messages waiting"),
+        ("good", "OK", "KEV", "0 messages waiting"),
+    ]
+
+
+def test_health_tab_shows_a_part_that_was_not_read_as_unknown(tmp_path):
+    parts = {"containers": None, "connectors": PARTS["connectors"], "disk": None}
+    body = health_body(tmp_path, {"checked": 990.0, "parts": parts})
+    assert "Unknown: not checked" in body and len(health_rows(body)) == 2
+    rows = health_rows(health_body(tmp_path, {"checked": 100.0, "parts": PARTS}))
+    assert {r[:2] for r in rows} == {("unknown", "Unknown")} and len(rows) == 4  # stale
+
+
+def test_health_tab_draws_the_last_day_with_gaps(tmp_path):
+    def point(at, queue, disk):
+        return {"at": 100_000.0 + at, "queue": queue, "disk": disk}
+
+    history = [point(-90_000, 999, 99), point(-86_400, 10, 50), point(-900, None, 50),
+               point(0, 5, 25)]  # fmt: skip
+    body = health_body(tmp_path, {"checked": 100_000.0, "history": history}, now=100_010.0)
+    assert re.findall(r'<polyline points="([^"]+)"/>', body) == [
+        "0.0,20.0 237.5,20.0 240.0,29.0",  # disk, of 100
+        "0.0,2.0 0.0,2.0", "240.0,20.0 240.0,20.0",  # queue, of its own most: a gap between
+    ]  # fmt: skip
+    plain = body.replace("\u2068", "").replace("\u2069", "")
+    assert "Data disk used: 25% now, 50% at most" in plain
+    assert "Messages waiting: 5 now, 10 at most" in plain
+    none = health_body(tmp_path, {"checked": 990.0, "history": [point(0, None, None)]})
+    assert "<svg class" not in none and "Last 24 hours" not in none
 
 
 def test_health_tab_needs_a_sign_in(tmp_path):

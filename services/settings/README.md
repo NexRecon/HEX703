@@ -16,8 +16,10 @@ up here at once.
   `services/alerting/README.md`) saw at its last check. One card per check group (containers,
   connectors, queues, Elasticsearch, disk): OK, problems, or cannot check; the open problems with
   their severity, alert code (e.g. `H-S2`, once alerted) and start time; the last recoveries.
-  When the last check is older than 3 check intervals, the page says the monitor may have
-  stopped. It reads the monitor's `health.json` from its volume, mounted read-only; with the
+  Below them, every watched container and connector with its state and messages waiting, and the
+  last 24 hours of the data disk and the queues (#185). When the last check is older than 3 check
+  intervals, the page says the monitor may have stopped and every state is shown as unknown; so is
+  a list the monitor could not read. It reads the monitor's `health.json` from its volume, mounted read-only; with the
   `monitor` profile off it says the monitor has not reported.
 - **Setup** tab (#117), for OpenCTI administrators only (users with `BYPASS`; the tab is not
   shown to anyone else, and each action asks OpenCTI again). See "Setup tab" below.

@@ -117,7 +117,9 @@ watchlist alerts (Delivery above), recoveries too, and logged:
 `sudo docker compose -f deploy/docker-compose.yml logs monitor | grep HEALTH`.
 Problems are kept in memory, so a restart of the monitor alerts again on what is still broken.
 After each check the monitor writes what it saw to `/state/health.json` in its volume (open
-problems with their codes and start times, the last 10 recoveries, the check time; no secrets),
+problems with their codes and start times, the last 10 recoveries, the check time; every watched
+container and connector, and one point each 15 minutes of the last day: messages waiting and disk
+used, #185; no secrets),
 which the settings page shows in its Health tab (#116).
 While Docker, OpenCTI or Elasticsearch cannot be reached, that is the alert, and what was
 already wrong inside it is not reported as recovered. The monitor starts even when OpenCTI is
