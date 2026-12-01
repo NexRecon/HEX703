@@ -86,3 +86,17 @@ def test_unconfigured_channel_is_warned_about(tmp_path, caplog):
             create("1-0", "report--1", "example.com"), [DOMAIN], KNOWN, state, lambda a, d: None
         )  # noqa: E501
     assert "alert:nobody names no ALERT_CHANNEL_NOBODY" in caplog.text
+
+
+def test_a_failed_delivery_marks_nothing_raised_and_keeps_the_event_for_a_retry(tmp_path):
+    import pytest
+
+    state = app.State(tmp_path / "s.json")
+    state.last_event = "1-0"
+
+    def down(a, d):
+        raise RuntimeError("OpenCTI down")
+
+    with pytest.raises(RuntimeError):
+        app.handle(create("2-0", "report--1", "example.com leak"), [DOMAIN], KNOWN, state, down)
+    assert state.raised == set() and state.last_event == "1-0"

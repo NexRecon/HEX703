@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pycti
 import requests
+import stix2
 
 from hex_common import settings, watchlist
 from hex_common.i18n import t as text_for
@@ -120,10 +121,18 @@ def delivery(base_url: str, box, langs, api, codes):
         else:
             content = send.each(langs, lambda lg: say(body, lg))
         try:
-            record.post(api, record.note(code, alert.severity, say("alert.note.abstract", langs[0]),
-                                         content, [alert.stix_id], alert.markings))  # fmt: skip
-        except Exception as e:  # the code still goes out; its details are in this log line
-            log.error("alert %s: note not stored in OpenCTI: %s: %s", code, type(e).__name__, e)
+            n = record.note(code, alert.severity, say("alert.note.abstract", langs[0]), content,
+                            [alert.stix_id], alert.markings)  # fmt: skip
+        except (ValueError, stix2.exceptions.STIXError) as e:  # its data: a retry cannot help
+            log.error("alert %s: no note (its data): %s: %s", code, type(e).__name__, e)
+            n = None
+        if n is not None:
+            try:
+                record.post(api, n)  # a note OpenCTI rejects is logged there (#189) and not raised
+            except Exception as e:  # OpenCTI not reached: nothing sent or marked raised (#190)
+                log.error("alert %s: note not stored in OpenCTI, not sent, retried: %s: %s",
+                          code, type(e).__name__, e)  # fmt: skip
+                raise
         short = "alert.short.victim" if alert.victim else "alert.short"
         box.put(destinations, send.each(langs, lambda lg: say(short, lg)),
                 say("alert.line", langs[0]))  # fmt: skip
