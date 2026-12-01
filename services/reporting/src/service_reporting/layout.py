@@ -28,11 +28,10 @@ RTL = {"ar"}  # languages laid out right to left
 
 
 class Report:
-    def __init__(self, title: str, lang: str = "en", marking: str | None = None):
+    def __init__(self, title: str, marking: str, lang: str = "en"):
         self.lang, self.title = lang, title
         self.rtl = lang in RTL
         self.align = "R" if self.rtl else "L"
-        marking = marking or os.environ.get("REPORT_MARKING", "TLP:AMBER")
         made = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
         footer = t("report.footer", lang, date=made, marking=marking)
         report = self
