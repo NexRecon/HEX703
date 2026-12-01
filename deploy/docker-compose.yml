@@ -550,7 +550,7 @@ services:
     cap_add: [NET_BIND_SERVICE] # the image's caddy does not start without it
     tmpfs: [/data, /config]
     environment:
-      - TLS_NAME=${TLS_NAME:-} # the host name in the certificate
+      - TLS_NAME=${TLS_NAME:-unset.invalid} # the host name in the certificate
     secrets: [tls_cert, tls_key]
     volumes:
       - {type: bind, source: ./Caddyfile, target: /etc/caddy/Caddyfile, read_only: true, bind: {create_host_path: false}}

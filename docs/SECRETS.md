@@ -56,17 +56,20 @@ next; values are typed into the file on the server by a person, never sent in ch
 
 | # | Secret | New value from | Then | Interruption |
 |---|---|---|---|---|
-| 1 | `leakradar_token` | LeakRadar account, API key | Settings > Setup, LeakRadar card, or the file and `up -d --force-recreate connector-leakradar connector-leakradar-darkweb` | none |
+| 1 | `leakradar_token` | LeakRadar account, API key | Settings > Setup, LeakRadar card, or the file; then always `up -d --force-recreate connector-leakradar connector-leakradar-darkweb` (the card restarts only the first) | none |
 | 2 | `cve.env`, `nvd_api_key` (the same key), `otx.env`, `virustotal.env` | each provider's account | `up -d --force-recreate` of the connector | none |
 | 3 | `telegram_alert_token`, `telegram_alerting_bot_token` | @BotFather, revoke the token | restart `alerting` and `monitor`; send a test | seconds |
-| 4 | `telegram_session`, `telegram_api_hash` | login step again (connectors/telegram/README.md); in Telegram, end the old sessions | `up -d --force-recreate connector-telegram` | minutes |
+| 4 | `telegram_session` (`telegram_api_hash` stays: the login step does not make a new one) | move the session file aside, then the login step again (connectors/telegram/README.md); in Telegram, end the old sessions | `up -d --force-recreate connector-telegram` | minutes |
 | 5 | connector tokens (`connector_<name>_token`, `.env`) | "rotate" in the table above, each | the connector | minutes each |
-| 6 | admin password (`APP__ADMIN__PASSWORD`) and the admins' own | OpenCTI profile, or the file | `up -d --force-recreate opencti` | minutes |
+| 6 | the built-in admin's password (`APP__ADMIN__PASSWORD`) | **the file only**: OpenCTI sets it from there at every start, so a change in the profile is undone by the next one | `up -d --force-recreate opencti`, then end the open sessions (Settings > Security > Sessions) | minutes |
+| 6b | the other people's passwords | each in their own OpenCTI profile | nothing | none |
 | 7 | `APP__ADMIN__TOKEN` (also `worker.env`) | a new UUID v4, the same in both files | `up -d --force-recreate opencti` and the workers; the scripts in `deploy/` read it from the file | minutes |
-| 8 | MinIO and RabbitMQ passwords | a new value in every file that holds it | needs the store's own change too: not tried, plan it with a backup | minutes |
+| 8 | `APP__HEALTH_ACCESS_KEY` | a new random value | `up -d --force-recreate opencti` | minutes |
+| 9 | MinIO and RabbitMQ passwords | a new value in every file that holds it | needs the store's own change too: not tried, plan it with a backup | minutes |
 
-Generated on this machine by `init-secrets.sh` and never on an old platform: 5 to 8 (rotate them when someone
-who could read them leaves). **Never** `APP__ENCRYPTION_KEY`. Old keys are then revoked at the provider: that is
+Made for this platform (by `init-secrets.sh` or `connector-user.sh`) and so never on an old one: 5, 7, 8, 9, and 6
+unless someone typed an old password there; rotate them when someone who could read them leaves. 6b: anybody who
+reused an old password. **Never** `APP__ENCRYPTION_KEY`. A restored older backup brings the old values back. Old keys are then revoked at the provider: that is
 what makes them stop working.
 
 ## Rotate one
