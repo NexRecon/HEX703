@@ -39,13 +39,13 @@ chmod 700 "$dir"
 exec 9>"/run/lock/hex703-$project.lock"
 flock -n 9 || { echo "another backup or restore of $project is running" >&2; exit 1; }
 
-ts=$(date -u +%Y%m%dT%H%M%SZ)
-partial="$dir/.partial-$ts"
-mkdir "$partial"
-
 # A failed ps must stop here: an empty list would leave the stack down after the backup.
 up=$("${compose[@]}" ps --services --status running)
 mapfile -t running < <(grep . <<<"$up" || true)
+
+ts=$(date -u +%Y%m%dT%H%M%SZ)
+partial="$dir/.partial-$ts"
+mkdir "$partial"
 restart() {
   [ ${#running[@]} -eq 0 ] || "${compose[@]}" start "${running[@]}" >/dev/null ||
     { echo "restart failed: the stack is down" >&2; exit 1; } # in the EXIT trap: the exit code

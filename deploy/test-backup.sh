@@ -153,6 +153,13 @@ docker volume rm "${project}_extradata" >/dev/null
 [ "$(docker volume inspect "${project}_extradata" --format '{{index .Labels "com.docker.compose.project"}}')" = "$project" ] ||
   fail "restore did not create the missing volume as compose would"
 [ "$("${c[@]}" --profile extra run --rm extra cat /x/f)" = kept ] || fail "the created volume was not restored"
+# ...and a backup that does not hold an inactive profile's volume leaves that volume alone
+"${c[@]}" --profile '*' rm -fs extra >/dev/null 2>&1 || true
+docker volume rm "${project}_extradata" >/dev/null
+sleep 1; "$here/backup.sh" >/dev/null; without=$(newest) # extradata skipped: none yet
+"${c[@]}" --profile extra run --rm extra sh -c 'echo mine > /x/f'
+"$here/restore.sh" "$without" --yes >/dev/null
+[ "$("${c[@]}" --profile extra run --rm extra cat /x/f)" = mine ] || fail "restore emptied an inactive profile's volume the backup did not hold"
 
 # a backup from another OpenCTI release is refused before anything changes
 echo "OPENCTI_VERSION=1.0.0" >>"$d/.env"; sleep 1; "$here/backup.sh" >/dev/null; b=$(newest)
@@ -173,6 +180,7 @@ broken() { # a docker that fails one compose command ($1), else the real one
 }
 PATH="$(broken ps):$PATH" "$here/backup.sh" >/dev/null 2>&1 && fail "backup exited 0 when docker compose ps failed"
 running || fail "a failed ps left the stack down"
+[ -z "$(find "$t/bk" -maxdepth 1 -name '.partial-*')" ] || fail "a failed ps left a .partial folder"
 PATH="$(broken start):$PATH" "$here/backup.sh" >/dev/null 2>&1 && fail "backup exited 0 with the stack left down"
 "${c[@]}" start app >/dev/null
 PATH="$(broken stop):$PATH" "$here/restore.sh" "$b" --yes >/dev/null 2>&1 && fail "restore went on after stop failed"

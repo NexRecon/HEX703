@@ -35,11 +35,11 @@ was=$(conf OPENCTI_VERSION "" "$src/env") now=$(conf OPENCTI_VERSION "")
   echo "the backup is from OpenCTI '$was', this stack runs '$now': set OPENCTI_VERSION=$was in deploy/.env, build the images, then restore again; nothing was changed" >&2
   exit 1
 }
+active=$("${compose[@]}" config --volumes) # the volumes of the profiles that run here
+mapfile -t active_list <<<"$active"
 if [ -f "$src/volumes" ]; then
   mapfile -t listed <"$src/volumes"
 else # those backups held the active profiles' volumes only
-  active=$("${compose[@]}" config --volumes)
-  mapfile -t active_list <<<"$active"
   listed=()
   for v in "${active_list[@]}"; do [[ " ${legacy_newer[*]} " == *" $v "* && ! -f "$src/$v.tgz" ]] || listed+=("$v"); done
 fi
@@ -68,11 +68,13 @@ else
   cp -a "$src/secrets/." "$deploy/secrets/"
 fi
 
-"${compose[@]}" stop -t 120 >/dev/null || { echo "could not stop the stack; no data was changed" >&2; exit 1; }
+"${compose[@]}" stop -t 120 >/dev/null || { echo "could not stop the stack; no volume was changed" >&2; exit 1; }
 "${compose[@]}" create >/dev/null # makes sure every active volume exists with compose's labels
 for v in "${volumes[@]}"; do
-  if [[ " ${added[*]} " == *" $v "* ]]; then # newer than the backup: emptied, if it exists at all
-    docker volume inspect "${project}_$v" >/dev/null 2>&1 || continue
+  if [[ " ${added[*]} " == *" $v "* ]]; then # not in the backup
+    # a profile not active here keeps its volume as it is: the backup knows nothing of it
+    [[ " ${active_list[*]} " == *" $v "* ]] || continue
+    docker volume inspect "${project}_$v" >/dev/null 2>&1 || continue # newer: emptied if it exists
     untar=true
   else
     untar="tar xzf /b/$v.tgz -C /v"
@@ -87,7 +89,7 @@ done
 if [ -d "$src/alerts" ]; then # who gets alerts (#191); a changed file is kept beside it
   mkdir -p "$deploy/alerts"
   for f in "$src/alerts"/* "$src/alerts"/.[!.]*; do
-    [ -e "$f" ] || continue
+    [ -f "$f" ] || continue # files only: the folder holds alert-channels.env
     to="$deploy/alerts/$(basename "$f")"
     [ ! -e "$to" ] || cmp -s "$f" "$to" || cp -a "$to" "$to.before-restore"
     cp -a "$f" "$to"

@@ -108,7 +108,8 @@ sudo docker compose -f deploy/docker-compose.yml up -d --wait --wait-timeout 600
 
 Restore takes `/run/hex703-stack.lock`, refuses a backup of another OpenCTI release, and stops,
 changing no data, if the stack cannot be stopped. It restores the volumes of inactive profiles
-too (creating them as compose would), and `deploy/alerts/`: a changed file there is kept as
+too (creating them as compose would; one the backup does not hold is left as it is), and
+`deploy/alerts/`: a changed file there is kept as
 `<name>.before-restore` (#191).
 
 On a new machine (empty `deploy/secrets/`) the backup's secrets are copied in. If
