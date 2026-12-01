@@ -17,6 +17,7 @@ RETRY_WAIT = 30
 RETRIES = 3
 PAGE = 2000  # NVD's largest page
 MAX_RANGE = timedelta(days=120)  # NVD's longest lastMod range per request
+MIN_RANGE = timedelta(minutes=1)  # a window this short that still changes is left for later
 
 log = logging.getLogger(__name__)
 
@@ -68,23 +69,30 @@ class NvdClient:
         return found[0].get("cve") if found else None
 
     def modified(self, start: datetime, end: datetime):
-        """Every NVD record last modified in [start, end), in windows and pages NVD allows.
+        """Every NVD record last modified in [start, end): yields (stop, records) for each window
+        read in full, in time order, so the caller knows how far the read got.
 
-        A record modified again while a window is being paged leaves it and shifts the rest
-        by one, which could skip a record at a page edge; NVD's total then changes, and the
-        window is read again (records are keyed by CVE id, so a re-read counts nothing twice)."""
+        A record modified again while a window is being paged leaves it and shifts the rest by
+        one, which could skip a record at a page edge. Such a read is never used: the window is
+        halved and read again (a window that fits one page cannot shift), and widened again after
+        each full read. At MIN_RANGE it is an NvdError: the caller asks again later from there."""
+        span = MAX_RANGE
         while start < end:
-            stop = min(start + MAX_RANGE, end)
-            for _ in range(RETRIES):
-                found, stable = self._window(start, stop)
-                if stable:
-                    break
-                log.warning("NVD changed during %s..%s: reading it again", start, stop)
-            yield from found.values()
-            start = stop
+            stop = min(start + span, end)
+            found = self._window(start, stop)
+            if found is None:
+                span = (stop - start) / 2
+                if span < MIN_RANGE:
+                    raise NvdError(f"modified {start:%Y-%m-%d %H:%M}..{stop:%Y-%m-%d %H:%M}: "
+                                   "no complete read")  # fmt: skip
+                log.warning("NVD changed during %s..%s: reading a shorter period", start, stop)
+                continue
+            yield stop, list(found.values())
+            start, span = stop, min(2 * span, MAX_RANGE)
 
-    def _window(self, start: datetime, stop: datetime) -> tuple[dict, bool]:
-        """One window's records by CVE id, and whether NVD's total held still meanwhile."""
+    def _window(self, start: datetime, stop: datetime) -> dict | None:
+        """One window's records by CVE id; None when the read is not complete: NVD's total moved
+        meanwhile, or fewer CVEs came than that total."""
         found, index, total = {}, 0, None
         what = f"modified {start:%Y-%m-%d}..{stop:%Y-%m-%d}"
         while True:
@@ -94,12 +102,14 @@ class NvdClient:
             answer = self._get(params, what)
             if answer is None:  # a 404 is not "nothing modified"
                 raise NvdError(f"{what}: NVD answered 404")
+            if not isinstance(answer.get("totalResults"), int):  # nor is an answer without a total
+                raise NvdError(f"{what}: unreadable answer")
             rows = answer.get("vulnerabilities") or []
             if total is None:
-                total = answer.get("totalResults", 0)
-            elif answer.get("totalResults", 0) != total:
-                return found, False
+                total = answer["totalResults"]
+            elif answer["totalResults"] != total:
+                return None
             found |= {v["cve"]["id"]: v["cve"] for v in rows if (v.get("cve") or {}).get("id")}
             index += len(rows)
             if not rows or index >= total:
-                return found, True
+                return found if len(found) >= total else None

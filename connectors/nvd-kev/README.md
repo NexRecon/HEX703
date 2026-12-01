@@ -23,11 +23,15 @@ the official CVE connector keeps the URLs but drops the tags. In the same daily 
 connector reads every NVD record modified since its last pass (in bulk, 2,000 a request; the
 first pass looks back `NVD_EXPLOIT_FIRST_RUN_DAYS`), and each CVE in OpenCTI with a reference
 tagged **Exploit** gets the label **`exploit-public`** and a Note "Public exploit references
-(NVD)" listing those links. The label is a filter in the CVE list: e.g. tier 3 (critical, low
-EPSS) **and** `exploit-public` is "critical, and someone has published how to exploit it". The
-label is added to the CVE (its other fields stay as they are); the time of the last pass is kept
-in the `nvdkevstate` volume. "Exploit" is NVD's tag: a proof of concept as well as a working
-exploit; no tag, no label.
+(NVD)" listing those links; when NVD's links change, that note is updated (notes written before
+#200 stay beside it, one for each earlier list of links). The label is a filter in the CVE list:
+e.g. tier 3 (critical, low EPSS) **and** `exploit-public` is "critical, and someone has
+published how to exploit it". The label is added to the CVE (its other fields stay as they are);
+the point up to which NVD was read is kept in the `nvdkevstate` volume. A period NVD changes
+while it is read (a record can be skipped) is read again as shorter periods; one that never
+holds still, or a busy NVD, stops the read there: what came before is used, the log says at
+ERROR "NVD read in full only up to ...", and the next pass goes on from that point. "Exploit" is
+NVD's tag: a proof of concept as well as a working exploit; no tag, no label.
 
 This is option (b), light. Option (a), the CVE connector's full history, is a setting
 (`docs/connectors.md`); with it on, KEV CVEs already have their scores and this connector finds
