@@ -25,9 +25,11 @@ matching is shared with the Telegram collector (`libs/hex_common`: `textmatch`, 
 Each report is looked at once (the point it got to is saved after every report in its state
 volume); a report that names nothing stays as it is. One value OpenCTI rejects does not cost the
 report its other links. Links that failed, or that a stop or an outage cut off, are kept in the
-state file and tried again on each pass, after the new reports, for 7 days; each failure is logged
-at ERROR, and the last one says "given up". A report deleted or labelled `hex-no-links` meanwhile
-is dropped.
+state file and tried again after the new reports, up to 100 reports a pass in turn. Each failure is
+logged at ERROR. After 7 days and at least 3 tries a report is given up, whatever the failure, and
+the log says "given up". A waiting report that is deleted, labelled `hex-no-links`, no longer has
+its source link or cannot be read is not linked; it waits for the same time (it may come back) and
+the pass summary counts it as "not found".
 
 ## Setup
 
