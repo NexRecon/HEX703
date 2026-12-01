@@ -79,3 +79,19 @@ def test_no_posts_no_report():
 def test_nothing_to_search_for_calls_nothing():
     status, asked, _ = run(entity(observable_value="", name=None))
     assert asked == [] and status == "Nothing to search for"
+
+
+def test_a_post_that_cannot_be_read_in_full_is_saved_as_found_and_the_rest_still_are():
+    from connector_leakradar.client import LeakRadarError
+
+    cut = {**POST, "id": "p2", "truncated": True, "content": "the preview"}
+    client, sent = Client({"items": [cut, POST], "total": 2}), []
+
+    def fail(pid):
+        raise LeakRadarError("LeakRadar GET /search/dark-web/post/p2 failed after 3 tries")
+
+    client.dark_web_post = fail
+    status = handle({"enrichment_entity": entity()}, client, sent.append, "", 25, NOW)
+    reports = [o for o in json.loads(sent[0])["objects"] if o["type"] == "report"]
+    assert len(reports) == 2 and any("the preview" in r["description"] for r in reports)
+    assert status.endswith("; 1 saved as preview only (could not read in full)")

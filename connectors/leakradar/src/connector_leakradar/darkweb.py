@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 import pycti
 
 from connector_leakradar import stix
-from connector_leakradar.client import LeakRadarClient
+from connector_leakradar.client import LeakRadarClient, LeakRadarError
 from hex_common import settings
 
 log = logging.getLogger("connector_leakradar.darkweb")
@@ -46,12 +46,26 @@ def handle(data: dict, client, send, reveal: str, limit: int, now: datetime) -> 
     posts = [p for p in found.get("items") or [] if p.get("id")]
     if not posts:
         return f"No dark web posts mention {value}"
-    posts = [client.dark_web_post(p["id"]) if p.get("truncated") else p for p in posts]
+    cut = 0
+
+    def in_full(p: dict) -> dict:
+        nonlocal cut
+        if not p.get("truncated"):
+            return p
+        try:
+            return client.dark_web_post(p["id"])
+        except LeakRadarError as e:  # keep the search's text: one post must not stop the rest
+            log.error("dark web post %s not read in full: %s", p["id"], e)
+            cut += 1
+            return p
+
+    posts = [in_full(p) for p in posts]
     send(stix.bundle([stix.post_report(p, [entity["standard_id"]], reveal) for p in posts]))
-    return (
+    status = (
         f"{len(posts)} of {found.get('total')} dark web posts saved, one report each "
         "(a post already in OpenCTI is updated, not duplicated)"
     )
+    return status + (f"; {cut} saved as preview only (could not read in full)" if cut else "")
 
 
 def main() -> None:
