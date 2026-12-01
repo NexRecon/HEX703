@@ -1,5 +1,6 @@
 import json
 import re
+import smtplib
 from pathlib import Path
 
 import pytest
@@ -105,7 +106,7 @@ def test_log_and_not_yet_supported_kinds_are_not_queued(caplog):
     b, _ = box(Chat())
     b.put({"a": [("log", "owner")], "b": [("slack", "soc")]}, "text", "line")
     assert not any(b.queue.values())
-    assert "log:owner" in caplog.text and "#106" in caplog.text
+    assert "log:owner" in caplog.text and "no sender for slack" in caplog.text
 
 
 class Resp:
@@ -147,7 +148,7 @@ def test_telegram_sends_and_never_leaks_the_token_in_errors():
 def test_test_command_sends_each_destination_in_both_languages():
     chat = Chat()
     known = {"owner": [("log", "me"), ("telegram", "-100")], "soc": [("email", "x@y")]}
-    assert send.test(known, {"telegram": chat}) == 2  # email cannot send yet (#106): a failure
+    assert send.test(known, {"telegram": chat}) == 2  # no email sender given: a failure
     texts = [text for _, text in chat.got]
     assert texts[0].startswith("✅ HEX703 test alert")
     assert "\u062a\u062c\u0631\u064a\u0628\u064a" in texts[1]  # the Arabic text
@@ -425,3 +426,154 @@ def test_a_victim_alert_says_so_in_telegram_and_first_in_the_note(tmp_path):
                      "term (organization). Details in OpenCTI.")  # fmt: skip
     assert "Acme" not in short and "lockbit" not in short
     assert notes(api)[0]["content"].startswith("Ransomware victim post:")
+
+
+class Answer:
+    def __init__(self, status, text="", headers=None):
+        self.status_code, self.text, self.headers = status, text, headers or {}
+
+
+class Hooks:
+    def __init__(self, answer=None, error=None):
+        self.answer, self.error, self.posts = answer or Answer(200, "ok"), error, []
+
+    def post(self, url, json, timeout):
+        self.posts.append((url, json))
+        if self.error:
+            raise self.error
+        return self.answer
+
+
+SECRET_HOOK = "https://hooks.slack.com/services/T0/B0/SECRETPART"
+
+
+def test_slack_webhooks_are_read_one_per_line():
+    raw = (f"soc={SECRET_HOOK}\n\n# a comment = x\n#it = https://h/2 \nbad line\n=nothing\n"
+           "ops=CHANGE_ME\nold=http://h/3\n")  # fmt: skip
+    assert send.webhooks(raw) == {"soc": SECRET_HOOK, "#it": "https://h/2"}
+
+
+def test_slack_posts_to_the_named_webhook_and_never_leaks_it():
+    ok = Hooks()
+    send.slack({"soc": SECRET_HOOK}, ok)("soc", "x" * 50_000)
+    url, body = ok.posts[0]
+    assert url == SECRET_HOOK and len(body["text"]) == send.SLACK_LIMIT
+    cases = [
+        (Hooks(error=ConnectionError(f"pool url: {SECRET_HOOK}")), False, 0),
+        (Hooks(Answer(429, headers={"Retry-After": "12"})), False, 12),
+        (Hooks(Answer(429, headers={"Retry-After": "Wed, 02 Dec 2026 10:00:00 GMT"})), False, 30),
+        (Hooks(Answer(404, "no_service")), True, 0),
+        (Hooks(Answer(500, "oops")), False, 0),
+    ]
+    for session, permanent, retry in cases:
+        with pytest.raises(send.SendError) as e:
+            send.slack({"soc": SECRET_HOOK}, session)("soc", "hi")
+        assert "SECRET" not in str(e.value)
+        assert e.value.permanent == permanent and e.value.retry_after == retry
+    with pytest.raises(send.SendError) as e:
+        send.slack({"soc": SECRET_HOOK}, Hooks())("other", "hi")
+    assert e.value.permanent and "other" in str(e.value)
+
+
+class FakeSMTP:
+    def __init__(self, fail=None, quit_fails=False):
+        self.fail, self.quit_fails, self.log, self.sent = fail, quit_fails, [], []
+        outer = self
+
+        class Conn:
+            def __init__(self, host, port, timeout, context=None):
+                outer.log.append(("ssl" if context else "plain", host, port))
+
+            def quit(self):
+                outer.log.append("quit")
+                if outer.quit_fails:
+                    raise smtplib.SMTPServerDisconnected("gone")
+
+            def close(self):
+                outer.log.append("close")
+
+            def starttls(self, context):
+                outer.log.append("starttls")
+
+            def login(self, user, password):
+                outer.log.append(("login", user))
+                if outer.fail:
+                    raise outer.fail
+
+            def send_message(self, msg):
+                outer.sent.append(msg)
+
+        self.SMTP = self.SMTP_SSL = Conn
+
+
+def test_email_uses_starttls_or_tls_and_logs_in_only_with_a_user():
+    smtp = FakeSMTP()
+    send.email("mail.example.org", 587, "hex@example.org", "hex", "pw", smtp)(
+        "a@example.org", "🔔 HEX703 C-1: x\nmore"
+    )
+    assert smtp.log == [("plain", "mail.example.org", 587), "starttls", ("login", "hex"), "quit"]
+    msg = smtp.sent[0]
+    assert msg["To"] == "a@example.org" and msg["From"] == "hex@example.org"
+    assert msg["Subject"] == "🔔 HEX703 C-1: x" and "more" in msg.get_content()
+    smtp = FakeSMTP()
+    send.email("mail.example.org", 465, "hex@example.org", smtp=smtp)("a@example.org", "hi")
+    assert smtp.log == [("ssl", "mail.example.org", 465), "quit"]
+
+
+def test_email_errors_never_carry_the_password_and_a_refusal_is_permanent():
+    bad = FakeSMTP(fail=smtplib.SMTPAuthenticationError(535, b"bad pw SECRETPW"))
+    with pytest.raises(send.SendError) as e:
+        send.email("h", 587, "f@x.org", "u", "SECRETPW", bad)("a@x.org", "hi")
+    assert e.value.permanent and "SECRETPW" not in str(e.value)
+    down = FakeSMTP(fail=OSError("connection refused"))
+    with pytest.raises(send.SendError) as e:
+        send.email("h", 587, "f@x.org", "u", "pw", down)("a@x.org", "hi")
+    assert not e.value.permanent
+    for fail in (smtplib.SMTPDataError(550, b"policy"), smtplib.SMTPNotSupportedError()):
+        with pytest.raises(send.SendError) as e:  # will not change soon: retried slowly
+            send.email("h", 587, "f@x.org", "u", "pw", FakeSMTP(fail=fail))("a@x.org", "hi")
+        assert e.value.permanent
+    with pytest.raises(send.SendError) as e:  # a 4xx is worth a quick retry
+        send.email(
+            "h", 587, "f@x.org", "u", "pw", FakeSMTP(fail=smtplib.SMTPDataError(451, b"later"))
+        )("a@x.org", "hi")
+    assert not e.value.permanent
+
+
+def test_a_message_taken_is_not_sent_again_when_the_goodbye_fails():
+    smtp = FakeSMTP(quit_fails=True)
+    send.email("h", 587, "f@x.org", smtp=smtp)("a@x.org", "hi")  # no error: it was sent
+    assert len(smtp.sent) == 1 and smtp.log[-2:] == ["quit", "close"]
+
+
+def test_senders_read_each_kind_only_when_used_and_a_kind_set_up_wrong_stays_apart(
+    tmp_path, monkeypatch, caplog
+):
+    hooks = tmp_path / "hooks"
+    hooks.write_text(f"soc={SECRET_HOOK}\n")
+    monkeypatch.setenv("ALERT_SLACK_WEBHOOKS_FILE", str(hooks))
+    monkeypatch.delenv("ALERT_SMTP_HOST", raising=False)
+    assert send.senders({"a": [("log", "x")]}) == {}
+    got = send.senders({"a": [("slack", "soc"), ("email", "a@example.org")]})
+    assert set(got) == {"slack", "email"}
+    with pytest.raises(send.SendError) as e:  # no SMTP host: this kind fails on its own
+        got["email"]("a@example.org", "hi")
+    assert e.value.permanent and "ALERT_SMTP_HOST" in str(e.value)
+    assert "email destinations cannot be sent" in caplog.text
+    hooks.write_text("")
+    with pytest.raises(send.SendError) as e:  # an empty webhook file
+        send.senders({"a": [("slack", "soc")]})["slack"]("soc", "hi")
+    assert e.value.permanent and "SECRET" not in str(e.value)
+
+
+def test_slack_and_email_alerts_go_through_the_same_queue_and_digest():
+    hook, mail = Chat(), Chat()
+    clock = Clock()
+    b = send.Outbox({"slack": hook, "email": mail}, 3, "en", clock=clock)
+    dests = {"soc": [("slack", "soc"), ("email", "a@example.org")]}
+    for i in range(5):
+        b.put(dests, f"text {i}", f"line {i}")
+    clock.now += send.GROUP_SECONDS
+    b.flush()
+    for got in (hook.got, mail.got):
+        assert len(got) == 1 and "line 0" in got[0][1] and "line 4" in got[0][1]  # one digest

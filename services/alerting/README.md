@@ -66,8 +66,21 @@ Organization object does not alert again for its name (the report's title carrie
 a term found elsewhere in it (description, website). A term's `min-score` still applies first;
 victim reports carry the connector's confidence, 100.
 
-The logs keep everything too. `log:` destinations get the same short text. Slack and email
-destinations are accepted and logged until #106 sends them, and fail `--test`. Texts come from `locales/` in
+The logs keep everything too. `log:`, `slack:` and `email:` destinations get the same short
+text as Telegram (#106): the code, severity and term kind, never the details.
+
+- **Slack:** `slack:<name>` posts to the incoming webhook of that name, one
+  `<name>=<webhook URL>` line per destination in `deploy/secrets/alert_slack_webhooks`
+  (docs/SECRETS.md). Create the webhook in the Slack workspace, for the channel it should post to.
+- **E-mail:** `email:<address>` through the company's SMTP server: `ALERT_SMTP_HOST`,
+  `ALERT_SMTP_PORT` (465: TLS from the start; any other port: STARTTLS, required),
+  `ALERT_SMTP_USER` and `ALERT_SMTP_FROM` in `deploy/.env`, the password in
+  `deploy/secrets/alert_smtp_password`. The subject is the alert's first line.
+- A kind set up wrong (no webhook of that name, no SMTP host) is logged at start; its alerts are
+  kept and retried every 10 minutes like a refusal, and the other kinds go on. After filling in a
+  file or setting, restart alerting and monitor.
+
+Texts come from `locales/` in
 `ALERT_LANG`: `en`, `ar`, or `en,ar` for both languages in each message (one message, one
 under the other). A chat's queue waits 30 s after its first alert, so a burst (one LeakRadar run
 of many posts, a large save) is gathered; more than 3 waiting, or more than
