@@ -1,6 +1,6 @@
 # Built from the repo root (deploy/docker-compose.yml, profile telegram): the connector needs
-# the uv workspace (root pyproject.toml, uv.lock, libs/hex_common). Only the files listed in
-# Dockerfile.dockerignore reach the build; deploy/secrets never does.
+# the uv workspace (root pyproject.toml, uv.lock, libs/hex_common) and locales/ for its
+# texts. Only the files listed in Dockerfile.dockerignore reach the build; deploy/secrets never does.
 FROM ghcr.io/astral-sh/uv:0.13.7 AS uv
 
 FROM python:3.12.15-slim-trixie
@@ -15,5 +15,5 @@ ARG HEX_UID=1000
 # never root: HEX_UID=0 fails the build
 RUN test "$HEX_UID" -gt 0 && useradd --uid "$HEX_UID" --create-home hex && mkdir /state && chown hex /state
 USER hex
-ENV PATH=/app/.venv/bin:$PATH TELEGRAM_STATE_FILE=/state/telegram-state.json
+ENV PATH=/app/.venv/bin:$PATH TELEGRAM_STATE_FILE=/state/telegram-state.json HEX_LOCALES_DIR=/app/locales
 CMD ["python", "-m", "connector_telegram"]

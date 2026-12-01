@@ -46,10 +46,12 @@ class Chat:
     ref: str | int  # what Telethon resolves: a username or a private group's id
     countries: tuple[str, ...] = ()  # standard_ids of the Countries the Channel targets
 
-    def link(self, message_id: int) -> str:
-        if isinstance(self.ref, str):
-            return f"https://t.me/{self.ref}/{message_id}"
-        return f"https://t.me/c/{str(self.ref)[4:]}/{message_id}"  # drop the -100 prefix
+    def link(self, message_id: int, ref: str | int | None = None) -> str:
+        """`ref`: what the chat is called now, when that is not what the Channel lists."""
+        ref = ref or self.ref
+        if isinstance(ref, str):
+            return f"https://t.me/{ref}/{message_id}"
+        return f"https://t.me/c/{str(ref)[4:]}/{message_id}"  # drop the -100 prefix
 
 
 def ref(names: list[str]) -> str | int | None:

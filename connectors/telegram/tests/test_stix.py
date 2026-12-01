@@ -41,3 +41,10 @@ def test_report_contains_channel_its_country_named_countries_and_cves():
 def test_bundle_lists_each_object_once():
     objects = stix.vulnerabilities("CVE-2026-41940") * 2
     assert stix.bundle(objects).count('"type": "vulnerability"') == 1
+
+
+def test_report_is_tlp_amber_and_its_id_is_the_one_used_before_the_marking():
+    r = stix.report(CHAT, 5, "2026-11-17T09:00:00Z", "example.com", TERMS)
+    assert r.object_marking_refs == ["marking-definition--f88d31f6-486f-44da-b317-01333bde0b82"]
+    assert r.id == "report--60512ccc-d886-5ef9-9cef-08ec5aded21e"
+    assert r.description == "example.com\n\nWatchlist match: domain 'example.com'."

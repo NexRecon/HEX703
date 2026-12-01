@@ -17,28 +17,36 @@ from hex_common import countries, settings, stix_import, watchlist
 log = logging.getLogger("connector_telegram")
 
 
+def telegram() -> TelegramClient:
+    return TelegramClient(
+        StringSession(settings.secret("TELEGRAM_SESSION")),
+        settings.get_int("TELEGRAM_API_ID"),
+        settings.secret("TELEGRAM_API_HASH"),
+        raise_last_call_error=True,  # else an outage is a ValueError, like a name nobody has
+    )
+
+
 async def run() -> None:
     api = pycti.OpenCTIApiClient(
         settings.get("OPENCTI_URL", "http://127.0.0.1:8080"),
         settings.secret("OPENCTI_TOKEN"),
         log_level="error",
     )
-    tg = TelegramClient(
-        StringSession(settings.secret("TELEGRAM_SESSION")),
-        settings.get_int("TELEGRAM_API_ID"),
-        settings.secret("TELEGRAM_API_HASH"),
-    )
+    tg = telegram()
     state_path = Path(settings.get("TELEGRAM_STATE_FILE", "telegram-state.json"))
     every = settings.get_int("TELEGRAM_POLL_SECONDS", 300)
     first_run = settings.get_int("TELEGRAM_FIRST_RUN_MESSAGES", 200)
 
     await tg.connect()  # never tg.start(): that would prompt for a phone number
     if not await tg.is_user_authorized():
-        raise settings.SettingsError("TELEGRAM_SESSION is not logged in; run the login step")
+        raise settings.SettingsError(
+            "TELEGRAM_SESSION is not logged in, or Telegram has an outage; if this stays, run the"
+            " login step"
+        )
     client = collect.TextOnly(tg)
 
-    def send(bundle_json: str) -> None:
-        stix_import.import_bundle(api, bundle_json)  # a rejected object is logged (#189)
+    def send(bundle_json: str) -> list[str]:
+        return stix_import.import_bundle(api, bundle_json)  # -> what OpenCTI did not take (#189)
 
     while True:
         state = collect.load_state(state_path)
