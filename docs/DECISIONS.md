@@ -108,6 +108,17 @@ escaped or in a plain-text block; locked logins have no password. HEX703 alerts 
 logs never get the text; they show a Report's name, so a post's title is masked there (best effort, `redact.py`).
 Reports saved before this change stay redacted until the same post is saved again.
 
+## D14 — The one-click update installs only releases signed with an SSH key (2026-12-01, #228)
+**Decision:** the update takes the newest git tag `release/<date>` that is signed with an SSH key listed
+in `/etc/hex703/release_signers` on the server, never `main`. The repo owner holds the private key, off
+the server, and makes releases with `deploy/release.sh` from a commit whose CI passed. A release with
+the same OpenCTI runs the same steps as one with a newer OpenCTI (inventory, backup, build, up,
+compare). **Why:** the job runs as root, and GitHub's free plan cannot protect `main` of a private
+repository (#22), so a push to `main` must not be enough to run code on the server. SSH needs no new
+tool: git and ssh-keygen are there already. **Consequence:** without the key nothing can be installed
+by one click; a lost key is replaced by a new one on the server (docs/runbook.md, Signed releases).
+Deploying by hand over SSH (docs/START-HERE.md) is not changed by this and stays under its own rules.
+
 ## D15 — HTTPS by a proxy with a private certificate, prepared and off by default (2026-12-01, #20)
 **Decision:** HTTPS is a Caddy proxy in its own compose profile (`tls`), off by default. Its certificate comes from
 the company's authority, or from a private one made by `deploy/make-certs.sh` on the owner's PC, whose key never

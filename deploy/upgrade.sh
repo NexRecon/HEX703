@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
-# One-click OpenCTI update, server side (#170). The settings page's Upgrade tab can only write a
+# One-click update, server side (#170). The settings page's Upgrade tab can only write a
 # request file in deploy/upgrade/request/ (the one folder it can write); this root job does the
 # work and reports in deploy/upgrade/state/ (root-owned, read-only for the page). Root never
 # writes where the page can, and moves the request out before reading it (no symlink tricks).
-#   check            running, tested and newest versions -> status.json
-#   upgrade X.Y.Z    only to the tested version (OPENCTI_VERSION in origin/main's
-#                    deploy/.env.example: CI's compat check passed, our add-ons are pinned to it),
-#                    only with backups on and every .env key the tested compose file needs (#192):
-#                    pull, inventory save, backup, pull images, build, bump, up, inventory compare;
-#                    a loss found by the compare is a failure
-#   --from-request   take deploy/upgrade/request/request ("check" or "upgrade X.Y.Z"), run it
+#   check            running and newest OpenCTI, the HEX703 release to install -> status.json
+#   upgrade <release>  only the newest HEX703 release (git tag release/<release>) whose SSH
+#                    signature is by a key in /etc/hex703/release_signers (#228), also when OpenCTI
+#                    stays the same; only with backups on and every .env key its compose file
+#                    needs (#192): pull, inventory save, backup, pull images, build, bump, up,
+#                    inventory compare; a loss found by the compare is a failure
+#   --from-request   take deploy/upgrade/request/request ("check" or "upgrade <release>"), run it
 #   --plan ...       print what would run, run nothing (tests)
-# usage: sudo deploy/upgrade.sh check | upgrade <X.Y.Z> | --from-request | --plan <args>
+# usage: sudo deploy/upgrade.sh check | upgrade <release> | --from-request | --plan <args>
 # It never rolls back on its own: on failure the status says which step; docs/runbook.md says how.
 set -euo pipefail
 shopt -s inherit_errexit
+export LC_ALL=C # [0-9] is ASCII only
 deploy=$(cd "${HEX_DEPLOY_DIR:-$(dirname "$0")}" && pwd -P)
 repo=$(dirname "$deploy")
 inbox="$deploy/upgrade/request" # the settings page writes here
@@ -22,31 +23,61 @@ dir="$deploy/upgrade/state"      # root writes here; the page mounts it read-onl
 # shellcheck source=deploy/lib.sh
 . "$(dirname "$0")/lib.sh"
 
-usage() { echo "usage: sudo deploy/upgrade.sh check | upgrade <X.Y.Z> | --from-request | --plan <args>" >&2; exit 2; }
+usage() { echo "usage: sudo deploy/upgrade.sh check | upgrade <release> | --from-request | --plan <args>" >&2; exit 2; }
 plan=0
 if [ "${1:-}" = --plan ]; then plan=1; shift; fi
 version_ok() { [[ $1 =~ ^[0-9]{1,4}\.[0-9]{1,8}\.[0-9]{1,8}$ ]]; }
 newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]; } # newer A B: A > B
 
-# --- the three versions (tests set HEX_TEST_* instead of asking OpenCTI, git and Docker Hub)
+# --- the versions (tests set HEX_TEST_* instead of asking OpenCTI and Docker Hub)
 owner=$(conf HEX_UID 1000)
 [[ $owner =~ ^[0-9]+$ && $owner -gt 0 ]] || { echo "HEX_UID must be the deploy user's uid, not root" >&2; exit 2; }
 as_owner() { if [ "$(id -u)" = "$owner" ]; then "$@"; else sudo -u "#$owner" "$@"; fi; } # git: never root
+git=(as_owner git -C "$repo")
 running() {
   [ -n "${HEX_TEST_RUNNING:-}" ] && { echo "$HEX_TEST_RUNNING"; return; }
   api_init >/dev/null && gql '{ about { version } }' | jq -r '.data.about.version'
 }
-tested() { # prints "<version> <commit>": the upgrade then pulls exactly that commit
-  [ -n "${HEX_TEST_TESTED:-}" ] && { echo "$HEX_TEST_TESTED ${HEX_TEST_COMMIT:-0000000}"; return; }
-  as_owner git -C "$repo" fetch -q origin main
-  local sha
-  sha=$(as_owner git -C "$repo" rev-parse origin/main)
-  echo "$(as_owner git -C "$repo" show "$sha:deploy/.env.example" | grep -E '^OPENCTI_VERSION=' | cut -d= -f2) $sha"
+signers=${HEX_SIGNERS:-/etc/hex703/release_signers} # who may sign releases (docs/runbook.md)
+signers_ok() { # root's, and nobody else may write it or swap it
+  local f
+  for f in "$signers" "$(dirname "$signers")"; do
+    [ -e "$f" ] && [ ! -L "$f" ] && [ "$(stat -c %u "$f")" = "$(id -u "${HEX_STATE_OWNER:-root}")" ] &&
+      [ "$((8#$(stat -c %a "$f") & 8#022))" = 0 ] || return 1
+  done
+  [ -f "$signers" ]
 }
-compose_at() { # the compose file of the tested commit $1 (tests: HEX_TEST_COMPOSE)
-  if [ -n "${HEX_TEST_TESTED:-}" ]; then cat "${HEX_TEST_COMPOSE:-/dev/null}"; return; fi
-  as_owner git -C "$repo" show "$1:deploy/docker-compose.yml"
+# The release to install: "<release> <commit> <its OpenCTI version>", or nothing. The newest tag
+# signed by a trusted key; any other tag is named and passed over. Fails (called in a condition, where
+# errexit is off) when GitHub cannot be asked: what was fetched before may be gone.
+release() {
+  local names name sha v
+  [ -e "$signers" ] || [ -L "$signers" ] || { echo "no $signers: no release is trusted yet (docs/runbook.md, Signed releases)" >&2; return 0; }
+  signers_ok || { echo "$signers must be a root-owned file in a root-owned folder (docs/runbook.md, Signed releases)" >&2; return 1; }
+  "${git[@]}" fetch -q --prune --no-tags origin '+refs/tags/release/*:refs/hex703/release/*' ||
+    { echo "the release tags could not be fetched" >&2; return 1; }
+  names=$(release_names) || return 1
+  for name in $names; do
+    sha=$(signed_commit "$signers" "$name") || continue
+    v=$("${git[@]}" show "$sha:deploy/.env.example" | grep -E '^OPENCTI_VERSION=' | cut -d= -f2) || v=
+    [[ $sha =~ ^[0-9a-f]{40}$ ]] && version_ok "$v" || { echo "release tag '$name' refused: no OpenCTI version in it" >&2; continue; }
+    echo "$name $sha $v"
+    return
+  done
 }
+unfinished="$dir/unfinished" # "<commit> <inventory>" of an update that did not get to its end: it may be run again
+pending() { # 1: the commit, 2: its inventory, "" when not saved yet
+  local sha="" before=""
+  [ ! -f "$unfinished" ] || read -r sha before <"$unfinished" || true
+  if [ "$1" = 1 ]; then echo "$sha"; else echo "$before"; fi
+}
+ahead() { # the release commit $1 is newer than what is checked out, or its update did not finish
+  local head
+  head=$("${git[@]}" rev-parse HEAD) || return 1
+  if [ "$head" = "$1" ]; then [ "$(pending 1)" = "$1" ]; return; fi
+  "${git[@]}" merge-base --is-ancestor "$head" "$1"
+}
+compose_at() { "${git[@]}" show "$1:deploy/docker-compose.yml"; } # the compose file of commit $1
 missing_keys() { # the ${KEY:?} the compose file at $1 requires that deploy/.env does not set
   local file k out=()
   file=$(compose_at "$1")
@@ -82,16 +113,29 @@ interrupted() { # a run killed mid-way (timeout, reboot) left "running": say so;
   fi
 }
 
+check_failed() { # say so, but never in place of a failed update's result: that stays until the next one
+  echo "check failed: $1" >&2
+  [ "$plan" = 0 ] && [ -r "$dir/status.json" ] &&
+    jq -e '.state == "failed" and (.step // "" | test("^(check|refused): ") | not)' "$dir/status.json" >/dev/null ||
+    status failed "check: $1" "see journalctl -u hex703-upgrade-check -u hex703-upgrade"
+}
+
 do_check() {
-  local r t n
-  r=$(running || true) t=$(tested || true) n=$(newest)
-  t=${t%% *}
-  for v in "$r" "$t"; do version_ok "$v" || { status failed "check: could not read the versions"; return 1; }; done
+  local r n rel name="" sha="" t="" ready=false
+  r=$(running || true) n=$(newest)
+  version_ok "$r" || { check_failed "could not read the versions"; return 1; }
+  rel=$(release) || { check_failed "could not read the releases"; return 1; }
+  if [ -n "$rel" ]; then
+    read -r name sha t <<<"$rel"
+    ahead "$sha" && ! newer "$r" "$t" && ready=true
+  fi
   version_ok "$n" || n=""
-  [ "$plan" = 1 ] && { echo "running=$r tested=$t newest=$n"; return; }
-  write_status '$old + {running: $r, tested: $t, newest: $n, checked: $at}
-    + (if ($old.state // "") == "failed" or ($old.state // "") == "done" then {} else {state: "idle"} end)' \
-    --arg r "$r" --arg t "$t" --arg n "$n"
+  [ "$plan" = 1 ] && { echo "running=$r release=$name tested=$t ready=$ready newest=$n"; return; }
+  # tested: the release's OpenCTI
+  write_status '$old + {running: $r, release: $rel, ready: $ready, tested: $t, newest: $n, checked: $at}
+    + (if ($old.state // "") == "done" or (($old.state // "") == "failed" and (($old.step // "") | test("^(check|refused): ") | not))
+       then {} else {state: "idle", step: "", result: ""} end)' \
+    --arg r "$r" --arg rel "$name" --argjson ready "$ready" --arg t "$t" --arg n "$n"
 }
 
 step() { # step <name> <command...>: record it, run it (or print it under --plan), stop on failure
@@ -106,31 +150,39 @@ step() { # step <name> <command...>: record it, run it (or print it under --plan
 refuse() { status failed "refused: $1"; echo "refused: $1" >&2; exit 1; }
 
 do_upgrade() {
-  local want=$1 r t sha
-  version_ok "$want" || usage
-  r=$(running)
-  read -r t sha <<<"$(tested)"
-  [[ $sha =~ ^[0-9a-f]{7,40}$ ]] || refuse "could not read the tested commit"
-  [ "$want" = "$t" ] || refuse "$want is not the tested version ($t)"
-  newer "$want" "$r" || refuse "$want is not newer than the running $r"
+  local want=$1 r t="" sha="" name="" rel
+  release_ok "$want" || refuse "'$want' is not a HEX703 release; check for updates first"
+  r=$(running) || refuse "OpenCTI does not answer; start it first"
+  rel=$(release) || refuse "could not read the releases"
+  [ -z "$rel" ] || read -r name sha t <<<"$rel"
+  [ -n "$name" ] || refuse "no release is signed by a trusted key"
+  [ "$want" = "$name" ] || refuse "$want is not the newest release signed by a trusted key ($name)"
+  ahead "$sha" || refuse "release $want is not newer than the installed code"
+  version_ok "$r" && ! newer "$r" "$t" || refuse "release $want runs OpenCTI $t, older than the running $r"
   # checked before anything changes: no fresh backup, or a key the new code needs, is a refusal
   [ "$(conf BACKUP_ENABLED true)" = true ] || refuse "backups are off (BACKUP_ENABLED=false): an update needs a fresh one"
   local missing
   missing=$(missing_keys "$sha")
-  [ -z "$missing" ] || refuse "deploy/.env lacks $missing, which the tested code needs: add it (deploy/.env.example), then update"
-  local stamp before
-  stamp=$(date -u +%Y%m%dT%H%M%SZ)
-  before="$repo/backups/inventory-before-$stamp.json"
+  [ -z "$missing" ] || refuse "deploy/.env lacks $missing, which the release needs: add it (deploy/.env.example), then update"
+  local stamp before="" # run again: compare with what there was before the first run, not since it
+  before=$(pending 2) # also when the one that did not finish was another release
+  [ -z "$before" ] || [ -f "$before" ] || refuse "$before, saved before the update that did not finish, is gone: see docs/runbook.md, One-click update"
   local compose=(docker compose -f "$deploy/docker-compose.yml")
-  step "get the tested code" as_owner git -C "$repo" merge -q --ff-only "$sha" # the commit checked
-  step "save the inventory" "$deploy/inventory.sh" save "$before"
+  [ "$plan" = 1 ] || echo "$sha $before" >"$unfinished"
+  step "get the release" as_owner git -C "$repo" merge -q --ff-only "$sha" # the commit that was signed
+  if [ -z "$before" ]; then
+    stamp=$(date -u +%Y%m%dT%H%M%SZ)
+    before="$repo/backups/inventory-before-$stamp.json"
+    step "save the inventory" "$deploy/inventory.sh" save "$before"
+    [ "$plan" = 1 ] || echo "$sha $before" >"$unfinished"
+  fi
   step "back up" "$deploy/backup.sh"
   # pull and build for the new version first (the shell's value wins over .env); .env changes
   # only once the images exist, so a failed build leaves .env and the stack as they were
   # our own hex703/* images cannot be pulled (they are built next): a pull error is expected
-  step "pull the new images" sh -c "OPENCTI_VERSION=$want ${compose[*]} pull -q || true"
-  step "build our images" env OPENCTI_VERSION="$want" "${compose[@]}" build
-  step "set OPENCTI_VERSION=$want" sed -i "s/^OPENCTI_VERSION=.*/OPENCTI_VERSION=$want/" "$deploy/.env"
+  step "pull the new images" sh -c "OPENCTI_VERSION=$t ${compose[*]} pull -q || true"
+  step "build our images" env OPENCTI_VERSION="$t" "${compose[@]}" build
+  step "set OPENCTI_VERSION=$t" sed -i "s/^OPENCTI_VERSION=.*/OPENCTI_VERSION=$t/" "$deploy/.env"
   step "start the stack" "${compose[@]}" up -d --wait --wait-timeout 900
   status running "compare the inventory"
   local out code=0
@@ -142,8 +194,9 @@ do_upgrade() {
     out=$("$deploy/inventory.sh" compare "$before" 2>&1) || code=$?
     echo "$out" >>"$dir/upgrade.log"
   fi
+  [ "$plan" = 1 ] || [ "$code" -gt 1 ] || rm -f "$unfinished" # it runs, whatever the compare found
   case $code in
-    0) status "done" "upgraded to $want" "nothing was lost" ;;
+    0) status "done" "upgraded to $want (OpenCTI $t)" "nothing was lost" ;;
     1) status failed "compare the inventory" "upgraded to $want, but data was lost: $(tail -1 <<<"$out"); see deploy/upgrade/state/upgrade.log" ;;
     *) status failed "compare the inventory" "the check could not run; see deploy/upgrade/state/upgrade.log" ;;
   esac
