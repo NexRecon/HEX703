@@ -369,3 +369,51 @@ def test_check_adds_cpu_and_memory_and_goes_on_without_them():
     s.refuse = True
     problems, _, seen = check(*args)
     assert problems == {} and "mem" not in seen["containers"][0]
+
+
+def test_stuck_alerts_open_a_problem_that_stays_while_the_outbox_cannot_be_read(
+    monkeypatch, tmp_path
+):
+    from service_alerting import health
+
+    outbox = tmp_path / "outbox.json"
+    outbox.write_text(json.dumps([{"dest": ["telegram", "-1"], "items": [["secret", "l"]]}]))
+    kept = {"at": 1_799_996_400.0, "bad": ["disk"]}
+    (tmp_path / "health.json").write_text(json.dumps({"hours": [kept]}))
+    told, rounds = [], []
+
+    class Stop(Exception):
+        pass
+
+    def sleep(_):
+        rounds.append(json.loads((tmp_path / "health.json").read_text()))
+        if len(rounds) == 2:
+            raise Stop
+        outbox.write_text("{")
+
+    monkeypatch.setattr(health.vitals, "STUCK_SECONDS", 0)
+    monkeypatch.setattr(health.time, "time", lambda: 1_800_000_100.0)
+    monkeypatch.setattr(health, "tell", lambda *a: told.append((a[3], a[-1])))
+    monkeypatch.setattr(health, "check", lambda *a: ({}, set(), {
+        "containers": [], "connectors": [], "disk": None}))  # fmt: skip
+    monkeypatch.setattr(health.pycti, "OpenCTIApiClient", lambda *a, **k: None)
+    monkeypatch.setattr(health.settings, "secret", lambda name: "token")
+    monkeypatch.setattr(health.send, "outbox", lambda known: health.send.Outbox({}, 20, "en"))
+    monkeypatch.setattr(health.time, "sleep", sleep)
+    for k, v in {"MONITOR_CHANNELS": "", "MONITOR_QUEUE_MAX": "1", "OPENCTI_URL": "http://o",
+                 "MONITOR_DISK_MAX_PERCENT": "85", "MONITOR_INTERVAL_SECONDS": "60",
+                 "MONITOR_FAILS_BEFORE_ALERT": "1", "MONITOR_DOCKER_URL": "http://d",
+                 "MONITOR_ES_URL": "http://es", "MONITOR_PROJECT": "hex703",
+                 "MONITOR_OUTBOX_FILE": str(outbox), "MONITOR_HEALTH_FILE":
+                 str(tmp_path / "health.json"), "ALERT_CODES_FILE": str(tmp_path / "c.json"),
+                 }.items():  # fmt: skip
+        monkeypatch.setenv(k, v)
+    try:
+        health.main()
+    except Stop:
+        pass
+    assert told == [("outbox", "alert.stack")]  # and no recovery while it cannot be read
+    assert [[p["key"] for p in r["problems"]] for r in rounds] == [["outbox"], ["outbox"]]
+    assert [r["parts"]["waiting"] for r in rounds] == [1, None]
+    assert rounds[0]["hours"][0] == kept and rounds[0]["hours"][-1]["bad"] == ["alerts"]
+    assert "secret" not in json.dumps(rounds)
