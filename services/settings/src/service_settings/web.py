@@ -32,7 +32,7 @@ from hex_common import inventory, stix_import
 from hex_common.i18n import LANGS, t
 from hex_common.watchlist import KINDS, SEVERITIES, WATCH_LABEL
 from service_alerting.channels import ChannelError
-from service_settings import leakradar, opencti, rules, setup, unlock
+from service_settings import dashboard, leakradar, opencti, rules, setup, unlock
 from service_settings.audit import Audit, AuditError
 from service_settings.style import CSS, LOGO
 
@@ -122,7 +122,7 @@ def _e(value) -> str:
     return html.escape(str(value), quote=True)
 
 
-TABS = (("/", "settings.watchlist"), ("/health", "settings.tab.health"))
+TABS = (("/health", "settings.tab.health"), ("/watchlist", "settings.watchlist"))
 
 
 def same(given: str, expected: str) -> bool:
@@ -144,10 +144,13 @@ ADMIN_TABS = (
 )
 
 
-def page(lang: str, title: str, body: str, s: dict | None = None, tab: str = "") -> str:
+def page(lang: str, title: str, body: str, s: dict | None = None, tab: str = "",
+         refresh: int = 0, keep: str = "") -> str:  # fmt: skip
+    """`refresh`: load `tab` again after so many seconds, without the query of this time.
+    `keep`: what the language link keeps of it."""
     rtl = lang == "ar"
     other = "en" if rtl else "ar"
-    side = f'<a href="?lang={other}">{_e(t("settings.lang_other", lang))}</a>'
+    side = f'<a href="?lang={other}{keep}">{_e(t("settings.lang_other", lang))}</a>'
     nav = ""
     if s:
         mine = s.get("roles") or ()
@@ -159,9 +162,11 @@ def page(lang: str, title: str, body: str, s: dict | None = None, tab: str = "")
                  f'<input type="hidden" name="csrf" value="{_e(s["csrf"])}">'
                  f'<button class="btn-ghost">{_e(t("settings.sign_out", lang))}</button>'
                  "</form>")  # fmt: skip
+    reload = f'<meta http-equiv="refresh" content="{refresh};url={tab}">' if refresh else ""
     return f"""<!doctype html><html lang="{lang}" dir="{"rtl" if rtl else "ltr"}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark light"><title>{_e(title)}</title><style>{CSS}</style>
+<meta name="color-scheme" content="dark light">{reload}
+<title>{_e(title)}</title><style>{CSS}</style>
 </head><body><header class="top"><div class="brand">{LOGO}<span>HEX703</span>
 <small>{_e(t("settings.subtitle", lang))}</small></div>{nav}<div class="side">{side}</div>
 </header>{body}</body></html>"""
@@ -254,7 +259,7 @@ placeholder="0-100"></div>
 <p class="lead">{_e(t("settings.help", lang))}</p>{add}
 <div class="list-head"><h2>{_e(t("settings.list.title", lang, n=len(terms)))}</h2></div>
 {listing}</main>"""
-    return page(lang, t("settings.title", lang), body, s, "/")
+    return page(lang, t("settings.title", lang), body, s, "/watchlist")
 
 
 # check group -> (key of "could not check", key prefix of its problems); keys from health.py
@@ -264,7 +269,10 @@ GROUPS = {
     "settings.health.group.queues": ("opencti", "queue:"),
     "settings.health.group.elastic": ("elastic", "elastic:status"),
     "settings.health.group.disk": ("elastic", "elastic:disk"),
+    "settings.health.group.backup": ("backup", "backup"),
+    "settings.health.group.alerts": ("outbox", "outbox"),
 }
+REFRESH = 60  # seconds: the Health tab loads itself again, the monitor checks as often
 STALE_CHECKS = 3  # no check for this many intervals: the monitor may have stopped
 
 
@@ -293,56 +301,11 @@ def _say(item: dict, lang: str) -> str:
         return str(item.get("key", "?"))
 
 
-DAY = 86400
-GAP = 2700  # points come every 900 s: further apart, nobody looked in between
-
-
-def _sparkline(points: list[tuple], now: float, top: float) -> str:
-    """The last day as an inline SVG line, 0 to `top`; a gap where no value was read."""
-    runs, run, before = [], [], None
-    for at, value in points:
-        if value is None or (before is not None and at - before > GAP):
-            runs, run = [*runs, run], []
-        if value is not None:
-            run.append(f"{240 * (1 - (now - at) / DAY):.1f},{38 - 36 * value / top:.1f}")
-        before = at
-    lines = "".join(f'<polyline points="{" ".join(r if len(r) > 1 else r * 2)}"/>'
-                    for r in [*runs, run] if r)  # fmt: skip
-    return (f'<svg class="spark" viewBox="0 0 240 40" preserveAspectRatio="none" '
-            f'aria-hidden="true">{lines}</svg>')  # fmt: skip
-
-
-def _history(history: list, parts: dict, lang: str, stale: bool, now: float) -> str:
-    """The last day of the disk and of the messages waiting, as the monitor kept them, and what
-    they are at its last check (#185)."""
-    nodes = parts.get("connectors")
-    current = {"disk": parts.get("disk"),
-               "queue": None if nodes is None else sum(n["queue"] for n in nodes)}  # fmt: skip
-    cards = []
-    for key, value in current.items():
-        points = [(p["at"], p[key]) for p in history if now - DAY <= p["at"] <= now]
-        known = [v for _, v in points if v is not None]
-        if value is not None and not stale:
-            known.append(value)
-        if not known:
-            continue
-        shown = t("settings.health.part.unknown", lang)
-        if value is not None and not stale:
-            shown = _iso(f"{value:.0f}" + ("%" if key == "disk" else ""))
-        most = _iso(f"{max(known):.0f}" + ("%" if key == "disk" else ""))
-        text = t(f"settings.health.history.{key}", lang, now=shown, max=most)
-        top = 100 if key == "disk" else max(*known, 1)
-        cards.append(f'<div class="card trend">{_sparkline(points, now, top)}'
-                     f'<div class="status-text">{_e(text)}</div></div>')  # fmt: skip
-    return (f'<h2 class="after">{_e(t("settings.health.history", lang))}</h2>'
-            f'<div class="statuses">{"".join(cards)}</div>') if cards else ""  # fmt: skip
-
-
 def _optional(part, *args) -> str:
     """A section that a file of another shape breaks is left out: the problems must show."""
     try:
         return part(*args)
-    except (KeyError, TypeError, ValueError, AttributeError) as e:
+    except (LookupError, ArithmeticError, TypeError, ValueError, AttributeError) as e:
         log.error("health file: %s not shown: %s", part.__name__, type(e).__name__)
         return ""
 
@@ -379,13 +342,18 @@ def _parts(parts: dict, keys: set, lang: str, stale: bool) -> str:
         "settings.health.group.connectors", lines)  # fmt: skip
 
 
-def health_page(s: dict, lang: str, state: dict | None, now: float) -> str:
+def health_page(s: dict, lang: str, state: dict | None, now: float, still: bool = False) -> str:
+    reload, keep = (0, "&amp;still=1") if still else (REFRESH, "")
+    to, key = ("/health", "start") if still else ("/health?still=1", "stop")
+    link = f'<a class="reload" href="{to}">{_e(t("dash.refresh." + key, lang))}</a>'
+
     def body_of(content: str) -> str:
-        return f"""<main><h1>{_e(t("settings.health.title", lang))}</h1>{content}</main>"""
+        return f"""<main class="wide"><div class="list-head top-head"><h1>
+{_e(t("settings.health.title", lang))}</h1>{link}</div>{content}</main>"""
 
     if not state:
         content = f'<div class="card empty">{_e(t("settings.health.none", lang))}</div>'
-        return page(lang, t("settings.title", lang), body_of(content), s, "/health")
+        return page(lang, t("settings.title", lang), body_of(content), s, "/health", reload, keep)
     interval = state.get("interval") or 60
     checked = state.get("checked") or 0
     problems = state.get("problems") or []
@@ -395,6 +363,10 @@ def health_page(s: dict, lang: str, state: dict | None, now: float) -> str:
     if stale:
         head += f'<p class="err">{_e(t("settings.health.stale", lang, time=_when(checked)))}</p>'
     keys = {p["key"] for p in problems}
+    parts = state.get("parts") or {}  # {}: a monitor from before #185
+    if not isinstance(parts, dict):
+        parts = {}
+    unread = {"settings.health.group.backup": "backup", "settings.health.group.alerts": "waiting"}
     cards = []
     for name, (down, prefix) in GROUPS.items():
         n = sum(k.startswith(prefix) for k in keys)
@@ -404,6 +376,8 @@ def health_page(s: dict, lang: str, state: dict | None, now: float) -> str:
             cls, text = "bad", t("settings.health.problems", lang, n=n)
         elif down in keys:  # Docker, OpenCTI or Elasticsearch not answering: red, not unknown
             cls, text = "bad", t("settings.health.unreachable", lang)
+        elif name in unread and parts.get(unread[name]) is None:
+            cls, text = "unknown", t("settings.health.unknown", lang)
         else:
             cls, text = "good", t("settings.health.ok", lang)
         cards.append(f'<div class="card status {cls}"><span class="dot"></span><div>'
@@ -425,16 +399,31 @@ def health_page(s: dict, lang: str, state: dict | None, now: float) -> str:
     none_key = "settings.health.unknown" if stale else "settings.health.none_open"
     none_open = f'<p class="hint">{_e(t(none_key, lang))}</p>'
     none_gone = f'<p class="hint">{_e(t("settings.health.none_recovered", lang))}</p>'
-    parts = state.get("parts") or {}  # {}: a monitor from before #185
-    trends = _optional(_history, state.get("history") or [], parts, lang, stale, now)
+    if stale:
+        hero = dashboard.hero("unknown", t("dash.hero.unknown", lang),
+                              t("settings.health.stale", lang, time=_when(checked)))  # fmt: skip
+    elif problems:
+        first = "; ".join(_say(p, lang) for p in problems[:3])
+        hero = dashboard.hero("bad", t("dash.hero.bad", lang, n=_iso(len(problems))), first)
+    else:
+        hero = dashboard.hero("good", t("dash.hero.good", lang), t("dash.hero.good.text", lang))
+    history, hours = state.get("history") or [], state.get("hours") or []
+    groups = [(name.rsplit(".", 1)[1], t(name, lang)) for name in GROUPS]
+    gauges = _optional(dashboard.gauges, parts, keys, lang, stale)
+    tiles = _optional(dashboard.tiles, parts, keys, now, lang, stale)
+    week = _optional(dashboard.week, groups, hours, now, lang)
+    charts = _optional(dashboard.charts, history, parts, now, lang, stale)
+    usage = _optional(dashboard.usage, parts, lang, stale)
     listed = _optional(_parts, parts, keys, lang, stale)
-    content = f"""{head}<div class="statuses">{"".join(cards)}</div>
+    content = f"""{hero}{head}{gauges}{tiles}
 <section class="card"><h2>{_e(t("settings.health.open", lang))}</h2>
 {'<ul class="events">' + "".join(rows) + "</ul>" if rows else none_open}</section>
+{week}{charts}{usage}
 <section class="card"><h2>{_e(t("settings.health.recovered", lang))}</h2>
 {'<ul class="events">' + "".join(gone) + "</ul>" if gone else none_gone}</section>
-{trends}{listed}"""
-    return page(lang, t("settings.title", lang), body_of(content), s, "/health")
+<h2 class="after">{_e(t("dash.details", lang))}</h2>
+<div class="statuses">{"".join(cards)}</div>{listed}"""
+    return page(lang, t("settings.title", lang), body_of(content), s, "/health", reload, keep)
 
 
 def leakradar_card(key_file: str | None, hidden: str, tx) -> str:
@@ -1183,6 +1172,7 @@ def handler(app: App):
             if path not in (
                 "/",
                 "/health",
+                "/watchlist",
                 "/setup",
                 "/search",
                 "/logins",
@@ -1193,6 +1183,8 @@ def handler(app: App):
             s = app.session(self._cookie(COOKIE))
             if not s:
                 return self._login(lang)
+            if path == "/":  # Health is what a person sees first
+                return self._redirect(set_lang, "/health")
             if path == "/setup":
                 if not (app.setup and self._may(s, "setup.view")):  # not shown, not there
                     return self._send(404, page(lang, "404", "<p>404</p>"))
@@ -1223,7 +1215,8 @@ def handler(app: App):
                 return self._send(200, upgrade_page(app, s, lang), set_lang)
             if path == "/health":
                 try:
-                    body = health_page(s, lang, read_health(app.health_file), app.wall())
+                    still = parse_qs(urlparse(self.path).query).get("still") == ["1"]
+                    body = health_page(s, lang, read_health(app.health_file), app.wall(), still)
                 except Exception as e:  # a file of another shape: say "not reported", not 500
                     log.error("health file not readable: %s", type(e).__name__)
                     body = health_page(s, lang, None, app.wall())
@@ -1261,7 +1254,7 @@ def handler(app: App):
                 how = "password" if field["email"].strip() else "API token"
                 self._note(user, "sign-in", "ok", detail=how)
                 flags = f"; Path=/; HttpOnly; SameSite=Strict{self._secure()}"
-                return self._redirect({"Set-Cookie": f"{COOKIE}={sid}{flags}"})
+                return self._redirect({"Set-Cookie": f"{COOKIE}={sid}{flags}"}, "/health")
             sid = self._cookie(COOKIE)
             s = app.session(sid)
             if not s:
@@ -1291,7 +1284,7 @@ def handler(app: App):
             except Exception as e:  # never drop the connection: the user sees an error instead
                 log.error("%r failed: %s", path, type(e).__name__)
                 s["flash"] = ("err", t("settings.error.opencti", lang, error=type(e).__name__))
-            self._redirect()
+            self._redirect(to="/watchlist")
 
         def _act(self, path: str, form: dict, s: dict, lang: str, note: dict) -> str:
             api = s["api"]
