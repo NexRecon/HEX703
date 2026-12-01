@@ -97,30 +97,35 @@ def _marking(api, contents: list[list[str]]) -> tuple[str, list[str]]:
     The strictest marking of each type (TLP, PAP, ...) wins; an object without a TLP counts as
     REPORT_MARKING. Statements (copyright lines) have no order, so all of them are kept.
     """
-    default = settings.get("REPORT_MARKING", "TLP:AMBER")
+    default = settings.get("REPORT_MARKING", "") or "TLP:AMBER"
     defs = {d["standard_id"]: d for d in api.marking_definition.list(first=500)}
-    used = [[defs[i] for i in ids] for ids in contents]  # an unknown id fails, never a weaker mark
-    found = [d for ds in used for d in ds]
+    if hidden := {i for ids in contents for i in ids} - defs.keys():
+        raise RuntimeError(f"the reporting user cannot read these markings: {sorted(hidden)}")
+    used = [[defs[i] for i in ids] for ids in contents]
+    found = {d["standard_id"]: d for ds in used for d in ds}
     extra = []
     if not used or any(all(d["definition_type"] != "TLP" for d in ds) for ds in used):
-        known = [d for d in defs.values() if d["definition"] == default]
-        found += known
+        known = {i: d for i, d in defs.items() if d["definition"] == default}
+        found |= known
         extra = [] if known else [default]  # an own text, no OpenCTI marking: shown as it is
-    strictest: dict[str, dict] = {}
-    for d in found:
-        kind = d["definition_type"]
-        if kind != "statement" and (
-            kind not in strictest
-            or (d["x_opencti_order"] or 0) > (strictest[kind]["x_opencti_order"] or 0)
-        ):
-            strictest[kind] = d
-    marks = [strictest[k]["definition"] for k in sorted(strictest, key=lambda k: (k != "TLP", k))]
-    statements = {d["definition"] for d in found if d["definition_type"] == "statement"}
+    statements, ordered = set(), {}
+    for d in found.values():
+        if d["definition_type"].lower() == "statement":
+            statements.add(d["definition"])
+        else:
+            ordered.setdefault(d["definition_type"], []).append(d)
+    marks = []
+    for kind in sorted(ordered, key=lambda k: (k != "TLP", k)):
+        top = max(d["x_opencti_order"] or 0 for d in ordered[kind])  # a tie keeps every one
+        marks += sorted(
+            d["definition"] for d in ordered[kind] if (d["x_opencti_order"] or 0) == top
+        )
     return ", ".join(marks + extra), sorted(statements)
 
 
 def _ids(node: dict) -> list[str]:
-    return [m["standard_id"] for m in node.get("objectMarking") or []]
+    # [...]: a query that does not ask for the markings must fail, not under-mark the report
+    return [m["standard_id"] for m in node["objectMarking"] or []]
 
 
 def _statements(r: Report, statements: list[str], lang: str) -> None:
