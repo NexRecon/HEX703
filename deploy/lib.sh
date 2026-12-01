@@ -56,3 +56,27 @@ all_volumes() {
   [ -n "$out" ] || { echo "the stack lists no volumes; nothing to do" >&2; exit 1; }
   echo "$out"
 }
+
+# Signed HEX703 releases (#228), for upgrade.sh and release.sh. Callers set git=(the git command).
+release_ok() { [[ $1 =~ ^20[0-9]{2}\.[0-9]{2}\.[0-9]{2}(\.[0-9]{1,3})?$ ]]; } # a date, .2 for a second one that day
+# The commit the tag in refs/hex703/release/<name $2> was signed for by a key in the file $1, or a
+# failure that says why. The name is read from the signed text too (a signed tag can be copied under
+# another name), and OpenPGP and X.509 signatures, which would be checked against other keys, never count.
+signed_commit() {
+  local obj tag
+  release_ok "$2" || { echo "release tag '$2' ignored: not a release name" >&2; return 1; }
+  obj=$("${git[@]}" rev-parse --verify -q "refs/hex703/release/$2") || return 1
+  "${git[@]}" -c gpg.ssh.allowedSignersFile="$1" -c gpg.ssh.program=ssh-keygen \
+    -c gpg.program=false -c gpg.openpgp.program=false -c gpg.x509.program=false \
+    verify-tag "$obj" >/dev/null 2>&1 || { echo "release tag '$2' refused: not signed by a key in $1" >&2; return 1; }
+  tag=$("${git[@]}" cat-file tag "$obj") || return 1
+  tag=${tag%%$'\n\n'*} # the header: what the tag says it is
+  [ "$(sed -n 's/^tag //p' <<<"$tag")" = "release/$2" ] && [ "$(sed -n 's/^type //p' <<<"$tag")" = commit ] ||
+    { echo "release tag '$2' refused: it is signed as another tag" >&2; return 1; }
+  sed -n 's/^object //p' <<<"$tag"
+}
+release_names() { # every fetched release tag, newest name first
+  local refs
+  refs=$("${git[@]}" for-each-ref --format='%(refname)' refs/hex703/release/) || return 1
+  sed 's#^refs/hex703/release/##' <<<"$refs" | sort -rV
+}
