@@ -27,9 +27,9 @@ trap unchanged EXIT
 mkdir -p "$deploy/secrets"
 have=$(ls -A "$deploy/secrets") # a folder that cannot be read stops here: it may not be empty
 if [ -z "$have" ]; then
-  chmod 700 "$deploy/secrets"
   copied=1
   cp -a "$src/secrets/." "$deploy/secrets/"
+  chmod 700 "$deploy/secrets" # after the copy: cp -a also sets the folder's mode
 fi
 project=$("${compose[@]}" config --format json | jq -r .name)
 [ -n "$project" ] && [ "$project" != null ] || { echo "no compose project name" >&2; exit 1; }
