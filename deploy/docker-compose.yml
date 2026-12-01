@@ -499,6 +499,7 @@ services:
       - OPENCTI_TLS_REJECT_UNAUTHORIZED=true
       - SETTINGS_LANG=${SETTINGS_LANG:?}
       - SETTINGS_SESSION_MINUTES=${SETTINGS_SESSION_MINUTES:?}
+      - SETTINGS_HOSTS=${SETTINGS_HOSTS:-127.0.0.1,localhost} # other host names are refused (#253)
       - SETTINGS_HEALTH_FILE=/monitor/health.json # written by monitor after each check (#116)
       - SETTINGS_STATE_DIR=/state # the Upgrade check's snapshot (#167)
       - SETTINGS_UPGRADE_DIR=/upgrade # one-click update: writes request/, reads state/ (#172)

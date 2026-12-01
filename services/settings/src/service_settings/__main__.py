@@ -35,6 +35,13 @@ def channel_names(environ=os.environ) -> list[str]:
     )
 
 
+def host_names(value: str) -> list[str]:
+    names = [h.strip().lower() for h in value.split(",") if h.strip()]  # "": a request without Host
+    if not names:
+        raise settings.SettingsError("SETTINGS_HOSTS names no host")
+    return names
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     for noisy in ("api", "worker"):
@@ -42,9 +49,7 @@ def main() -> None:
     url = settings.get("OPENCTI_URL", "http://127.0.0.1:8080")
 
     # Host names the page answers to (DNS rebinding guard); add one if it is reached by another
-    hosts = [
-        h.strip().lower() for h in settings.get("SETTINGS_HOSTS", "127.0.0.1,localhost").split(",")
-    ]
+    hosts = host_names(settings.get("SETTINGS_HOSTS", "127.0.0.1,localhost"))
     setup = None
     if settings.get("ALERT_CHANNELS_FILE", ""):  # the Setup tab (#117): compose sets these
         project = settings.get("SETTINGS_PROJECT")

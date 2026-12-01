@@ -12,6 +12,7 @@ from urllib.parse import quote, urlencode
 import pytest
 import requests
 
+from service_settings import __main__ as main
 from service_settings import web
 from service_settings.__main__ import channel_names
 
@@ -107,9 +108,9 @@ def server():
     srv.shutdown()
 
 
-def call(port, method, path, form=None, cookie=None):
+def call(port, method, path, form=None, cookie=None, **more):
     c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-    headers = {"Content-Type": "application/x-www-form-urlencoded"}
+    headers = {"Content-Type": "application/x-www-form-urlencoded"} | more
     if cookie:
         headers["Cookie"] = cookie
     c.request(method, path, body=urlencode(form or {}, doseq=True), headers=headers)
@@ -449,6 +450,47 @@ def test_a_list_or_history_of_another_shape_never_hides_the_open_problems(tmp_pa
     body = health_body(tmp_path, {"checked": 990.0, "problems": [problem("elastic:disk")]} | bad)
     assert "has not reported yet" not in body
     assert "Problems: 1" in body and '<span class="what">elastic:disk</span>' in body
+
+
+def test_cookies_are_secure_only_when_the_proxy_says_https():
+    app = web.App(lambda auth: Api(auth, []), [], "en", 60)
+    srv = web.serve(app, "127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_address[1]
+
+    def cookies_of(proto):
+        """What the sign-in form, the sign-in, a language change and the sign-out set."""
+        more = {"X-Forwarded-Proto": proto} if proto else {}
+        _, form, body = call(port, "GET", "/", **more)
+        csrf = re.search(r'name="csrf" value="([^"]+)"', body).group(1)
+        got = [form["Set-Cookie"]]
+        cookie = form["Set-Cookie"].split(";")[0]
+        _, done, _ = call(port, "POST", "/login", {"token": GOOD, "csrf": csrf}, cookie, **more)
+        got.append(done["Set-Cookie"])
+        cookie = done["Set-Cookie"].split(";")[0]
+        _, asked, body = call(port, "GET", "/?lang=ar", cookie=cookie, **more)
+        got.append(asked["Set-Cookie"])
+        csrf = re.search(r'name="csrf" value="([^"]+)"', body).group(1)
+        _, out, _ = call(port, "POST", "/logout", {"csrf": csrf}, cookie, **more)
+        return [*got, out["Set-Cookie"]]
+
+    try:
+        plain, secure = cookies_of(None), cookies_of("https")
+        assert [c.split("=")[0] for c in plain] == [c.split("=")[0] for c in secure]
+        assert len(plain) == 4 and not any("Secure" in c for c in plain + cookies_of("http"))
+        assert all(c.endswith("; Secure") for c in secure)
+    finally:
+        srv.shutdown()
+
+
+@pytest.mark.parametrize(("value", "names"), [
+    ("127.0.0.1,localhost", ["127.0.0.1", "localhost"]),
+    (" LocalHost ,, hex703.example.org,", ["localhost", "hex703.example.org"]),
+])  # fmt: skip
+def test_the_host_names_never_include_an_empty_one(value, names):
+    assert main.host_names(value) == names
+    with pytest.raises(main.settings.SettingsError):
+        main.host_names(" , ")
 
 
 def test_health_tab_needs_a_sign_in(tmp_path):

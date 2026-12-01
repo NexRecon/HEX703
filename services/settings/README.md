@@ -204,7 +204,7 @@ never cached. The session cookie has no `Secure` flag while the page is plain ht
 | `SETTINGS_PORT` | `8090` | port on `OPENCTI_BIND` (`deploy/.env`) |
 | `SETTINGS_LANG` | `en` | default page language, `en` or `ar` |
 | `SETTINGS_SESSION_MINUTES` | `60` | how long a sign-in lasts |
-| `SETTINGS_HOSTS` | `127.0.0.1,localhost` | host names the page answers to; add one if it is reached by another name |
+| `SETTINGS_HOSTS` | `127.0.0.1,localhost` | host names the page answers to (`deploy/.env`, #253); add one if it is reached by another name, e.g. the HTTPS proxy's |
 
 ## Checked on dev (2026-11-18)
 

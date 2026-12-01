@@ -1145,6 +1145,12 @@ def handler(app: App):
                 return None
             return parse_qs(self.rfile.read(int(raw)).decode("utf-8", "replace"))
 
+        def _secure(self) -> str:
+            """Marks a cookie Secure when the browser came over HTTPS (#253): the proxy (#20) says
+            so. Without the proxy the page is plain HTTP on localhost, where Secure would lose the
+            cookie. A client that sends the header itself only changes its own cookie."""
+            return "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+
         def _host_ok(self) -> bool:
             """Only requests addressed to this page (DNS rebinding: another name pointing here)."""
             host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
@@ -1152,7 +1158,7 @@ def handler(app: App):
 
         def _login(self, lang: str, status: int = 200, error: str = "") -> None:
             token = secrets.token_urlsafe(32)  # the sign-in form's CSRF token, also as a cookie
-            cookie = f"{LOGIN_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict"
+            cookie = f"{LOGIN_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict{self._secure()}"
             self._send(status, login_page(lang, token, error), {"Set-Cookie": cookie})
 
         def do_GET(self):
@@ -1165,7 +1171,9 @@ def handler(app: App):
             lang = self._lang()
             if not self._host_ok():
                 return self._send(421, page(lang, "421", "<p>421</p>"))
-            set_lang = {"Set-Cookie": f"hex703_lang={lang}; Path=/; SameSite=Strict"}
+            set_lang = {
+                "Set-Cookie": f"hex703_lang={lang}; Path=/; SameSite=Strict{self._secure()}"
+            }
             path = urlparse(self.path).path
             if path not in (
                 "/",
@@ -1247,9 +1255,8 @@ def handler(app: App):
                     return self._login(lang, 401, t("settings.login.failed", lang))
                 how = "password" if field["email"].strip() else "API token"
                 self._note(user, "sign-in", "ok", detail=how)
-                return self._redirect(
-                    {"Set-Cookie": f"{COOKIE}={sid}; Path=/; HttpOnly; SameSite=Strict"}
-                )
+                flags = f"; Path=/; HttpOnly; SameSite=Strict{self._secure()}"
+                return self._redirect({"Set-Cookie": f"{COOKIE}={sid}{flags}"})
             sid = self._cookie(COOKIE)
             s = app.session(sid)
             if not s:
@@ -1259,7 +1266,9 @@ def handler(app: App):
             if path == "/logout":
                 app.end(sid)
                 self._note(s, "sign-out", "ok")
-                return self._redirect({"Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0"})
+                return self._redirect(
+                    {"Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0{self._secure()}"}
+                )
             if path.startswith(("/setup/", "/upgrade/", "/logins/")):
                 return self._setup(path, form, s, lang)
             if path == "/search/save":
