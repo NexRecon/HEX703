@@ -4,8 +4,8 @@ from datetime import UTC, datetime
 
 import pytest
 import stix2
-from telethon.errors import ChannelInvalidError, ChannelPrivateError, FloodWaitError, ServerError
-from telethon.tl.types import Channel, InputPeerChannel, InputPeerUser, Username
+from telethon.errors import ChannelInvalidError, ChannelPrivateError, InvalidDCError
+from telethon.tl.types import Channel, InputPeerChannel, User, Username
 
 from connector_telegram import collect
 from connector_telegram.chats import Chat
@@ -40,8 +40,12 @@ class FakeTelegram:
         self.messages, self.calls, self.names, self.resolved = messages, [], names or {}, []
 
     async def get_input_entity(self, ref):
-        self.resolved.append(ref)
+        assert isinstance(ref, int)  # a username here would come from the session's memory
         return InputPeerChannel(self.names.get(ref, A), 99)
+
+    async def get_entity(self, ref):
+        self.resolved.append(ref)
+        return Channel(self.names.get(ref, A), "x", None, WHEN, access_hash=99)
 
     async def iter_messages(self, peer, limit=None, min_id=0, ids=None):
         self.calls.append({"chat": peer.channel_id, "limit": limit, "min_id": min_id, "ids": ids})
@@ -58,7 +62,8 @@ class FakeTelegram:
 
 
 def new_state(positions=(), **more):
-    return {"positions": dict(positions), "peers": {}, "refused": {}, "problems": {}} | more
+    problems = {"read": {}, "store": {}}
+    return {"positions": dict(positions), "peers": {}, "refused": {}, "problems": problems} | more
 
 
 def sent_objects(sent, kind):
@@ -150,7 +155,7 @@ def test_a_failing_import_does_not_stop_the_other_chats_or_messages(caplog):
     state = new_state()
     assert poll_all(tg, state, send) == 3  # both of one chat, the second of the other
     assert state["refused"] == {KEY_B: [1]}
-    assert "OpenCTI did not take messages [1]" in caplog.text
+    assert "1 messages not taken by OpenCTI, e.g. 1" in caplog.text
 
 
 def test_a_message_that_cannot_be_matched_does_not_hold_its_chat(monkeypatch):
@@ -205,7 +210,68 @@ def test_refused_messages_are_noted_on_the_channel():
     for _ in range(4):
         poll_all(tg, state, send, [CHAT])
     (note,) = seen
-    assert "did not take messages [4]" in note["content"]
+    assert "OpenCTI does not take" in note["content"] and "e.g. 4." in note["content"]
+
+
+def test_a_chat_lost_after_its_messages_were_refused_gets_its_own_note():
+    seen = []
+
+    def send(bundle):
+        seen.extend(notes([bundle]))
+        return [r["id"] for r in reports([bundle])]
+
+    tg, state = Broken([Msg(4, "example.com")], {"other": B}), new_state()
+    tg.names = {"other": A}
+    for _ in range(3):
+        poll_all(tg, state, send, [OTHER])
+    state["peers"] = {"other": [B, 99]}  # banned from now on
+    for _ in range(4):
+        poll_all(tg, state, send, [OTHER])
+    assert ["cannot read" in n["content"] for n in seen] == [False, True]
+    assert state["problems"]["store"] and state["problems"]["read"]
+    poll_all(tg, state, send, [])  # no longer listed
+    assert state["problems"] == {"read": {}, "store": {}}
+
+
+def test_refused_messages_cost_a_pass_three_imports_and_all_get_their_turn():
+    tried = []
+
+    def send(bundle):
+        for r in reports([bundle]):
+            tried.append(int(r["name"].rpartition("/")[2]))
+            return [r["id"]]
+
+    tg, state = FakeTelegram([Msg(i, "example.com") for i in range(1, 8)]), new_state()
+    for expected in ([1, 2, 3], [4, 5, 6], [7, 1, 2], [3, 4, 5]):
+        tried.clear()
+        poll_all(tg, state, send, [CHAT])
+        assert tried == expected and sorted(state["refused"][KEY_A]) == list(range(1, 8))
+    tg.messages.append(Msg(8, "example.com"))
+    tried.clear()
+    poll_all(tg, state, send, [CHAT])
+    assert tried == [8, 6, 7]  # a new message does not wait behind the refused ones
+    assert poll_all(tg, state, lambda b: [], [CHAT]) == 8 and state["refused"] == {}
+
+
+def test_more_refused_messages_than_one_request_returns_are_all_kept(monkeypatch):
+    monkeypatch.setattr(collect, "RETRY_PER_PASS", 2)
+    state = new_state({KEY_A: 9}, refused={KEY_A: [1, 2, 3]})
+    tg = FakeTelegram([Msg(i, "example.com") for i in (1, 2, 3)])
+    assert poll_all(tg, state, lambda b: [], [CHAT]) == 2 and state["refused"] == {KEY_A: [3]}
+
+
+def test_the_note_names_a_few_of_many_refused_messages():
+    seen = []
+
+    def send(bundle):
+        seen.extend(notes([bundle]))
+        return [r["id"] for r in reports([bundle])]
+
+    tg, state = FakeTelegram([Msg(i, "example.com") for i in range(1, 51)]), new_state()
+    for _ in range(3):
+        poll_all(tg, state, send, [CHAT])
+    (note,) = seen
+    assert "50 messages not taken by OpenCTI, e.g. 5, 6, 7, 8, 9." in note["content"]
 
 
 def test_a_vulnerability_opencti_did_not_change_does_not_hold_its_report():
@@ -229,12 +295,13 @@ def test_a_lost_chat_is_noted_once_on_its_channel_after_three_passes():
         poll_all(tg, state, sent.append)
         assert len(notes(sent)) == expected
     (note,) = notes(sent)
-    assert note["object_refs"] == [OTHER.channel_id] and "hex-alert" in note["labels"]
+    assert note["object_refs"] == [OTHER.channel_id]
     assert "ChannelPrivateError" in note["content"] and "other group" in note["abstract"]
+    assert note["labels"] == ["hex-alert", "sev:medium"]
     assert note["object_marking_refs"] == [stix2.TLP_AMBER.id]
     assert state["positions"]["other"] == 5
     poll_all(FakeTelegram([], {"other": B}), state, sent.append)  # readable again
-    assert state["problems"] == {}
+    assert state["problems"] == {"read": {}, "store": {}}
 
 
 def test_a_note_opencti_did_not_take_is_tried_again():
@@ -257,29 +324,30 @@ def test_a_failing_note_import_does_not_stop_the_other_chats():
     state, tg = new_state(), Broken([Msg(1, "example.com")], {"other": B})
     for _ in range(3):
         poll_all(tg, state, send)
-    assert state["problems"][OTHER.channel_id]["noted"] is False
+    assert state["problems"]["read"][OTHER.channel_id]["noted"] is False
 
 
-def test_telegram_being_down_is_not_a_lost_chat():
+def test_telegram_being_down_is_not_a_lost_chat_and_its_count_goes_on():
     state, sent, tg = new_state(), [], Broken([], {"other": B})
-    for tg.error in (
-        ConnectionError(),
-        TimeoutError(),
-        FloodWaitError(None, 9),
-        ServerError(None, ""),
-    ):
+    for _ in range(2):  # two passes it really fails
+        poll_all(tg, state, sent.append)
+    lost = tg.error
+    for tg.error in (ConnectionError(), TimeoutError(), InvalidDCError(None, "")):
         for _ in range(4):
             poll_all(tg, state, sent.append)
-    assert notes(sent) == [] and state["problems"] == {}
+    assert notes(sent) == [] and state["problems"]["read"][OTHER.channel_id]["passes"] == 2
+    tg.error = lost
+    poll_all(tg, state, sent.append)
+    assert len(notes(sent)) == 1
 
 
 def test_a_name_that_is_a_person_is_not_read(caplog):
     class Person(FakeTelegram):
-        async def get_input_entity(self, ref):
-            return InputPeerUser(A, 99)
+        async def get_entity(self, ref):
+            return User(A, access_hash=99)
 
     tg, state = Person([Msg(1, "example.com")]), new_state()
-    assert run_poll(tg, state, []) == 0 and tg.calls == [] and state["problems"]
+    assert run_poll(tg, state, []) == 0 and tg.calls == [] and state["problems"]["read"]
     assert "not a group or channel" in caplog.text
 
 
@@ -314,10 +382,26 @@ def test_state_file_round_trip(tmp_path):
     assert collect.load_state(path) == state
 
 
+def test_a_save_cut_short_keeps_the_old_state(tmp_path, monkeypatch):
+    path = tmp_path / "state.json"
+    collect.save_state(path, new_state({KEY_A: 9}))
+
+    def half(self, text):
+        with self.open("w") as f:
+            f.write(text[:5])
+        raise OSError("disk full")
+
+    monkeypatch.setattr(type(path), "write_text", half)
+    with pytest.raises(OSError):
+        collect.save_state(path, new_state({KEY_A: 10}))
+    assert collect.load_state(path) == new_state({KEY_A: 9})
+
+
 def test_renamed_chat_is_still_read_and_the_link_follows(caplog):
     state, sent = new_state({"testgroup": 1}), []
     run_poll(FakeTelegram([]), state, sent)
-    now = Channel(A, "x", None, WHEN, usernames=[Username("New_Name", active=True)])
+    now = Channel(A, "x", None, WHEN, usernames=[
+        Username("Not_Shown", active=False), Username("New_Name", active=True)])  # fmt: skip
     tg = FakeTelegram([Msg(2, "example.com", now)], {"testgroup": B})  # the name is another's
     assert run_poll(tg, state, sent) == 1
     assert tg.calls[0]["chat"] == A and tg.resolved == []
@@ -335,6 +419,20 @@ def test_link_of_a_chat_without_a_public_name_and_of_one_not_renamed(username, l
     sent, chat = [], Channel(A, "x", None, WHEN, username=username)
     run_poll(FakeTelegram([Msg(2, "example.com", chat)]), new_state(), sent)
     assert reports(sent)[0]["external_references"][0]["url"] == link
+
+
+def test_a_chat_listed_by_id_is_never_renamed(caplog):
+    chat = Channel(A, "x", None, WHEN, username="public")
+    sent, listed = [], Chat(CHAT.channel_id, "by id", int(KEY_A))
+    poll_all(FakeTelegram([Msg(2, "example.com", chat)]), new_state(), sent.append, [listed])
+    assert reports(sent)[0]["external_references"][0]["url"] == f"https://t.me/c/{A}/2"
+    assert "update the Channel" not in caplog.text
+
+
+def test_hits_are_sent_oldest_first():
+    sent = []
+    run_poll(FakeTelegram([Msg(i, "example.com") for i in (2, 3, 1)]), new_state(), sent)
+    assert [r["name"][-2:] for r in reports(sent)] == ["/1", "/2", "/3"]
 
 
 def test_listing_the_new_name_goes_on_where_the_old_one_stopped():

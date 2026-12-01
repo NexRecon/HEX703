@@ -59,10 +59,11 @@ def report(
     )
 
 
-def problem(chat: Chat, since: str, why: str) -> stix2.Note:
-    """A Note on the chat's Channel: it cannot be read, or its messages cannot be stored. The
-    labels are those of our alert notes, so the analysts' hex-alert trigger shows it."""
-    content = t("telegram.problem.content", chat=chat.name, ref=chat.ref, since=since, why=why)
+def problem(chat: Chat, kind: str, since: str, why: str) -> stix2.Note:
+    """A Note on the chat's Channel: it cannot be read, or its messages cannot be stored (`kind`:
+    read or store). The labels are those of our alert notes, so the analysts' hex-alert trigger
+    shows it."""
+    content = t(f"telegram.problem.{kind}", chat=chat.name, ref=chat.ref, since=since, why=why)
     return stix2.Note(
         id=pycti.Note.generate_id(since, content),
         created=since,
