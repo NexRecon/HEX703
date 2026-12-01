@@ -88,7 +88,7 @@ def exploit_pass(api_query, client: nvd.NvdClient, send, start: datetime, end: d
             reached = max(reached, stop)  # a window inside the overlap must not move it back
     except nvd.NvdError as e:  # what was read is still used, and pending CVEs still tried
         log.error("NVD read in full only up to %s, the next pass goes on from there: %s",
-                  reached.isoformat(timespec="minutes"), e)  # fmt: skip
+                  reached.isoformat(timespec="seconds"), e)  # fmt: skip
     present = sorted(exploits.in_opencti(api_query, sorted(tagged)))
     for i in range(0, len(present), BATCH):
         batch = present[i : i + BATCH]
