@@ -40,12 +40,23 @@ def load_since(path: Path, first_run_days: int, now: datetime) -> str:
 
 def poll(client: LeakRadarClient, send, since: str, reveal: str = "") -> tuple[int, str]:
     """Send every run sent since `since`, oldest first; returns (runs sent, new since).
-    sent_after is inclusive, so the newest run comes again next pass: same ids, an update."""
-    runs = sorted(client.notification_runs(since), key=lambda r: r["sent_at"])
-    for run in runs:
-        send(stix.bundle(stix.report(run, client.run_items(run["id"]), reveal)))
+    sent_after is inclusive, so the newest run comes again next pass: same ids, an update.
+    A run whose data cannot become a report is logged and skipped, so it cannot block the runs
+    after it (#188); an outage (LeakRadarError, OpenCTI down) still stops the pass for a retry."""
+    runs = [r for r in client.notification_runs(since) if isinstance(r.get("sent_at"), str)]
+    sent = 0
+    for run in sorted(runs, key=lambda r: r["sent_at"]):
+        items = client.run_items(run["id"])
+        try:
+            bundle = stix.bundle(stix.report(run, items, reveal))
+        except (ValueError, KeyError, TypeError, AttributeError) as e:  # the run's data
+            log.error("LeakRadar run %s skipped: cannot build its report (%s)", run.get("id"),
+                      type(e).__name__)  # fmt: skip
+        else:
+            send(bundle)
+            sent += 1
         since = run["sent_at"]
-    return len(runs), since
+    return sent, since
 
 
 def main() -> None:

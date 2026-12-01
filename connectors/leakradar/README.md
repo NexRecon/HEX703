@@ -22,7 +22,9 @@ for each such monitor, so turn it off in LeakRadar unless you mean it.
 Only the fields listed in `stix.py` (`ITEM_FIELDS`) are read from an alert's result, so nothing else
 LeakRadar sends with it can reach OpenCTI. `redact.py` masks Report names
 (shown in alerts and logs) and the Search preview in Settings, as best effort. Ids are stable (from run id, term and send time): a second
-run of the same alert updates the same Report and creates nothing new. Field names follow
+run of the same alert updates the same Report and creates nothing new. An alert whose data cannot
+become a Report is logged (`run <id> skipped`) and passed over, so it cannot block later alerts;
+a LeakRadar or OpenCTI outage stops the pass, and the next pass retries it (#188). Field names follow
 LeakRadar's API spec (`https://docs.leakradar.io/openapi.json`), checked against a free read of
 our account.
 
@@ -69,7 +71,8 @@ is free: a search unlocks nothing. It sends back **one Report per post** (#174),
 `Dark web: <post title>`, linked to that entity:
 - the whole post text as found (up to 20,000 characters), the forum link and the full post link as external
   references;
-- a post the search returned truncated is read in full first;
+- a post the search returned truncated is read in full first; if that read fails, the post is saved
+  as the search returned it and the status says how many were saved as preview only (#188);
 - the Report's id comes from LeakRadar's post id, so the same post saved again (another word,
   day, alert or click) updates that Report and links the new entity, and is never duplicated.
 

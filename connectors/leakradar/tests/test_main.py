@@ -60,3 +60,40 @@ def test_auto_unlock_monitor_is_warned_about(caplog):
     with caplog.at_level(logging.WARNING):
         warn_auto_unlock(client)
     assert "monitor 3 has auto_unlock on" in caplog.text and "monitor 4" not in caplog.text
+
+
+def test_a_run_that_cannot_become_a_report_does_not_block_the_runs_after_it(monkeypatch, caplog):
+    from connector_leakradar import __main__ as main
+
+    real = main.stix.report
+
+    def report(run, items, reveal):
+        if run["id"] == 1:
+            raise ValueError("bad data in run 1")
+        return real(run, items, reveal)
+
+    monkeypatch.setattr(main.stix, "report", report)
+    client = FakeClient([run(1, "2026-11-04T10:00:00Z"), run(2, "2026-11-05T10:00:00Z"),
+                         {"id": 3, "notification_value": "no sent_at"}])  # fmt: skip
+    client.notification_runs = lambda sent_after: client.runs  # run 3 has no sent_at
+    sent = []
+    with caplog.at_level(logging.ERROR):
+        count, since = poll(client, sent.append, "2026-11-01T00:00:00Z")
+    assert count == 1 and since == "2026-11-05T10:00:00Z"  # moved past run 1
+    assert "LeakRadar alert 2" in sent[0]
+    assert "run 1 skipped: cannot build its report (ValueError)" in caplog.text
+
+
+def test_an_outage_still_stops_the_pass_so_nothing_is_lost():
+    import pytest
+
+    from connector_leakradar.client import LeakRadarError
+
+    client = FakeClient([run(1, "2026-11-04T10:00:00Z")])
+
+    def down(run_id):
+        raise LeakRadarError("LeakRadar GET /notification_runs/1/items failed after 3 tries")
+
+    client.run_items = down
+    with pytest.raises(LeakRadarError):
+        poll(client, [].append, "2026-11-01T00:00:00Z")
