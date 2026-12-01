@@ -23,8 +23,11 @@ it creates carry the author "HEX703 report links" and confidence 75, below offic
 linking an existing CVE never overwrites its fields. The
 matching is shared with the Telegram collector (`libs/hex_common`: `textmatch`, `countries`).
 Each report is looked at once (the point it got to is saved after every report in its state
-volume); a report that names nothing stays as it is. A report whose linking fails is logged
-and passed over, so it cannot hold up the others.
+volume); a report that names nothing stays as it is. One value OpenCTI rejects does not cost the
+report its other links. Links that failed, or that a stop or an outage cut off, are kept in the
+state file and tried again on each pass, after the new reports, for 7 days; each failure is logged
+at ERROR, and the last one says "given up". A report deleted or labelled `hex-no-links` meanwhile
+is dropped.
 
 ## Setup
 
@@ -44,7 +47,7 @@ user with lower confidence than the object. Then add `report-links` to `COMPOSE_
 | `OPENCTI_TOKEN_FILE` | — | its own token (above) |
 | `REPORT_LINKS_INTERVAL_MINUTES` | `15` | minutes between passes (`deploy/.env`) |
 | `REPORT_LINKS_FIRST_RUN_DAYS` | `30` | how far back the first pass looks (`deploy/.env`) |
-| `REPORT_LINKS_STATE_FILE` | `report-links-state.json` | the point it got to (`/state/...` in the container) |
+| `REPORT_LINKS_STATE_FILE` | `report-links-state.json` | the point it got to and the links to try again (`/state/...` in the container) |
 
 ## Checked on dev (2026-11-17)
 

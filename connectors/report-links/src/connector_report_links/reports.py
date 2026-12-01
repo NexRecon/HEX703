@@ -12,12 +12,12 @@ _QUERY = """query ReportsWithoutObjects($filters: FilterGroup, $after: ID) {
 }"""
 
 
-def filters(since: str) -> dict:
+def filters(since: str, unlinked: bool = True) -> dict:
     return {
         "mode": "and",
         "filterGroups": [],
         "filters": [
-            {"key": ["objects"], "values": [], "operator": "nil"},
+            *([{"key": ["objects"], "values": [], "operator": "nil"}] if unlinked else []),
             {"key": ["externalReferences"], "values": [], "operator": "not_nil"},
             {"key": ["objectLabel"], "values": [OPT_OUT], "operator": "not_eq"},
             # at or after: a report sharing the last one's timestamp is not skipped; the one
@@ -30,12 +30,24 @@ def filters(since: str) -> dict:
 _FILTERS = filters("2026-01-01T00:00:00.000Z")  # sample for the compat check
 
 
-def newer_than(client, since: str):
-    """Yield report nodes created after `since` with no objects. `client` has .query."""
+def newer_than(client, since: str, unlinked: bool = True):
+    """Yield report nodes created at or after `since`, by default only those with no objects.
+    `client` has .query."""
     after = None
     while True:
-        page = client.query(_QUERY, {"filters": filters(since), "after": after})["data"]["reports"]
+        page = client.query(_QUERY, {"filters": filters(since, unlinked), "after": after})
+        page = page["data"]["reports"]
         yield from (e["node"] for e in page["edges"])
         if not page["pageInfo"]["hasNextPage"]:
             return
         after = page["pageInfo"]["endCursor"]
+
+
+def one(client, report_id: str, created_at: str):
+    """The report (it may have objects by now), None when it is gone or labelled hex-no-links."""
+    for r in newer_than(client, created_at, unlinked=False):
+        if r["id"] == report_id:
+            return r
+        if r["created_at"] > created_at:
+            return None
+    return None

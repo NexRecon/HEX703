@@ -10,6 +10,7 @@ import logging
 import os
 import time
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 import pycti
@@ -20,41 +21,98 @@ from hex_common import countries, settings, stix_import
 log = logging.getLogger("connector_report_links")
 
 
-def scan(api, since: str, known, link, save=lambda since: None) -> tuple[str, dict]:
-    """One pass over reports created at or after `since`. `link(report_id, objects, ids)`
-    imports and links; `save(since)` keeps the point after each report. A report whose linking
-    fails is logged and passed over, so one bad report cannot stop the others."""
+RETRY_DAYS = 7  # a report with links that failed is tried again on each pass for this long
+
+
+def scan(api, since: str, retry: dict, known, link, save=lambda since, retry: None) -> tuple:
+    """One pass: reports created at or after `since`, then those in `retry`. `link(report_id,
+    objects, ids)` imports and links -> the ids it could not link; `save(since, retry)` keeps
+    the point and what is left after each report. A report with links that failed stays in
+    `retry` ({report id: {"created_at", "first": iso date, "left": ids, [] = all}}) and is not
+    read as new again, so it holds up no other. Returns (since, counts)."""
     counts = {"reports": 0, "linked": 0, "objects": 0, "failed": 0}
-    for r in reports.newer_than(api, since):
+    now = datetime.now(UTC)
+
+    def attempt(r: dict) -> None:
+        new_entry = {"created_at": r["created_at"], "first": now.isoformat(), "left": []}
+        entry = retry.pop(r["id"], new_entry)  # put back at the end: the others get their turn
+        last = now - datetime.fromisoformat(entry["first"]) > timedelta(days=RETRY_DAYS)
+        counts["reports"] += 1
         try:
             new, ids = links.objects(f"{r['name']}\n{r.get('description') or ''}", known)
+            if left := entry["left"]:
+                ids = [i for i in ids if i in left]
+                new = [o for o in new if o.id in left or o is links.AUTHOR]
             if ids:
-                link(r["id"], new, ids)
-        except OSError:  # OpenCTI unreachable: stop the pass, the next one resumes here
+                retry[r["id"]] = entry  # kept before linking: a stop half-way loses no link, as
+                save(since, retry)  # a report with some links is no longer found as unlinked
+                entry["left"] = link(r["id"], new, ids)
+                linked = len(ids) - len(entry["left"])
+                counts["linked"] += bool(linked)
+                counts["objects"] += linked
+                if entry["left"]:
+                    raise ValueError(f"{len(entry['left'])} of {len(ids)} links failed")
+            retry.pop(r["id"], None)
+        except OSError:  # OpenCTI unreachable: stop the pass, the next one tries this again
             raise
         except Exception as e:  # e.g. a value OpenCTI rejects: tell, move on
-            log.error("report %s (%s): %s: %s", r["id"], r["name"][:60], type(e).__name__, e)
+            then = f"given up after {RETRY_DAYS} days" if last else "tried again next pass"
+            log.error("report %s (%s), %s: %s: %s", r["id"], r["name"][:60], then,
+                      type(e).__name__, e)  # fmt: skip
             counts["failed"] += 1
-        else:
-            if ids:
-                counts["linked"] += 1
-                counts["objects"] += len(ids)
-        counts["reports"] += 1
+            if last:
+                retry.pop(r["id"], None)
+            else:
+                retry[r["id"]] = entry
+        save(since, retry)
+
+    waiting = list(retry)
+    for r in reports.newer_than(api, since):
         since = r["created_at"]
-        save(since)
+        if r["id"] not in retry:
+            attempt(r)
+    for report_id in waiting:
+        if r := reports.one(api, report_id, retry[report_id]["created_at"]):
+            attempt(r)
+        else:  # deleted, or labelled hex-no-links
+            del retry[report_id]
+            save(since, retry)
     return since, counts
 
 
-def load_since(path: Path, first_days: int) -> str:
+def load_state(path: Path, first_days: int) -> tuple[str, dict]:
     if path.is_file():
-        return json.loads(path.read_text())["since"]
-    return (datetime.now(UTC) - timedelta(days=first_days)).isoformat()
+        data = json.loads(path.read_text())
+        return data["since"], data.get("retry", {})
+    return (datetime.now(UTC) - timedelta(days=first_days)).isoformat(), {}
 
 
-def save_since(path: Path, since: str) -> None:
+def save_state(path: Path, since: str, retry: dict) -> None:
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"since": since}))
+    tmp.write_text(json.dumps({"since": since, "retry": retry}))
     os.replace(tmp, path)
+
+
+def link(api, report_id: str, new: list, ids: list[str]) -> list[str]:
+    """Import the objects and add each id to the report -> the ids that could not be added."""
+    if new:
+        # update=False: new objects are created; existing ones (a CVE, an observable another
+        # source made) are only linked, never overwritten
+        stix_import.import_bundle(api, links.bundle(new), update=False)  # logs rejections
+    left, why = [], None
+    for ref in ids:
+        try:
+            api.report.add_stix_object_or_stix_relationship(
+                id=report_id, stixObjectOrStixRelationshipId=ref
+            )
+        except OSError:
+            raise
+        except Exception as e:  # one value OpenCTI rejected must not cost the other links
+            left.append(ref)
+            why = why or e
+    if left:
+        log.error("report %s: not linked: %s (%s)", report_id, ", ".join(left[:20]), why)
+    return left
 
 
 def main() -> None:
@@ -70,26 +128,16 @@ def main() -> None:
     every = settings.get_int("REPORT_LINKS_INTERVAL_MINUTES", 15) * 60
     first_days = settings.get_int("REPORT_LINKS_FIRST_RUN_DAYS", 30)
 
-    def link(report_id: str, new: list, ids: list[str]) -> None:
-        if new:
-            # update=False: new objects are created; existing ones (a CVE, an observable another
-            # source made) are only linked, never overwritten
-            stix_import.import_bundle(api, links.bundle(new), update=False)  # logs rejections
-        for ref in ids:
-            api.report.add_stix_object_or_stix_relationship(
-                id=report_id, stixObjectOrStixRelationshipId=ref
-            )
-
     while True:
-        since = load_since(state, first_days)
+        since, retry = load_state(state, first_days)
         try:
-            since, counts = scan(
-                api, since, countries.read(api), link, lambda s: save_since(state, s)
-            )
+            since, counts = scan(api, since, retry, countries.read(api), partial(link, api),
+                                 partial(save_state, state))  # fmt: skip
         except Exception as e:  # OpenCTI down for a moment: resume from the saved point
             log.error("pass failed: %s: %s", type(e).__name__, e)
         else:
-            log.info("pass done: %s", ", ".join(f"{v} {k}" for k, v in counts.items()))
+            log.info("pass done: %s, %d waiting for another try",
+                     ", ".join(f"{v} {k}" for k, v in counts.items()), len(retry))  # fmt: skip
         time.sleep(every)
 
 
