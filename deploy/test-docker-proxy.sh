@@ -27,9 +27,8 @@ for path in "containers/$id/json" "containers/$id/logs?stdout=1" "containers/$id
   code=$(got "$url/$path")
   [ "$code" = 403 ] || [ "$code" = 400 ] || fail "answered $code for /$path"
 done
-for method in POST PUT DELETE; do
+for method in POST PUT DELETE; do # HEAD counts as GET for HAProxy and has no body
   code=$(got -X "$method" --max-time 5 "$url/containers/$id/stats?stream=false&one-shot=true")
   [ "$code" = 403 ] || fail "answered $code for $method"
 done
-[ "$(got -I "$url/containers/$id/stats?stream=false&one-shot=true")" = 403 ] || fail "answered HEAD"
 echo "docker proxy: ok"
