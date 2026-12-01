@@ -221,7 +221,8 @@ It takes exactly the commit that was signed, takes `/run/hex703-stack.lock` (the
 too, so neither stops the stack under the other), and marks a run killed mid-way as interrupted. It
 never rolls back on its own. If a step fails, the tab shows which one, and after the cause is fixed the
 same release can be run again (it is compared with the inventory saved before its first run). If
-you finished it by hand instead, remove `deploy/upgrade/state/unfinished`. To go back, restore the
+you finished it by hand instead, or that inventory is gone, compare by hand and remove
+`deploy/upgrade/state/unfinished`. To go back, restore the
 backup it made: `sudo deploy/restore.sh backups/<time> --yes` with `OPENCTI_VERSION` set back.
 The same job runs by hand: `sudo deploy/upgrade.sh check`, `sudo deploy/upgrade.sh upgrade <release>`.
 

@@ -206,12 +206,18 @@ docker_exits 1
 [ "$(run_it)" = 1 ] && [ "$(state)" = "failed/build our images" ] && [ "$(cut -d' ' -f1 "$t/deploy/upgrade/state/unfinished")" = "$sha" ] || fail "a failed build: $(state)"
 [ "$(git -C "$t" rev-parse HEAD)" = "$sha" ] || fail "the release was not taken"
 docker_exits 0
+mv "$t/backups" "$t/backups.away" && [ "$(run_it)" = 1 ] && grep -q 'is gone' "$s" || fail "ran without the first inventory: $(cat "$s")"
+mv "$t/backups.away" "$t/backups"
 # it loses data and cannot look; run again, it is still compared with what there was at first
 echo 60 >"$t/objects" && touch "$t/blind"
 [ "$(run_it)" = 1 ] && [ "$(state)" = "failed/compare the inventory" ] && [ -e "$t/deploy/upgrade/state/unfinished" ] || fail "a compare that cannot look: $(state)"
 rm "$t/blind"
+newer=$(commit 7.261127.0) && sign good 2020.01.05 "$newer" # the next release, as a repair: the first inventory counts
+R0=$R R=2020.01.05
 [ "$(run_it)" = 1 ] && grep -q 'data was lost' "$s" || fail "a second run hides a loss: $(cat "$s")"
 [ ! -e "$t/deploy/upgrade/state/unfinished" ] || fail "an update that runs, with a loss, is still unfinished"
+R=$R0 && drop 2020.01.05
+[ "$(HEX_TEST_RUNNING=x code upgrade "$R")" = 1 ] || fail "updated although OpenCTI's version is not known"
 git -C "$t" update-ref HEAD "$first" && git -C "$t" read-tree "$first" && git -C "$t" checkout -qf HEAD -- deploy/.env.example deploy/docker-compose.yml
 echo 100 >"$t/objects"
 [ "$(run_it)" = 0 ] && [ "$(state)" = "done/upgraded to $R (OpenCTI 7.261127.0)" ] || fail "the update was not run again: $(state) $(tail -3 "$t/deploy/upgrade/state/upgrade.log")"
@@ -231,6 +237,9 @@ out=$(made good no) && fail "signed without a yes"
 grep -q 'nothing was signed' <<<"$out" && grep -q '7.261127.0' <<<"$out" || fail "does not show what it signs: $out"
 tip=$(dev rev-parse HEAD) && dev checkout -qf --detach "$first" && cp "$here/release.sh" "$here/lib.sh" "$t/dev/deploy/" # the clone is behind main
 made >/dev/null || fail "release.sh: $(made)"
+mv "$t/good.pub" "$t/good.pub.mine" && cp "$t/other.pub" "$t/good.pub"
+made >/dev/null && fail "released with another key's .pub"
+mv "$t/good.pub.mine" "$t/good.pub"
 # a bad commit, hidden behind a tag its author pushed on it, with a subject that wipes the line
 tip=$(printf 'looks fine\033[2K\033[1A' | dev commit-tree -p "$tip" "$(dev rev-parse "$tip^{tree}")")
 dev push -q origin "$tip:refs/heads/main"
@@ -238,9 +247,15 @@ for v in 2099.01.01 zz; do dev tag -f "release/$v" "$tip" >/dev/null && put "$v"
 out=$(made good no) && fail "signed without a yes"
 grep -q 'looks fine' <<<"$out" && grep -q "Since release $(date -u +%Y.%m.%d):" <<<"$out" || fail "an unsigned tag hides a commit: $out"
 ! grep -q $'\033' <<<"$out" || fail "a commit subject reaches the terminal as it is"
-drop 2099.01.01 && drop zz
+# and by removing the releases there were, with many harmless commits after it
+for v in $(git -C "$t/origin.git" for-each-ref --format='%(refname:lstrip=3)' refs/tags/release); do dev push -q origin ":refs/tags/release/$v"; done
+for _ in $(seq 25); do tip=$(dev commit-tree -m chore -p "$tip" "$(dev rev-parse "$tip^{tree}")"); done
+dev push -q origin "$tip:refs/heads/main"
+dev for-each-ref --format='%(refname)' refs/hex703 refs/tags | while read -r r; do dev update-ref -d "$r"; done # a new clone
+out=$(made good no) && fail "signed without a yes"
+grep -q 'looks fine' <<<"$out" && grep -q 'No earlier release' <<<"$out" || fail "removed tags hide a commit: $out"
 made >/dev/null || fail "release.sh: $(made)"
 printf 'HEX_UID=%s\nOPENCTI_VERSION=7.261109.0\nNEW_KEY=x\n' "$(id -u)" >"$t/deploy/.env"
-grep -q "release=$(date -u +%Y.%m.%d).2 .*ready=true" <<<"$(up check)" || fail "release.sh's tags are not offered: $(up check)"
-grep -q "merge -q --ff-only $tip" <<<"$(up upgrade "$(date -u +%Y.%m.%d).2")" || fail "release.sh signed something else than main"
+grep -q "release=$(date -u +%Y.%m.%d) .*ready=true" <<<"$(up check)" || fail "release.sh's tags are not offered: $(up check)"
+grep -q "merge -q --ff-only $tip" <<<"$(up upgrade "$(date -u +%Y.%m.%d)")" || fail "release.sh signed something else than main"
 echo "upgrade.sh: ok"

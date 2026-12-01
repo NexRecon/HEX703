@@ -14,7 +14,7 @@ deploy=$(cd "$(dirname "$0")" && pwd -P)
 cd "$deploy/.."
 git=(git)
 [ -f "$key" ] && [ -f "$key.pub" ] || { echo "no release key $key (and $key.pub): docs/runbook.md, Signed releases" >&2; exit 1; }
-git fetch -q --no-tags --prune origin '+refs/heads/main:refs/remotes/origin/main' '+refs/tags/release/*:refs/hex703/release/*'
+git fetch -q --no-tags origin '+refs/heads/main:refs/remotes/origin/main' '+refs/tags/release/*:refs/hex703/release/*'
 sha=$(git rev-parse origin/main)
 repo=$(git remote get-url origin | sed -E 's#^(git@[^:]+:|ssh://[^/]+/|https?://[^/]+/)##; s#\.git$##')
 bad=$(gh api --paginate "repos/$repo/commits/$sha/check-runs" \
@@ -38,8 +38,9 @@ if [ -n "$last" ]; then
   shown diff --no-color --stat "$from" "$sha" -- deploy .github
   echo "Read the changes: git diff $from $sha"
 else
-  echo "The first release with this key; the last 20 of $(git rev-list --count "$sha") commits:"
-  shown log -20 --no-color --format='%h %an %s' "$sha"
+  echo "No earlier release by this key is on GitHub (the first one, or its tags were removed). Everything:"
+  shown log --no-color --format='%h %an %s' "$sha"
+  shown ls-tree -r --name-only "$sha" -- deploy .github
 fi
 echo "The names are what each author wrote."
 read -rp "The server will run $sha as root. Type yes to sign it: " answer

@@ -116,7 +116,7 @@ interrupted() { # a run killed mid-way (timeout, reboot) left "running": say so;
 check_failed() { # say so, but never in place of a failed update's result: that stays until the next one
   echo "check failed: $1" >&2
   [ "$plan" = 0 ] && [ -r "$dir/status.json" ] &&
-    jq -e '.state == "failed" and (.step // "" | startswith("check: ") | not)' "$dir/status.json" >/dev/null ||
+    jq -e '.state == "failed" and (.step // "" | test("^(check|refused): ") | not)' "$dir/status.json" >/dev/null ||
     status failed "check: $1" "see journalctl -u hex703-upgrade-check -u hex703-upgrade"
 }
 
@@ -133,7 +133,7 @@ do_check() {
   [ "$plan" = 1 ] && { echo "running=$r release=$name tested=$t ready=$ready newest=$n"; return; }
   # tested: the release's OpenCTI
   write_status '$old + {running: $r, release: $rel, ready: $ready, tested: $t, newest: $n, checked: $at}
-    + (if ($old.state // "") == "done" or (($old.state // "") == "failed" and (($old.step // "") | startswith("check: ") | not))
+    + (if ($old.state // "") == "done" or (($old.state // "") == "failed" and (($old.step // "") | test("^(check|refused): ") | not))
        then {} else {state: "idle", step: "", result: ""} end)' \
     --arg r "$r" --arg rel "$name" --argjson ready "$ready" --arg t "$t" --arg n "$n"
 }
@@ -165,10 +165,10 @@ do_upgrade() {
   missing=$(missing_keys "$sha")
   [ -z "$missing" ] || refuse "deploy/.env lacks $missing, which the release needs: add it (deploy/.env.example), then update"
   local stamp before="" # run again: compare with what there was before the first run, not since it
-  [ "$(pending 1)" != "$sha" ] || before=$(pending 2)
-  [ -z "$before" ] || [ -f "$before" ] || refuse "$before, saved before the first run of this update, is gone"
+  before=$(pending 2) # also when the one that did not finish was another release
+  [ -z "$before" ] || [ -f "$before" ] || refuse "$before, saved before the update that did not finish, is gone: see docs/runbook.md, One-click update"
   local compose=(docker compose -f "$deploy/docker-compose.yml")
-  [ "$plan" = 1 ] || [ -n "$before" ] || echo "$sha " >"$unfinished"
+  [ "$plan" = 1 ] || echo "$sha $before" >"$unfinished"
   step "get the release" as_owner git -C "$repo" merge -q --ff-only "$sha" # the commit that was signed
   if [ -z "$before" ]; then
     stamp=$(date -u +%Y%m%dT%H%M%SZ)
