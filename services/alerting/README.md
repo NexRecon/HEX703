@@ -72,9 +72,10 @@ so alerts not yet sent survive a restart. A refusal (unknown chat, bot removed, 
 Telegram 400/401/403/404) keeps the alerts too: they are retried every 10 minutes, with an error
 in the log each time, until the chat or the token is fixed. Up to 1,000 alerts are listed per
 chat; beyond that they are counted in the next digest, never dropped (each one is in OpenCTI as
-its note). If the note cannot be stored in OpenCTI, the alert is not sent and the stream event
-is retried, so a code never goes out without its details. The stack monitor below sends through
-the same bot and limits.
+its note). If the note cannot be stored in OpenCTI, the alert is held back and the stream event
+is retried; after 3 tries the code goes out anyway, with an error in the log that it has no note,
+so one note OpenCTI refuses cannot stall alerting. The stack monitor below sends through the same
+bot and limits.
 
 ### Telegram: the alert bot
 

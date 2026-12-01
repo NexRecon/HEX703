@@ -2,6 +2,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 from service_alerting import __main__ as app
 from service_alerting import record, send
 from service_alerting.rules import Alert
@@ -202,24 +204,35 @@ def test_telegram_gets_only_the_code_while_opencti_gets_the_details(tmp_path):
     assert n1["created_by_ref"] == record.AUTHOR.id
 
 
-def test_a_note_that_cannot_be_stored_sends_nothing_and_raises_for_a_retry(tmp_path, caplog):
-    import pytest
-
+@pytest.mark.parametrize("opencti", ["down", "rejects"])
+def test_an_alert_waits_for_its_note_then_goes_out_without_it(
+    tmp_path, caplog, monkeypatch, opencti
+):
+    if opencti == "rejects":  # pycti reports an unreachable OpenCTI this way too (#189)
+        monkeypatch.setattr(
+            record.stix_import, "import_bundle", lambda api, b: [json.loads(b)["objects"][1]["id"]]
+        )
     b, _ = box(Chat())
-    deliver = app.delivery("u", b, "en", OpenCTI(fail=True), record.Codes(str(tmp_path / "c")))
-    with pytest.raises(RuntimeError):  # handle() then marks nothing raised: the event comes again
-        deliver(Alert("k", "keyword 'x'", ("soc",), "Report", "R", "id", 5, stix_id=REPORT), TG)
-    assert not any(b.queue.values()) and "M-1: note not stored in OpenCTI, not sent" in caplog.text
+    deliver = app.delivery("u", b, "en", OpenCTI(fail=opencti == "down"),
+                           record.Codes(str(tmp_path / "c")))  # fmt: skip
+    alert = Alert("k", "keyword 'x'", ("soc",), "Report", "R", "id", 5, stix_id=REPORT)
+    for _ in range(app.NOTE_TRIES - 1):  # handle() marks nothing raised: the event comes again
+        with pytest.raises(app.NoteNotStored):
+            deliver(alert, TG)
+        assert not any(b.queue.values())
+    deliver(alert, TG)  # never stalls the stream for good
+    assert b.queue["telegram", "-100"][0][0].startswith("🔔 HEX703 M-3:")
+    assert (
+        "note not stored in OpenCTI" in caplog.text
+        and "sent without its OpenCTI note" in caplog.text
+    )
 
 
-def test_a_note_opencti_rejects_is_logged_and_the_code_still_goes_out(tmp_path, monkeypatch):
-    monkeypatch.setattr(record.stix_import, "import_bundle", lambda api, b: ["note--x"])
-    b, _ = box(Chat())
-    deliver = app.delivery("u", b, "en", OpenCTI(), record.Codes(str(tmp_path / "c")))
-    deliver(
-        Alert("k", "keyword 'x'", ("soc",), "Report", "R", "id", 5, stix_id=REPORT), TG
-    )  # never stalls
-    assert b.queue["telegram", "-100"][0][0].startswith("🔔 HEX703 M-1:")
+def test_an_alert_whose_note_is_stored_goes_out_at_once(tmp_path):
+    api, (b, _) = OpenCTI(), box(Chat())
+    deliver = app.delivery("u", b, "en", api, record.Codes(str(tmp_path / "c")))
+    deliver(Alert("k", "keyword 'x'", ("soc",), "Report", "R", "id", 5, stix_id=REPORT), TG)
+    assert len(notes(api)) == 1 and b.queue["telegram", "-100"]
 
 
 def test_a_note_with_bad_data_is_logged_and_the_code_still_goes_out(tmp_path, caplog):

@@ -11,13 +11,13 @@ from pathlib import Path
 
 import pycti
 import requests
-import stix2
 
 from hex_common import settings, watchlist
 from hex_common.i18n import t as text_for
 from service_alerting import channels, lookback, record, rules, send, stream
 
 log = logging.getLogger("service_alerting")
+NOTE_TRIES = 3  # an alert waits for its OpenCTI note this many tries, then goes out without it
 
 
 class State:
@@ -91,11 +91,16 @@ def look_back(client, terms, known: dict, state: State, deliver, days: int, cap:
     return sent
 
 
+class NoteNotStored(RuntimeError):
+    """The alert's OpenCTI note was not stored: it is held back and its event retried."""
+
+
 def delivery(base_url: str, box, langs, api, codes):
     """deliver(alert, destinations, stored) (#17): the alert in full as an OpenCTI note under a
     new code (record.py), and only the code, severity and term kind to its channels; texts in
     each of the ALERT_LANG languages."""
     langs = send.languages(langs)
+    tries: dict[str, int] = {}  # alert key -> note tries that failed
 
     def deliver(alert: rules.Alert, destinations: dict, stored: bool = False) -> None:
         code = codes.next(alert.severity)
@@ -123,16 +128,24 @@ def delivery(base_url: str, box, langs, api, codes):
         try:
             n = record.note(code, alert.severity, say("alert.note.abstract", langs[0]), content,
                             [alert.stix_id], alert.markings)  # fmt: skip
-        except (ValueError, stix2.exceptions.STIXError) as e:  # its data: a retry cannot help
+        except Exception as e:  # built here from the alert's data: a retry cannot help
             log.error("alert %s: no note (its data): %s: %s", code, type(e).__name__, e)
             n = None
         if n is not None:
             try:
-                record.post(api, n)  # a note OpenCTI rejects is logged there (#189) and not raised
-            except Exception as e:  # OpenCTI not reached: nothing sent or marked raised (#190)
-                log.error("alert %s: note not stored in OpenCTI, not sent, retried: %s: %s",
-                          code, type(e).__name__, e)  # fmt: skip
-                raise
+                why = "" if record.post(api, n) else "OpenCTI did not take it"
+            except Exception as e:
+                why = f"{type(e).__name__}: {e}"
+            if why:  # nothing sent or marked raised: the stream event is retried (#190)...
+                tries[alert.key] = tries.get(alert.key, 0) + 1
+                if tries[alert.key] < NOTE_TRIES:
+                    log.error("alert %s: note not stored in OpenCTI (%s), not sent, retried (%d "
+                              "of %d)", code, why, tries[alert.key], NOTE_TRIES)  # fmt: skip
+                    raise NoteNotStored(why)
+                # ...but a note OpenCTI refuses every time must not stall the stream
+                log.error("alert %s: sent without its OpenCTI note after %d tries (%s)", code,
+                          NOTE_TRIES, why)  # fmt: skip
+            tries.pop(alert.key, None)
         short = "alert.short.victim" if alert.victim else "alert.short"
         box.put(destinations, send.each(langs, lambda lg: say(short, lg)),
                 say("alert.line", langs[0]))  # fmt: skip
