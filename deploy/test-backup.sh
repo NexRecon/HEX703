@@ -16,6 +16,7 @@ services:
     image: busybox:1.37.0
     init: true # forwards SIGTERM so stop does not wait out backup.sh's 120 s grace period
     command: ["sleep", "3600"]
+    env_file: secrets/a.env # as the real stack: compose reads nothing without it (#263)
     volumes: ["data:/data"]
   extra: # a profile that is not active (#191)
     image: busybox:1.37.0
@@ -59,8 +60,37 @@ if "$here/restore.sh" "$b" >/dev/null 2>&1; then fail "restore ran without --yes
 "${c[@]}" exec -T app test ! -e /data/new || fail "restore kept a file the backup did not have"
 running || fail "app not running after restore"
 
+# #263: a new machine, without secrets or with an empty folder for them
+"${c[@]}" exec -T app sh -c 'echo changed > /data/marker'
+mv "$d/secrets" "$t/first-secrets"
+mkdir "$t/cut" && cp -r "$b/secrets" "$b/env" "$b/volumes" "$t/cut/" && : >"$t/cut/data.tgz"
+for new in missing empty; do
+  [ "$new" = missing ] || mkdir "$d/secrets"
+  if out=$("$here/restore.sh" "$t/cut" --yes 2>&1); then fail "restore accepted a cut backup ($new secrets)"; fi
+  grep -q 'unreadable or truncated' <<<"$out" || fail "cut backup, $new secrets: $out"
+  [ -z "$(ls -A "$d/secrets")" ] || fail "a refused restore left secrets behind ($new)"
+  rmdir "$d/secrets"
+done
+for new in missing empty; do
+  [ "$new" = missing ] || mkdir "$d/secrets"
+  "$here/restore.sh" "$b" --yes >/dev/null || fail "restore with $new secrets failed"
+  [ "$("${c[@]}" exec -T app cat /data/marker)" = original ] || fail "restore with $new secrets did not bring the data back"
+  [ "$(cat "$d/secrets/a.env")" = K=v ] && [ "$(stat -c %a "$d/secrets")" = 700 ] || fail "restore with $new secrets did not bring them back"
+  mv "$d/secrets" "$t/secrets-$new"
+done
+mv "$t/first-secrets" "$d/secrets"
+if "$here/restore.sh" "$t/cut" --yes >/dev/null 2>&1; then fail "restore accepted a cut backup"; fi
+[ "$(cat "$d/secrets/a.env")" = K=v ] || fail "a refused restore took out secrets it did not bring"
+if [ "$(id -u)" != 0 ]; then # root reads every folder
+  chmod 300 "$d/secrets"
+  if "$here/restore.sh" "$t/cut" --yes >/dev/null 2>&1; then fail "restore ran with a secrets folder it cannot read"; fi
+  chmod 700 "$d/secrets"
+  [ "$(cat "$d/secrets/a.env")" = K=v ] || fail "a secrets folder that cannot be read was taken for an empty one"
+fi
+
 echo "K=other" >"$d/secrets/a.env"
 if "$here/restore.sh" "$b" --yes >/dev/null 2>&1; then fail "restore accepted different secrets"; fi
+[ "$(cat "$d/secrets/a.env")" = K=other ] || fail "a refused restore changed the secrets"
 echo "K=v" >"$d/secrets/a.env"
 
 n=$(find "$t/bk" -mindepth 1 -maxdepth 1 -name '20*Z' | wc -l)
