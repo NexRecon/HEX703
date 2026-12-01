@@ -4,6 +4,8 @@ Nothing here holds a token: `api` is a pycti client built for one user's session
 applies that user's rights to every read and write.
 """
 
+import requests
+
 from hex_common.watchlist import KINDS, WATCH_LABEL
 
 _ME = "query Me { me { id name user_email capabilities { name } groups { edges { node { name } } } } }"  # noqa: E501
@@ -45,7 +47,12 @@ _REF_DELETE = """mutation SettingsRefDelete($id: ID!, $to: StixRef!) {
 
 
 class OpenCTIError(Exception):
-    """OpenCTI refused or failed; the message is OpenCTI's own, shown to the user."""
+    """OpenCTI refused or failed; the message is OpenCTI's own, shown to the user.
+    `unreachable`: OpenCTI did not answer at all (down, restarting), not a refusal (#198)."""
+
+    def __init__(self, message: str, unreachable: bool = False):
+        super().__init__(message)
+        self.unreachable = unreachable
 
 
 def _message(e: Exception) -> str:
@@ -60,7 +67,7 @@ def _q(api, query: str, variables: dict | None = None) -> dict:
     try:
         answer = api.query(query, variables or {})
     except Exception as e:  # pycti raises on a refused or failed call
-        raise OpenCTIError(_message(e)) from None
+        raise OpenCTIError(_message(e), isinstance(e, requests.RequestException)) from None
     if answer.get("errors"):
         raise OpenCTIError(answer["errors"][0].get("message", "OpenCTI error"))
     return answer["data"]

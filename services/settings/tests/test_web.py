@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 import pytest
+import requests
 
 from service_settings import web
 from service_settings.__main__ import channel_names
@@ -49,6 +50,8 @@ class Api:
 
     def query(self, q, v):
         self.log.append((self.token, q.split()[1].split("(")[0], v))
+        if self.token == "down-token":  # OpenCTI not answering at all
+            raise requests.ConnectionError("connection refused")
         if self.token not in (GOOD, ADMIN, *MEMBERS):
             return {"errors": [{"message": "auth"}]}
         if self.token in MEMBERS and q.split()[1] == "Me":
@@ -1435,3 +1438,22 @@ def test_roles_follow_opencti_groups_and_admins_hold_them_all():
     assert web.opencti.roles({"capabilities": [{"name": "BYPASS"}]}) == {
         "admin", "search", "reveal", "spend", "budget"}  # fmt: skip
     assert web.opencti.roles({"name": "x"}) == frozenset()
+
+
+def test_sign_in_says_when_opencti_does_not_answer(server):
+    port, app, _, _ = server
+    token, cookie = login_form(port)
+    status, _, body = call(port, "POST", "/login", {"token": "down-token", "csrf": token}, cookie)
+    assert status == 503 and "OpenCTI did not answer" in body and not app.sessions
+    token, cookie = login_form(port)  # wrong credentials still say so
+    status, _, body = call(port, "POST", "/login", {"token": "wrong", "csrf": token}, cookie)
+    assert status == 401 and "did not accept" in body
+
+
+def test_a_non_ascii_csrf_value_is_refused_not_a_crash(server):
+    port, _, _, _ = server
+    _, cookie = login_form(port)
+    assert call(port, "POST", "/login", {"token": GOOD, "csrf": "\u00e9t\u00e9"}, cookie)[0] == 403
+    cookie, _, _ = sign_in(port)
+    assert call(port, "POST", "/add", {"csrf": "\u0645", "kind": "domain", "value": "x.example"},
+                cookie)[0] == 403  # fmt: skip

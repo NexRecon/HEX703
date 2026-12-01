@@ -36,3 +36,12 @@ def test_new_term_kind_and_value():
     for form in bad:
         with pytest.raises(rules.FormError):
             rules.new_term(form)
+
+
+def test_a_save_never_drops_an_alert_label_for_a_channel_the_page_does_not_know():
+    labels = ["hex-watch", "alert:soc", "alert:gone", "severity:high"]
+    add, remove = rules.changes(labels, {"alert:soc"}, ["soc"])  # gone: not in the channels file
+    assert add == set() and remove == {"severity:high"}
+    add, remove = rules.changes(labels, set(), [])  # the channels file is missing
+    assert remove == {"severity:high"}
+    assert rules.changes(labels, set())[1] == {"alert:soc", "alert:gone", "severity:high"}

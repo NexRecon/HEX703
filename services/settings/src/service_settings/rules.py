@@ -35,9 +35,17 @@ def wanted(form: dict[str, list[str]], channels: list[str]) -> set[str]:
     return labels
 
 
-def changes(current: list[str], want: set[str]) -> tuple[set[str], set[str]]:
-    """(labels to add, labels to remove): rule labels only, compared case-insensitively."""
-    have = {x for x in current if is_rule(x)}
+def changes(current: list[str], want: set[str], channels=None) -> tuple[set[str], set[str]]:
+    """(labels to add, labels to remove): rule labels only, compared case-insensitively.
+    With `channels` (the names the page knows), an alert:<channel> label for any other channel
+    is kept: the form cannot show it, so a save must not remove it (#198, F30)."""
+    known = None if channels is None else {c.lower() for c in channels}
+
+    def unseen(x: str) -> bool:
+        low = x.strip().lower()
+        return known is not None and low.startswith("alert:") and low[6:] not in known
+
+    have = {x for x in current if is_rule(x) and not unseen(x)}
     have_lower = {x.lower() for x in have}
     want_lower = {w.lower() for w in want}
     add = {x for x in want if x.lower() not in have_lower}
