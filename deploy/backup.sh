@@ -74,14 +74,22 @@ echo "backup written: $dir/$ts"
 # Keep the newest $keep complete backups; leftovers of failed runs go too.
 find "$dir" -mindepth 1 -maxdepth 1 -type d -name '.partial-*' -exec rm -rf {} +
 mapfile -t old < <(find "$dir" -mindepth 1 -maxdepth 1 -type d -name '20*Z' | sort | head -n -"$keep")
-for o in "${old[@]}"; do rm -rf "$o" && echo "removed old backup: $o"; done
+failed=0
+for o in "${old[@]}"; do rm -rf "$o" && echo "removed old backup: $o" || failed=1; done
+
+trap - EXIT
+restart # before the report: nothing after this keeps the stack down
 
 # For the Health page (#250): when, how big, how long. Never the reason a good backup fails.
-if docker volume inspect "${project}_monitorstate" >/dev/null 2>&1; then
-  jq -nc --arg at "$ts" --argjson bytes "$(du -sb "$dir/$ts" | cut -f1)" --argjson seconds "$((SECONDS - started))" \
+told() {
+  local report
+  report=$(jq -nc --arg at "$ts" --arg bytes "$(du -sb "$dir/$ts" | cut -f1)" --argjson seconds "$((SECONDS - started))" \
     --argjson kept "$(find "$dir" -mindepth 1 -maxdepth 1 -type d -name '20*Z' | wc -l)" \
-    '{at: ($at | strptime("%Y%m%dT%H%M%SZ") | mktime), bytes: $bytes, seconds: $seconds, kept: $kept}' |
-    timeout 60 docker run --rm -i -v "${project}_monitorstate:/v" busybox:1.37.0 \
-      sh -c 'cat >/v/backup.json.new && chmod 644 /v/backup.json.new && mv /v/backup.json.new /v/backup.json' ||
-    echo "note: the Health page was not told of this backup" >&2
+    '{at: ($at | strptime("%Y%m%dT%H%M%SZ") | mktime), bytes: ($bytes | tonumber), seconds: $seconds, kept: $kept}') || return 1
+  timeout -k 5 60 docker run --rm -i -v "${project}_monitorstate:/v" busybox:1.37.0 \
+    sh -c 'cat >/v/backup.json.new && chmod 644 /v/backup.json.new && mv /v/backup.json.new /v/backup.json' <<<"$report"
+}
+if timeout -k 5 60 docker volume inspect "${project}_monitorstate" >/dev/null 2>&1; then
+  told || echo "note: the Health page was not told of this backup" >&2
 fi
+[ "$failed" = 0 ] || { echo "an old backup could not be removed" >&2; exit 1; }

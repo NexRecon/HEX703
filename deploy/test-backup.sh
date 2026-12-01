@@ -245,6 +245,15 @@ told | jq -e '.bytes > 100 and .seconds >= 0 and .kept == 2' >/dev/null || fail 
 first=$(told)
 sleep 1; PATH="$(broken -i):$PATH" "$here/backup.sh" >/dev/null 2>"$t/err" || fail "a backup failed because the Health page was not told"
 grep -q 'was not told' "$t/err" && [ "$(told)" = "$first" ] || fail "not told, and not said: $(cat "$t/err")"
+mkdir "$t/nodu" && printf '#!/bin/sh\nexit 1\n' >"$t/nodu/du" && chmod +x "$t/nodu/du"
+sleep 1; PATH="$t/nodu:$PATH" "$here/backup.sh" >/dev/null 2>"$t/err" || fail "a backup failed because its size is not known"
+grep -q 'was not told' "$t/err" && [ "$(told)" = "$first" ] || fail "a bad report replaced the last good one: $(told)"
+running || fail "the stack is down after a report that failed"
+# an old backup that cannot be removed is a failure (the disk fills), and the stack runs
+mkdir "$t/norm" && printf '#!/bin/sh\ncase "$*" in *20*Z) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v rm)" >"$t/norm/rm" && chmod +x "$t/norm/rm"
+sleep 1; PATH="$t/norm:$PATH" "$here/backup.sh" >/dev/null 2>"$t/err" && fail "an old backup that stays is not a failure"
+grep -q 'could not be removed' "$t/err" && running || fail "old backup kept: $(cat "$t/err")"
+sleep 1; "$here/backup.sh" >/dev/null || fail "no backup after one whose clean-up failed"
 b=$(newest)
 out=$("$here/restore.sh" "$b" --yes 2>&1) || fail "restore with a settings volume failed: $out"
 grep -q 'LeakRadar daily cap set to 0' <<<"$out" || fail "the cap reset was not reported: $out"
