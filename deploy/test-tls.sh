@@ -44,7 +44,7 @@ trusted DNS:hex703.example.org -verify_hostname hex703.example.org || fail "this
 ! eku=emailProtection purpose=smimesign trusted email:a@mail.example.org || fail "the authority can sign for mail"
 [ "$(sums)" = "$first" ] || fail "a refused name changed the certificates"
 make "$certs" hex703.example.org || fail "no renewal"
-[ "$(sums | grep ca)" = "$(grep ca <<<"$first")" ] && [ "$(sums)" != "$first" ] || fail "a renewal changed the authority, or nothing"
+[ "$(sums | grep ' ca\.')" = "$(grep ' ca\.' <<<"$first")" ] && [ "$(sums)" != "$first" ] || fail "a renewal changed the authority, or nothing"
 mv "$certs/ca.key" "$t/offline.key"
 ! make "$certs" hex703.example.org || fail "replaced the trusted authority because ca.key was away"
 [ ! -e "$certs/ca.key" ] && mv "$t/offline.key" "$certs/ca.key"
