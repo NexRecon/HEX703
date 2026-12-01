@@ -45,16 +45,24 @@ _CONNECTORS = """query Monitor {
 }"""
 
 
-def containers(listing: list[dict]) -> dict[str, tuple]:
-    """Docker's container list -> problems."""
-    problems = {}
+def watched(listing: list[dict]) -> list[dict]:
+    """Without `compose run` jobs (reports) and one-shot checks, which end by design."""
+    out = []
     for c in listing:
         labels = c.get("Labels") or {}
         if (
-            labels.get("com.docker.compose.oneoff") == "True"
-            or labels.get("hex703.monitor") == "off"
+            labels.get("com.docker.compose.oneoff") != "True"
+            and labels.get("hex703.monitor") != "off"
         ):
-            continue  # `compose run` jobs (reports) and one-shot checks end by design
+            out.append(c)
+    return out
+
+
+def containers(listing: list[dict]) -> dict[str, tuple]:
+    """Docker's container list -> problems."""
+    problems = {}
+    for c in watched(listing):
+        labels = c.get("Labels") or {}
         name = c["Names"][0].lstrip("/")
         if c["State"] != "running":
             problems[f"container:{name}"] = ("health.container.state",
@@ -66,28 +74,77 @@ def containers(listing: list[dict]) -> dict[str, tuple]:
     return problems
 
 
+def in_queue(node: dict) -> int:
+    return (node.get("connector_queue_details") or {}).get("messages_number") or 0
+
+
 def connectors(nodes: list[dict], queue_max: int) -> dict[str, tuple]:
     problems = {}
     for n in nodes:
         name = n["name"]
         if not n["built_in"] and not n["active"]:  # built-ins (feeds, tasks) have no heartbeat
             problems[f"connector:{name}"] = ("health.connector.inactive", {"name": name})
-        queued = (n.get("connector_queue_details") or {}).get("messages_number") or 0
+        queued = in_queue(n)
         if queued > queue_max:
             problems[f"queue:{name}"] = ("health.queue", {"name": name, "n": queued})
     return problems
+
+
+def disk_used(fs: dict) -> float | None:
+    """Percent used of the fullest data disk; None when no node is listed."""
+    totals = [node["fs"]["total"] for node in fs.get("nodes", {}).values()]
+    return max((100 * (1 - d["available_in_bytes"] / d["total_in_bytes"]) for d in totals),
+               default=None)  # fmt: skip
 
 
 def elastic(health: dict, fs: dict, disk_max: int) -> dict[str, tuple]:
     problems = {}
     if health.get("status") == "red":
         problems["elastic:status"] = ("health.elastic.red", {})
-    for node in fs.get("nodes", {}).values():
-        total = node["fs"]["total"]
-        used = 100 * (1 - total["available_in_bytes"] / total["total_in_bytes"])
-        if used > disk_max:
-            problems["elastic:disk"] = ("health.elastic.disk", {"used": f"{used:.0f}"})
+    used = disk_used(fs)
+    if used is not None and used > disk_max:
+        problems["elastic:disk"] = ("health.elastic.disk", {"used": f"{used:.0f}"})
     return problems
+
+
+def listed_containers(listing: list[dict]) -> list[dict]:
+    """What the Health tab lists (#185)."""
+    return sorted(({"name": c["Names"][0].lstrip("/"), "state": c["State"], "status": c["Status"]}
+                   for c in watched(listing)), key=lambda c: c["name"])  # fmt: skip
+
+
+def listed_connectors(nodes: list[dict]) -> list[dict]:
+    return sorted(({"name": n["name"], "active": bool(n["active"]),
+                    "built_in": bool(n["built_in"]), "queue": in_queue(n)} for n in nodes),
+                  key=lambda n: n["name"].lower())  # fmt: skip
+
+
+SAMPLE_SECONDS = 900  # one point of the Health tab's history ...
+SAMPLES = 96  # ... and a day of them
+
+
+def sample(history: list, seen: dict, now: float) -> list:
+    """The history with a point for now added when the last one is old enough. A part that could
+    not be read is None: a gap, not a zero."""
+    if history and 0 <= now - history[-1]["at"] < SAMPLE_SECONDS:
+        return history
+    nodes = seen["connectors"]
+    queue = None if nodes is None else sum(n["queue"] for n in nodes)
+    return [*history, {"at": now, "queue": queue, "disk": seen["disk"]}][-SAMPLES:]
+
+
+def number(value) -> float | None:
+    return None if value is None else float(value)
+
+
+def load_history(path: Path) -> list:
+    """The points kept in the health file, so a restart does not empty the history."""
+    try:
+        points = json.loads(path.read_text())["history"]
+        return [{"at": float(p["at"]), "queue": number(p["queue"]), "disk": number(p["disk"])}
+                for p in points]  # fmt: skip
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
 
 
 class Tracker:
@@ -129,10 +186,11 @@ def save(path: Path, data: dict) -> None:
     os.replace(tmp, path)
 
 
-def check(api, session, docker_url: str, es_url: str, project: str, cfg) -> tuple[dict, set]:
-    """One round of every check -> (problems, prefixes of the keys that could not be checked).
-    A part that cannot be reached is itself a problem."""
+def check(api, session, docker_url: str, es_url: str, project: str, cfg) -> tuple:
+    """One round of every check -> (problems, prefixes of the keys that could not be checked,
+    what each part answered). A part that cannot be reached is itself a problem, and None."""
     problems, unknown = {}, set()
+    seen = {"containers": None, "connectors": None, "disk": None}
 
     def get(url, **params):
         r = session.get(url, params=params or None, timeout=10)
@@ -141,22 +199,30 @@ def check(api, session, docker_url: str, es_url: str, project: str, cfg) -> tupl
 
     try:
         flt = json.dumps({"label": [f"com.docker.compose.project={project}"]})
-        problems |= containers(get(f"{docker_url}/containers/json", all=1, filters=flt))
+        found = get(f"{docker_url}/containers/json", all=1, filters=flt)
+        found_problems, listed = containers(found), listed_containers(found)
+        problems |= found_problems
+        seen["containers"] = listed  # only once all of it could be used
     except Exception as e:
         problems["docker"] = ("health.docker.down", {"error": f"{type(e).__name__}: {e}"})
         unknown.add("container:")
     try:
-        problems |= connectors(api.query(_CONNECTORS)["data"]["connectors"], cfg["queue_max"])
+        found = api.query(_CONNECTORS)["data"]["connectors"]
+        found_problems, listed = connectors(found, cfg["queue_max"]), listed_connectors(found)
+        problems |= found_problems
+        seen["connectors"] = listed
     except Exception as e:
         problems["opencti"] = ("health.opencti.down", {"error": f"{type(e).__name__}: {e}"})
         unknown |= {"connector:", "queue:"}
     try:
         health = get(f"{es_url}/_cluster/health")
-        problems |= elastic(health, get(f"{es_url}/_nodes/stats/fs"), cfg["disk_max"])
+        found = get(f"{es_url}/_nodes/stats/fs")
+        problems |= elastic(health, found, cfg["disk_max"])
+        seen["disk"] = disk_used(found)
     except Exception as e:
         problems["elastic"] = ("health.elastic.down", {"error": f"{type(e).__name__}: {e}"})
         unknown.add("elastic:")
-    return problems, unknown
+    return problems, unknown, seen
 
 
 def main() -> None:
@@ -185,9 +251,11 @@ def main() -> None:
     told = {}  # key -> (problem, code) of what was alerted, for its recovery
     since, recent = {}, []  # key -> first seen; the last recoveries (newest first)
     health_file = Path(settings.get("MONITOR_HEALTH_FILE", "monitor-health.json"))
+    history = load_history(health_file)
     log.info("watching project %s every %d s -> %s", project, interval, dests or "no destination")
     while True:
-        tracker.update(*check(api, session, docker_url, es_url, project, cfg))
+        problems, unknown, seen = check(api, session, docker_url, es_url, project, cfg)
+        tracker.update(problems, unknown)
         for key in sorted(k for k in tracker.alerted if k not in told):
             problem, sev = tracker.last[key], severity(key)
             told[key] = problem, codes.next(sev)
@@ -200,7 +268,9 @@ def main() -> None:
         now = time.time()
         since = {k: since.get(k, now) for k in tracker.last}
         try:
-            save(health_file, snapshot(tracker, told, since, recent, now, interval))
+            history = sample(history, seen, now)
+            save(health_file, snapshot(tracker, told, since, recent, now, interval)
+                 | {"parts": seen, "history": history})  # fmt: skip
         except OSError as e:  # the alerts matter more than the page
             log.error("health file %s not written: %s", health_file, e)
         time.sleep(interval)

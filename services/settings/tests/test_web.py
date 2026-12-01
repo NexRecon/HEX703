@@ -324,8 +324,131 @@ def test_health_tab_without_a_report_or_with_an_old_one(tmp_path):
         body = call(port, "GET", "/health", cookie=cookie)[2]
     finally:
         srv.shutdown()
-    assert "may have stopped" in body and "No open problems." in body
-    assert body.count('class="card status good"') == 5
+    assert "may have stopped" in body and "No open problems." not in body
+    assert body.count('class="card status unknown"') == 5  # nobody looked: not good (#185)
+    assert "status good" not in body
+
+
+def health_body(tmp_path, state, now=1000.0):
+    srv = health_server(tmp_path, {"interval": 60, "problems": [], "recovered": []} | state, now)
+    try:
+        cookie, _, _ = sign_in(srv.server_address[1])
+        status, _, body = call(srv.server_address[1], "GET", "/health", cookie=cookie)
+    finally:
+        srv.shutdown()
+    assert status == 200
+    return body
+
+
+PARTS = {
+    "containers": [
+        {"name": "hex703-<x>-1", "state": "running", "status": "Up 2 hours (<b>)"},
+        {"name": "hex703-redis-1", "state": "exited", "status": "Exited (137)"},
+    ],
+    "connectors": [
+        {"name": "[FEED] busy", "active": False, "built_in": True, "queue": 3},
+        {"name": "[FEED] idle", "active": False, "built_in": True, "queue": 0},
+        {"name": "CVE", "active": True, "built_in": False, "queue": 12},
+        {"name": "KEV", "active": True, "built_in": False, "queue": 0},
+        {"name": "OTX", "active": False, "built_in": False, "queue": 0},
+    ],
+    "disk": 40.0,
+}
+
+
+def plain(text):
+    return text.replace("\u2068", "").replace("\u2069", "")
+
+
+def health_rows(body):
+    """(class, name, text, state) of each listed part, HTML as it stands."""
+    found = r'<li class="status (\w+)"><span class="dot" aria-hidden="true"></span>'
+    found += r'<span class="what">(.*?)</span><span class="hint">(.*?)</span>'
+    found += r'<span class="state">(.*?)</span></li>'
+    return re.findall(found, plain(body))
+
+
+def problem(key):
+    return {"key": key, "text": "x", "values": {}, "since": 1.0}
+
+
+def test_health_tab_lists_every_container_and_connector(tmp_path):
+    state = {"checked": 990.0, "parts": PARTS, "problems": [
+        problem("container:hex703-redis-1"), problem("queue:CVE"), problem("connector:OTX"),
+        problem("connector:CVE")]}  # fmt: skip
+    assert health_rows(health_body(tmp_path, state)) == [
+        ("good", "hex703-&lt;x&gt;-1", "Up 2 hours (&lt;b&gt;)", "OK"),
+        ("bad", "hex703-redis-1", "Exited (137)", "Problem"),
+        ("good", "[FEED] busy", "3 messages waiting", "OK"),  # an idle one is not listed
+        ("bad", "CVE", "12 messages waiting", "Problem"),
+        ("good", "KEV", "0 messages waiting", "OK"),
+        ("bad", "OTX", "0 messages waiting", "Problem"),
+    ]
+
+
+def test_health_tab_shows_a_part_that_was_not_read_as_unknown(tmp_path):
+    parts = {"containers": None, "connectors": PARTS["connectors"], "disk": None}
+    body = health_body(tmp_path, {"checked": 990.0, "parts": parts})
+    assert "Unknown: not checked" in body and len(health_rows(body)) == 4
+    none = {"containers": [], "connectors": [], "disk": 1.0}  # read, and there are none
+    assert "Unknown" not in health_body(tmp_path, {"checked": 990.0, "parts": none})
+    rows = health_rows(health_body(tmp_path, {"checked": 100.0, "parts": PARTS}))
+    assert {(r[0], r[3]) for r in rows} == {("unknown", "Unknown")} and len(rows) == 6  # stale
+
+
+def point(at, queue, disk):
+    return {"at": 100_000.0 + at, "queue": queue, "disk": disk}
+
+
+def trend(tmp_path, history, now=100_000.0, **parts):
+    state = {"checked": 100_000.0, "history": history}
+    state["parts"] = {"containers": [], "connectors": None, "disk": None} | parts
+    body = health_body(tmp_path, state, now=now)
+    return re.findall(r'<polyline points="([^"]+)"/>', body), plain(body)
+
+
+def test_health_tab_draws_the_last_day_with_gaps(tmp_path):
+    history = [point(-90_000, 999, 99), point(-86_400, 10, 50), point(-7200, 5, 50),
+               point(-5400, 5, 50), point(-4500, None, 50), point(-3600, 5, 50),
+               point(3600, 888, 88)]  # fmt: skip
+    nodes = [{"name": n, "built_in": False, "queue": q} for n, q in (("a", 2), ("b", 5))]
+    lines, body = trend(tmp_path, history, disk=25.0, connectors=nodes)
+    assert lines == [
+        "0.0,20.0 0.0,20.0", "220.0,20.0 225.0,20.0 227.5,20.0 230.0,20.0",  # disk, of 100
+        "0.0,2.0 0.0,2.0", "220.0,20.0 225.0,20.0", "230.0,20.0 230.0,20.0",  # of its own most
+    ]  # fmt: skip
+    assert "Data disk used: 25% now, 50% at most" in body  # now: the last check, not a point
+    assert "Messages waiting: 7 now, 10 at most" in body
+
+
+def test_health_tab_says_unknown_for_now_when_it_was_not_read_or_is_stale(tmp_path):
+    _, body = trend(tmp_path, [point(-900, 9, 40)])  # OpenCTI, Elasticsearch not read
+    assert "Data disk used: Unknown now, 40% at most" in body
+    assert "Messages waiting: Unknown now, 9 at most" in body
+    _, body = trend(tmp_path, [point(-900, 9, 40)], now=104_000.0, disk=90.0, connectors=[])
+    assert "Data disk used: Unknown now, 40% at most" in body  # 90%: over an hour ago
+    lines, body = trend(tmp_path, [point(-900, 9, 40)], now=900_000.0, disk=90.0)
+    assert lines == [] and "Last 24 hours" not in body and "No open problems" not in body
+
+
+def test_health_tab_draws_empty_queues_and_no_history(tmp_path):
+    lines, body = trend(tmp_path, [point(-900, 0, 1), point(0, 0, 1)], connectors=[])
+    assert lines[1] == "237.5,38.0 240.0,38.0" and "Messages waiting: 0 now, 0 at most" in body
+    lines, body = trend(tmp_path, [], disk=3.0)
+    assert lines == [] and "Data disk used: 3% now, 3% at most" in body
+
+
+@pytest.mark.parametrize("bad", [
+    {"parts": {"disk": 1.0}}, {"parts": ["x"]}, {"parts": {"containers": [1], "connectors": []}},
+    {"parts": {"containers": [], "connectors": [{"name": "x", "built_in": False}]}},
+    {"history": {"at": 1}}, {"history": [{"at": 990.0}]},
+    {"history": [{"at": None, "queue": 1, "disk": 1}]},
+    {"history": [{"at": 990.0, "queue": "x", "disk": 1}]},
+])  # fmt: skip
+def test_a_list_or_history_of_another_shape_never_hides_the_open_problems(tmp_path, bad):
+    body = health_body(tmp_path, {"checked": 990.0, "problems": [problem("elastic:disk")]} | bad)
+    assert "has not reported yet" not in body
+    assert "Problems: 1" in body and '<span class="what">elastic:disk</span>' in body
 
 
 def test_health_tab_needs_a_sign_in(tmp_path):
