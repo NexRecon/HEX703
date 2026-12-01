@@ -6,7 +6,11 @@ applies that user's rights to every read and write.
 
 from hex_common.watchlist import KINDS, WATCH_LABEL
 
-_ME = "query Me { me { id name user_email capabilities { name } } }"
+_ME = "query Me { me { id name user_email capabilities { name } groups { edges { node { name } } } } }"  # noqa: E501
+# Who may do what beyond the watchlist (#195): membership of these OpenCTI groups, which an
+# OpenCTI admin manages (Settings > Security > Groups). Admins (BYPASS) may do everything.
+GROUPS = {"search": "HEX703 Search", "reveal": "HEX703 Reveal", "spend": "HEX703 Spend",
+          "budget": "HEX703 Budget"}  # fmt: skip
 
 _TERMS = """query SettingsTerms($filters: FilterGroup, $after: ID) {
   stixCoreObjects(first: 500, after: $after, filters: $filters, orderBy: created_at,
@@ -69,6 +73,16 @@ def me(api) -> dict:
 def is_admin(user: dict) -> bool:
     """OpenCTI's administrators hold BYPASS (all rights); the Setup tab is theirs only."""
     return any(c.get("name") == "BYPASS" for c in user.get("capabilities") or [])
+
+
+def roles(user: dict) -> frozenset[str]:
+    """An admin: "admin" and every role. Else the roles of the GROUPS the user is in."""
+    if is_admin(user):
+        return frozenset({"admin", *GROUPS})
+    names = {
+        (e.get("node") or {}).get("name") for e in (user.get("groups") or {}).get("edges") or []
+    }
+    return frozenset(r for r, g in GROUPS.items() if g in names)
 
 
 def terms(api) -> list[dict]:

@@ -108,6 +108,7 @@ class App:
             "id": user["id"],
             "name": user.get("name") or user.get("user_email"),
             "admin": opencti.is_admin(user),
+            "roles": opencti.roles(user),
             "csrf": secrets.token_urlsafe(32),
             "until": self.clock() + self.ttl,
             "flash": None,
@@ -122,6 +123,12 @@ def _e(value) -> str:
 
 
 TABS = (("/", "settings.watchlist"), ("/health", "settings.tab.health"))
+# The role each action needs (opencti.GROUPS, #195); any other action is for admins only.
+ACTION_ROLE = {"search": "search", "search.save": "search",
+               "logins.view": "reveal", "/logins/save": "reveal", "post.reveal": "reveal",
+               "/logins/unlock": "spend",
+               "/logins/cap": "budget", "/logins/repair": "budget"}  # fmt: skip
+TAB_ROLE = {"/search": "search", "/logins": "reveal"}  # other ADMIN_TABS: admins only
 ADMIN_TABS = (
     ("/search", "settings.tab.search"),
     ("/logins", "settings.tab.logins"),
@@ -136,7 +143,8 @@ def page(lang: str, title: str, body: str, s: dict | None = None, tab: str = "")
     side = f'<a href="?lang={other}">{_e(t("settings.lang_other", lang))}</a>'
     nav = ""
     if s:
-        tabs = TABS + (ADMIN_TABS if s.get("admin") else ())
+        mine = s.get("roles") or ()
+        tabs = TABS + tuple(x for x in ADMIN_TABS if TAB_ROLE.get(x[0], "admin") in mine)
         nav = '<nav class="tabs">' + "".join(
             f'<a href="{p}"{' class="on" aria-current="page"' if p == tab else ""}>'
             f"{_e(t(key, lang))}</a>" for p, key in tabs) + "</nav>"  # fmt: skip
@@ -996,10 +1004,15 @@ def handler(app: App):
                 raise
             self._note(s, action, "ok", target, note["detail"], rid)
 
-        def _admin(self, s: dict, action: str, target: str = "") -> bool:
-            if self._still_admin(s):
+        def _may(self, s: dict, action: str, target: str = "") -> bool:
+            """The role `action` needs (ACTION_ROLE, else admin), asked of OpenCTI each time; a
+            refusal is in the audit log."""
+            role = ACTION_ROLE.get(action, "admin")
+            if role in self._roles_now(s):
                 return True
-            self._note(s, action, "refused", target, "not confirmed as an OpenCTI admin")
+            why = ("not confirmed as an OpenCTI admin" if role == "admin"
+                   else f"not in OpenCTI group {opencti.GROUPS[role]!r} nor admin")  # fmt: skip
+            self._note(s, action, "refused", target, why)
             return False
 
         def _cookie(self, name: str) -> str | None:
@@ -1067,7 +1080,7 @@ def handler(app: App):
             if not s:
                 return self._login(lang)
             if path == "/setup":
-                if not (app.setup and self._admin(s, "setup.view")):  # not shown, not there
+                if not (app.setup and self._may(s, "setup.view")):  # not shown, not there
                     return self._send(404, page(lang, "404", "<p>404</p>"))
                 return self._send(200, setup_page(app, s, lang), set_lang)
             if path == "/leakradar/post":
@@ -1077,7 +1090,7 @@ def handler(app: App):
             if path == "/logins":
                 key_file = (app.setup or {}).get("leakradar")
                 form = parse_qs(urlparse(self.path).query)
-                if not (key_file and self._admin(s, "logins.view", (form.get("q") or [""])[0])):
+                if not (key_file and self._may(s, "logins.view", (form.get("q") or [""])[0])):
                     return self._send(404, page(lang, "404", "<p>404</p>"))
 
                 rid = ""
@@ -1091,7 +1104,7 @@ def handler(app: App):
                 body = logins_page(s, lang, app.setup, key, form, record)
                 return self._send(200, body, set_lang)
             if path == "/upgrade":
-                if not (app.setup and self._admin(s, "upgrade.view")):
+                if not (app.setup and self._may(s, "upgrade.view")):
                     return self._send(404, page(lang, "404", "<p>404</p>"))
                 return self._send(200, upgrade_page(app, s, lang), set_lang)
             if path == "/health":
@@ -1185,10 +1198,10 @@ def handler(app: App):
             raise rules.FormError("settings.error.unknown")
 
         def _reveal(self, s: dict, lang: str) -> None:
-            """A dark web post in full, for admins: logged with who opened which post."""
+            """A dark web post in full (HEX703 Reveal, #195): logged with who opened which post."""
             key_file = (app.setup or {}).get("leakradar")
             post_id = parse_qs(urlparse(self.path).query).get("id", [""])[0]
-            if not (key_file and self._admin(s, "post.reveal", post_id)):  # not shown, not there
+            if not (key_file and self._may(s, "post.reveal", post_id)):  # not shown, not there
                 return self._send(404, page(lang, "404", "<p>404</p>"))
             rid = app.audit.write(s, "post.reveal", "started", post_id)
             try:
@@ -1204,11 +1217,11 @@ def handler(app: App):
             self._send(200, post_page(s, lang, found))
 
         def _search(self, s: dict, lang: str) -> None:
-            """The Search tab: admins only, like Setup. A search spends no points."""
+            """The Search tab (HEX703 Search, #195). A search spends no points."""
             key_file = (app.setup or {}).get("leakradar")
             form = parse_qs(urlparse(self.path).query)
             asked = (form.get("q") or [""])[0]
-            if not (key_file and self._admin(s, "search", asked)):  # not shown, not there
+            if not (key_file and self._may(s, "search", asked)):  # not shown, not there
                 return self._send(404, page(lang, "404", "<p>404</p>"))
             key, result = leakradar.read_key(key_file), "ok"
             rid = app.audit.write(s, "search", "started", asked) if asked else ""
@@ -1234,7 +1247,7 @@ def handler(app: App):
             """Save in the background (up to 1,000 posts can take minutes); the tab shows it."""
             key_file = (app.setup or {}).get("leakradar")
             asked = (form.get("q") or [""])[0]
-            if not (key_file and self._admin(s, "search.save", asked)):
+            if not (key_file and self._may(s, "search.save", asked)):
                 return self._send(403, page(lang, "403", "<p>403</p>"))
             try:
                 search = leakradar.search_from(form)
@@ -1256,7 +1269,7 @@ def handler(app: App):
             sid = self._cookie(COOKIE)
 
             def keep_going() -> bool:
-                return app.session(sid) is s and self._still_admin(s)
+                return app.session(sid) is s and "search" in self._roles_now(s)
 
             key, api = leakradar.read_key(key_file), s["api"]
             reveal = app.setup.get("reveal_url", "")
@@ -1283,19 +1296,21 @@ def handler(app: App):
             threading.Thread(target=work, daemon=True).start()
             self._redirect(to=back)
 
-        def _still_admin(self, s: dict) -> bool:
-            """Asked of OpenCTI each time: an admin right taken away mid-session counts at once."""
+        def _roles_now(self, s: dict) -> frozenset[str]:
+            """Asked of OpenCTI each time: a right or group removed mid-session counts at once."""
             try:
-                s["admin"] = opencti.is_admin(opencti.me(s["api"]))
+                user = opencti.me(s["api"])
+                s["admin"], s["roles"] = opencti.is_admin(user), opencti.roles(user)
             except opencti.OpenCTIError:
-                s["admin"] = False
-            return s["admin"]
+                s["admin"], s["roles"] = False, frozenset()
+            return s["roles"]
 
         def _setup(self, path: str, form: dict, s: dict, lang: str) -> None:
-            """A Setup action: admins only, asked of OpenCTI again for each one (rights can
+            """A Setup, Upgrade or Leaked logins action, for its role (ACTION_ROLE; else admins),
+            asked of OpenCTI again for each one (rights can
             change during a session). Each one is in the audit log with who did it."""
             target = " ".join((form.get(k) or [""])[0] for k in AUDIT_FIELDS.get(path, ())).strip()
-            if not (app.setup and self._admin(s, path, target)):
+            if not (app.setup and self._may(s, path, target)):
                 return self._send(403, page(lang, "403", "<p>403</p>"))
             try:
                 with self._recorded(s, path, target) as note:

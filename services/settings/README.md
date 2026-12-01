@@ -65,9 +65,9 @@ What it can do, and nothing more:
   `dark_web` monitor on the account's first alert channel, with auto unlock always off; new posts
   that mention it reach OpenCTI as reports.
   **Reveal a full post** (#143): `/leakradar/post?id=<post id>` shows one dark web post in full,
-  not redacted, read live from LeakRadar. It is admins only, never stored or cached, and each
+  not redacted, read live from LeakRadar. It needs HEX703 Reveal (or admin), is never stored or cached, and each
   reveal is in the audit log (below).
-- **Search** (#161, #176, admins): search LeakRadar's dark web index for any word, with options:
+- **Search** (#161, #176, group HEX703 Search, see Who may do what): search LeakRadar's dark web index for any word, with options:
   - where to search (everything, title, text, or author by exact name);
   - publish dates;
   - forums;
@@ -87,7 +87,7 @@ What it can do, and nothing more:
   `GET /notifications`, `GET /profile`, `PATCH /notifications/<id>/active`,
   `GET /notification_methods`, `POST /notifications`, `GET /search/dark-web/post/<id>` and
   `POST /search/dark-web`.
-- **Leaked logins tab** (#178, admins): logins stolen by infostealers that LeakRadar found, for a
+- **Leaked logins tab** (#178, group HEX703 Reveal; unlocking also needs HEX703 Spend): logins stolen by infostealers that LeakRadar found, for a
   domain (employees, customers, third parties) or one e-mail or username.
   - Searching is free and never unlocks.
   - The page shows the counts, which logins are locked, and the cost of unlocking: 1 point per
@@ -135,6 +135,26 @@ Every action is in the audit log.
 It cannot touch `.env`, other secrets or other containers. Everything else (connector users,
 the live stream, the OpenCTI notification trigger, `.env`) stays a step done by hand, explained
 in `docs/setup.md` (#118).
+
+## Who may do what (#195)
+
+Membership of OpenCTI groups decides who may use the LeakRadar tabs; an OpenCTI admin manages
+them (Settings > Security > Groups: create each group once, with no extra rights, and add
+users). There is no second user store. The page asks OpenCTI again before each action, so a
+user removed from a group loses the action at once. OpenCTI admins (`BYPASS`) may do
+everything. Every refusal is in the audit log.
+
+| Group | May |
+|---|---|
+| `HEX703 Search` | the Search tab: search the dark web index, save a search to OpenCTI |
+| `HEX703 Reveal` | open a dark web post in full; the Leaked logins tab (it shows unlocked passwords), save logins to OpenCTI |
+| `HEX703 Spend` | unlock logins (spends LeakRadar points, within the daily cap); needs `HEX703 Reveal` too, to see the tab |
+| `HEX703 Budget` | set the daily points cap; set unreadable ledger lines aside |
+| OpenCTI admins only | Setup (channels, bot token, LeakRadar key and monitors, restarts), Upgrade |
+
+A member sees only the tabs of their groups; the other pages answer 404, and other actions 403.
+Anyone who can manage OpenCTI's groups (the "Manage access" right, or admin) can add themselves to
+these groups, so give that right to admins only.
 
 ## Audit log (#193)
 
