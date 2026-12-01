@@ -914,6 +914,7 @@ def _version(v) -> tuple | None:
     )
 
 
+RELEASE = re.compile(r"20[0-9]{2}\.[0-9]{2}\.[0-9]{2}(\.[0-9]{1,3})?")  # as deploy/upgrade.sh
 VERSION = re.compile(r"[0-9]{1,4}\.[0-9]{1,8}\.[0-9]{1,8}")
 
 
@@ -944,8 +945,10 @@ def write_request(upgrade_dir: str, line: str) -> None:
 
 
 def update_ready(st: dict) -> bool:
-    running, tested = _version(st.get("running")), _version(st.get("tested"))
-    return bool(running and tested and tested > running and st.get("state") != "running")
+    """The server offers a signed release (#228) that is not installed; it checks again itself."""
+    name = st.get("release")
+    return (st.get("ready") is True and isinstance(name, str) and bool(RELEASE.fullmatch(name))
+            and st.get("state") != "running")  # fmt: skip
 
 
 def upgrade_card(upgrade_dir: str, hidden: str, tx) -> str:
@@ -954,7 +957,7 @@ def upgrade_card(upgrade_dir: str, hidden: str, tx) -> str:
     st = read_status(upgrade_dir)
     rows = "".join(
         f"<dt>{tx('settings.upgrade.' + k)}</dt><dd>{_e(st[k])}</dd>"
-        for k in ("running", "tested", "newest", "checked") if st.get(k)
+        for k in ("running", "release", "tested", "newest", "checked") if st.get(k)
     )  # fmt: skip
     state, notes = st.get("state"), ""
     step, result = st.get("step", ""), st.get("result", "")
@@ -966,14 +969,16 @@ def upgrade_card(upgrade_dir: str, hidden: str, tx) -> str:
     if not st.get("running"):
         notes += f"<p>{tx('settings.upgrade.unchecked')}</p>"
     elif update_ready(st):
-        notes += f"""<p class="msg">{tx("settings.upgrade.ready", version=st["tested"])}</p>
+        ready = tx("settings.upgrade.ready", release=st["release"], version=st.get("tested") or "?")
+        notes += f"""<p class="msg">{ready}</p>
 <form method="post" action="/upgrade/run">{hidden}
-<button class="btn">{tx("settings.upgrade.update_now", version=st["tested"])}</button></form>"""
+<button class="btn">{tx("settings.upgrade.update_now", release=st["release"])}</button></form>"""
     elif _version(st.get("newest")) and _version(st.get("tested")) and \
             _version(st["newest"]) > _version(st["tested"]):  # fmt: skip
         notes += f'<p class="hint">{tx("settings.upgrade.untested", version=st["newest"])}</p>'
     elif state != "running":
-        notes += f"<p>{tx('settings.upgrade.up_to_date')}</p>"
+        key = "up_to_date" if st.get("release") else "no_release"
+        notes += f"<p>{tx('settings.upgrade.' + key)}</p>"
     check = (
         ""
         if state == "running"
@@ -1537,9 +1542,9 @@ def handler(app: App):
                         cfg["state"], inventory.take(s["api"])
                     )  # none for this version yet
                     note = "saved"
-                write_request(cfg["upgrade"], f"upgrade {st['tested']}")
-                done = t("settings.upgrade.done.run", lang, version=st["tested"])
-                return done, f"update to OpenCTI {st['tested']} requested (snapshot {note})"
+                write_request(cfg["upgrade"], f"upgrade {st['release']}")
+                done = t("settings.upgrade.done.run", lang, release=st["release"])
+                return done, f"update to release {st['release']} requested (snapshot {note})"
             if path == "/setup/restart":
                 service = one("service")
                 if service not in cfg["containers"]:
