@@ -145,9 +145,17 @@ def test_reading_the_stream_is_the_heartbeat_also_when_it_is_quiet(
     assert started == [app.BEAT]
 
 
-@pytest.mark.parametrize(("first", "looks"), [("5000-0", [30, 41]), ("500-0", [30]), (None, [30])])
+@pytest.mark.parametrize(
+    ("first", "fails", "looks"),
+    [
+        ("5000-0", 0, [30, 30, 41, 30]),  # start, refresh, the gap, then the usual span
+        ("5000-0", 1, [30, 30, 41, 41, 30]),  # a term that failed is retried over the gap's span
+        ("500-0", 0, [30, 30, 30]),
+        (None, 0, [30, 30, 30]),
+    ],
+)
 def test_a_trimmed_stream_looks_back_again_over_every_alerting_term(
-    first, looks, tmp_path, monkeypatch, caplog
+    first, fails, looks, tmp_path, monkeypatch, caplog
 ):
     token = tmp_path / "token"
     token.write_text("t")
@@ -156,6 +164,7 @@ def test_a_trimmed_stream_looks_back_again_over_every_alerting_term(
     monkeypatch.setenv("OPENCTI_TOKEN_FILE", str(token))
     monkeypatch.setenv("ALERT_STATE_FILE", str(state))
     monkeypatch.setenv("ALERT_CODES_FILE", str(tmp_path / "c.json"))
+    monkeypatch.setenv("ALERT_WATCHLIST_REFRESH_SECONDS", "0")
     monkeypatch.setattr(app.pycti, "OpenCTIApiClient", lambda *a, **k: None)
     monkeypatch.setattr(app.channels, "read", dict)
     monkeypatch.setattr(app.send, "outbox", lambda *a: SimpleNamespace(langs=("en",)))
@@ -166,8 +175,13 @@ def test_a_trimmed_stream_looks_back_again_over_every_alerting_term(
     monkeypatch.setattr(app.time, "time", lambda: 1 + 40 * 86_400)  # 40 days after "1000-0"
     calls = []
 
+    failing = [fails]
+
     def look_back(api, terms, known, st, deliver, days, cap):
         calls.append((days, set(st.checked)))
+        if days > 30 and failing[0]:  # the term's search fails during the gap look-back
+            failing[0] -= 1
+            return
         st.checked.add("domain:example.com")
 
     monkeypatch.setattr(app, "look_back", look_back)
@@ -177,12 +191,14 @@ def test_a_trimmed_stream_looks_back_again_over_every_alerting_term(
 
     def events(lines):
         yield None, "connected", {} if first is None else {"firstEventId": first}
+        for i in range(1 + fails):  # each later event reads the watchlist again (refresh 0)
+            yield f"6000-{i}", "heartbeat", {}
         raise Stop
 
     monkeypatch.setattr(app.stream, "events", events)
     with pytest.raises(Stop):
         app.main()
     assert [days for days, _ in calls] == looks
-    if len(looks) == 2:  # the term already looked back is searched again
-        assert calls[1][1] == set()
+    if 41 in looks:  # the term already looked back is searched again
+        assert calls[looks.index(41)][1] == set()
         assert "no longer holds the events after 1000-0" in caplog.text

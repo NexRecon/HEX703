@@ -171,10 +171,15 @@ def main() -> None:
     days = settings.get_int("ALERT_BACKFILL_DAYS", 30)
     cap = settings.get_int("ALERT_BACKFILL_MAX", 20)
 
-    def read_terms(look_days: int = days):
+    span = days  # look-back days; wider after a trimmed stream until every term is done (#223)
+
+    def read_terms():
+        nonlocal span
         terms = watchlist.read(api)
-        look_back(api, terms, known, state, deliver, look_days, cap)
+        look_back(api, terms, known, state, deliver, span, cap)
         state.save()  # the terms looked back, and their alerts, are kept at once
+        if all(lookback.key(t) in state.checked for t in terms if t.alerts):
+            span = days  # a term that failed is retried over the same wider span
         return terms, time.monotonic()
 
     session = requests.Session()
@@ -197,12 +202,12 @@ def main() -> None:
                     terms, read_at = read_terms()
                 if event[1] == "connected" and (first := stream.gap(state.last_event, event[2])):
                     # the events missed while down were trimmed: find their alerts in stored data
-                    far = max(days, stream.days_since(state.last_event, time.time()))
+                    span = max(days, stream.days_since(state.last_event, time.time()))
                     log.error("stream: OpenCTI no longer holds the events after %s (its stream "
                               "starts at %s); looking back %d days for every alerting term",
-                              state.last_event, first, far)  # fmt: skip
+                              state.last_event, first, span)  # fmt: skip
                     state.checked.clear()
-                    terms, read_at = read_terms(far)
+                    terms, read_at = read_terms()
                 # save at once after an alert (raised-once), else at most every 10 s
                 if handle(event, terms, known, state, deliver) or time.monotonic() - saved_at > 10:
                     state.save()
