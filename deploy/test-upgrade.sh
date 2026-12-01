@@ -25,6 +25,33 @@ grep -q 'OPENCTI_VERSION=7.261127.0' <<<"$out" || fail "the version is not set"
 grep -q 'inventory.sh compare' <<<"$(grep '^run: ' <<<"$out" | tail -1)" || fail "no compare at the end"
 grep -q 'up -d --wait' <<<"$out" && grep -q ' build' <<<"$out" || fail "no build and up"
 
+# #192: images are pulled and built for the new version before .env changes
+n_build=$(grep -n ' build' <<<"$order" | head -1 | cut -d: -f1)
+n_bump=$(grep -n 'OPENCTI_VERSION=7.261127.0' <<<"$order" | grep -v ' build\| pull' | head -1 | cut -d: -f1)
+[ -n "$n_build" ] && [ -n "$n_bump" ] && [ "$n_build" -lt "$n_bump" ] || fail ".env is bumped before the images are built: $order"
+grep ' pull' <<<"$order" | grep -q 'OPENCTI_VERSION=7.261127.0' || fail "images are not pulled for the new version"
+grep ' build' <<<"$order" | grep -q 'OPENCTI_VERSION=7.261127.0' || fail "images are not built for the new version"
+
+# #192: no update without backups, nothing done
+printf 'HEX_UID=%s\nBACKUP_ENABLED=false\n' "$(id -u)" >"$t/deploy/.env"
+out=$(up upgrade 7.261127.0 2>&1) && fail "updated with BACKUP_ENABLED=false"
+grep -q 'backups are off' <<<"$out" && ! grep -q '^run: ' <<<"$out" || fail "no-backup refusal: $out"
+printf 'HEX_UID=%s\n' "$(id -u)" >"$t/deploy/.env"
+
+# #192: a key the tested compose file needs and .env lacks is refused before anything runs
+printf 'services:\n  a:\n    image: x:${OPENCTI_VERSION:?}\n    environment: [K=${NEW_KEY:?set NEW_KEY}]\n' >"$t/compose.yml"
+out=$(HEX_TEST_COMPOSE="$t/compose.yml" up upgrade 7.261127.0 2>&1) && fail "updated with a missing .env key"
+grep -q 'lacks NEW_KEY OPENCTI_VERSION' <<<"$out" && ! grep -q '^run: ' <<<"$out" || fail "missing-key refusal: $out"
+printf 'HEX_UID=%s\nOPENCTI_VERSION=7.261109.0\nNEW_KEY=x\n' "$(id -u)" >"$t/deploy/.env"
+HEX_TEST_COMPOSE="$t/compose.yml" up upgrade 7.261127.0 >/dev/null || fail "refused although every key is set"
+printf 'HEX_UID=%s\n' "$(id -u)" >"$t/deploy/.env"
+
+# #192 (F27): a loss found by the inventory compare is a failed update, not done
+out=$(HEX_TEST_COMPARE=1 up upgrade 7.261127.0 2>&1) && fail "a loss in the compare exited 0"
+grep -q 'status: failed | compare the inventory | upgraded to 7.261127.0, but data was lost' <<<"$out" || fail "a loss shows as: $out"
+out=$(HEX_TEST_COMPARE=0 up upgrade 7.261127.0 2>&1) || fail "a clean compare failed: $out"
+grep -q 'status: done | upgraded to 7.261127.0 | nothing was lost' <<<"$out" || fail "a clean compare shows as: $out"
+
 [ "$(code upgrade 7.261201.0)" = 1 ] || fail "upgraded to a version that is not the tested one"
 [ "$(HEX_TEST_RUNNING=7.261127.0 code upgrade 7.261127.0)" = 1 ] || fail "upgraded to the running version"
 [ "$(HEX_TEST_RUNNING=7.261200.0 code upgrade 7.261127.0)" = 1 ] || fail "downgraded"

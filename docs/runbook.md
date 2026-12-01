@@ -205,11 +205,15 @@ sudo systemctl start hex703-upgrade-check.service   # first check now
 1. git pull (as the deploy user);
 2. inventory save;
 3. backup (the stack is down for a few minutes);
-4. set `OPENCTI_VERSION`;
-5. pull images, build ours, start the stack;
-6. inventory compare.
+4. pull images and build ours, for the new version;
+5. set `OPENCTI_VERSION` (only now: a failed build leaves `.env` as it was);
+6. start the stack;
+7. inventory compare: a loss is a **failed** update, shown in the tab (#192).
 
-It refuses any version but the tested one, and any version not newer than the running one.
+It refuses any version but the tested one, and any version not newer than the running one. It
+also refuses, before changing anything, when backups are off (`BACKUP_ENABLED=false`) or when
+`deploy/.env` lacks a key the tested `docker-compose.yml` requires (`${KEY:?}`); the tab names
+the key, which you add from `deploy/.env.example` before updating again (#192).
 It pulls exactly the commit it checked, takes `/run/hex703-stack.lock` (the nightly backup takes it
 too, so neither stops the stack under the other), and marks a run killed mid-way as interrupted. It
 never rolls back on its own. If a step fails, the tab shows which one. To go back, restore the
