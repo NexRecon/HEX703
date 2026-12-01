@@ -1319,11 +1319,10 @@ def test_a_view_drops_only_the_bought_logins_it_showed(setup_server, monkeypatch
 
 def test_a_request_line_cannot_forge_a_log_line(server, caplog):
     port, _, _, _ = server
-    with socket.create_connection(("127.0.0.1", port), timeout=5) as c:
+    with caplog.at_level("INFO"), socket.create_connection(("127.0.0.1", port), timeout=5) as c:
         c.sendall(b"GET /x\x1b[2K\x9b HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
-        with caplog.at_level("INFO"):
-            while c.recv(4096):
-                pass
+        while c.recv(4096):
+            pass
     lines = [x.getMessage() for x in caplog.records if "/x" in x.getMessage()]
     assert lines and all(x.isprintable() for x in lines)
 
