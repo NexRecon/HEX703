@@ -55,3 +55,28 @@ def connect(session, base_url: str, stream_id: str, token: str, start: str | Non
     r.raise_for_status()
     r.encoding = "utf-8"  # without a charset, requests would read text/* as Latin-1 (Arabic lost)
     return r.iter_lines(decode_unicode=True)
+
+
+def order(event_id: str) -> tuple[int, int]:
+    """A stream event id ("<ms>-<seq>") as Redis orders them: by number, not as text."""
+    ms, _, seq = event_id.partition("-")
+    return int(ms), int(seq or 0)
+
+
+def gap(last: str | None, info) -> str | None:
+    """From the `connected` event: the stream's first kept event when it is newer than `last`,
+    so the events after `last` may be gone. OpenCTI trims its stream (about 2,000,000 events
+    by default) and resumes from the oldest event it still holds, without an error (#223).
+    None: nothing lost, or nothing to compare."""
+    first = info.get("firstEventId") if isinstance(info, dict) else None
+    if not last or not isinstance(first, str):
+        return None
+    try:
+        return first if order(first) > order(last) else None
+    except ValueError:
+        return None
+
+
+def days_since(event_id: str, now: float) -> int:
+    """Whole days from an event id's time to `now` (seconds), rounded up."""
+    return int((now * 1000 - order(event_id)[0]) // 86_400_000) + 1

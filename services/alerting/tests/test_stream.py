@@ -55,3 +55,24 @@ def test_stream_is_read_as_utf8_whatever_the_server_declares():
             return Resp()
 
     assert list(stream.connect(Session(), "http://x", "s", "t", None)) == ["utf-8"]
+
+
+def test_a_gap_is_a_first_kept_event_newer_than_the_last_one_handled():
+    assert stream.gap("1000-0", {"firstEventId": "2000-5"}) == "2000-5"
+    assert stream.gap("9-0", {"firstEventId": "10-0"}) == "10-0"  # by number, not as text
+    assert stream.gap("1000-3", {"firstEventId": "1000-4"}) == "1000-4"
+
+
+def test_no_gap_when_the_last_event_is_still_held_or_nothing_can_be_compared():
+    assert stream.gap("2000-0", {"firstEventId": "1000-0"}) is None
+    assert stream.gap("2000-0", {"firstEventId": "2000-0"}) is None
+    assert stream.gap(None, {"firstEventId": "2000-0"}) is None  # first start: from now
+    assert stream.gap("2000-0", {}) is None
+    assert stream.gap("2000-0", {"firstEventId": "junk"}) is None
+    assert stream.gap("2000-0", None) is None
+
+
+def test_days_since_an_event_round_up():
+    day = 86_400
+    assert stream.days_since("0-0", 0) == 1
+    assert stream.days_since("0-0", 40 * day) == 41

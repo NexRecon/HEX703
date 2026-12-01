@@ -143,3 +143,46 @@ def test_reading_the_stream_is_the_heartbeat_also_when_it_is_quiet(
         app.main()
     assert len(done) == beats
     assert started == [app.BEAT]
+
+
+@pytest.mark.parametrize(("first", "looks"), [("5000-0", [30, 41]), ("500-0", [30]), (None, [30])])
+def test_a_trimmed_stream_looks_back_again_over_every_alerting_term(
+    first, looks, tmp_path, monkeypatch, caplog
+):
+    token = tmp_path / "token"
+    token.write_text("t")
+    state = tmp_path / "s.json"
+    state.write_text('{"last_event": "1000-0", "raised": [], "checked": ["domain:example.com"]}')
+    monkeypatch.setenv("OPENCTI_TOKEN_FILE", str(token))
+    monkeypatch.setenv("ALERT_STATE_FILE", str(state))
+    monkeypatch.setenv("ALERT_CODES_FILE", str(tmp_path / "c.json"))
+    monkeypatch.setattr(app.pycti, "OpenCTIApiClient", lambda *a, **k: None)
+    monkeypatch.setattr(app.channels, "read", dict)
+    monkeypatch.setattr(app.send, "outbox", lambda *a: SimpleNamespace(langs=("en",)))
+    monkeypatch.setattr(app.watchlist, "read", lambda api: [DOMAIN])
+    monkeypatch.setattr(app.stream, "find", lambda api: "s1")
+    monkeypatch.setattr(app.stream, "connect", lambda *a: [])
+    monkeypatch.setattr(app.heartbeat, "start", lambda *a: None)
+    monkeypatch.setattr(app.time, "time", lambda: 1 + 40 * 86_400)  # 40 days after "1000-0"
+    calls = []
+
+    def look_back(api, terms, known, st, deliver, days, cap):
+        calls.append((days, set(st.checked)))
+        st.checked.add("domain:example.com")
+
+    monkeypatch.setattr(app, "look_back", look_back)
+
+    class Stop(BaseException):
+        pass
+
+    def events(lines):
+        yield None, "connected", {} if first is None else {"firstEventId": first}
+        raise Stop
+
+    monkeypatch.setattr(app.stream, "events", events)
+    with pytest.raises(Stop):
+        app.main()
+    assert [days for days, _ in calls] == looks
+    if len(looks) == 2:  # the term already looked back is searched again
+        assert calls[1][1] == set()
+        assert "no longer holds the events after 1000-0" in caplog.text
