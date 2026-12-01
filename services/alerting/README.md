@@ -115,6 +115,10 @@ it alerts when the stack itself breaks, so a stopped service is noticed within m
   one inactive when its heartbeat stops); no connector queue holds more than `MONITOR_QUEUE_MAX`.
 - **Elasticsearch:** cluster status is not red; its data disk is at most
   `MONITOR_DISK_MAX_PERCENT` full (the stack's data volumes share that disk).
+- **Backup** (#250): the newest one, as `deploy/backup.sh` reports it in this volume (`backup.json`), is older
+  than `MONITOR_BACKUP_MAX_HOURS` (0: not watched), or none was reported while the monitor ran that long. A
+  restored machine shows the age of the older one until its first backup.
+- **Alerts not sent** (#250): alerting's outbox was not empty for 30 minutes. Counted only.
 
 A problem alerts after `MONITOR_FAILS_BEFORE_ALERT` checks in a row (a restart or a short
 blip is not an alert), once; when it clears, `HEALTH OK ... recovered` is logged. Alerts go to
@@ -124,16 +128,17 @@ watchlist alerts (Delivery above), recoveries too, and logged:
 Problems are kept in memory, so a restart of the monitor alerts again on what is still broken.
 After each check the monitor writes what it saw to `/state/health.json` in its volume (open
 problems with their codes and start times, the last 10 recoveries, the check time; every watched
-container and connector, and one point each 15 minutes of the last day: messages waiting and disk
-used, #185; no secrets),
+container (with its CPU and memory) and connector, the PC's CPU, memory and load, the newest backup, how
+many alerts wait, one point each 5 minutes of the last day, and for each hour of the last week which groups
+were bad (#185, #250); no secrets, no alert text and no destination),
 which the settings page shows in its Health tab (#116).
 While Docker, OpenCTI or Elasticsearch cannot be reached, that is the alert, and what was
 already wrong inside it is not reported as recovered. The monitor starts even when OpenCTI is
 down, and reports it.
 
 **Docker access** goes through `docker-proxy` (tecnativa/docker-socket-proxy) with our own
-rules (`deploy/docker-proxy.cfg`): it answers `GET /containers/json`, the container list, and
-nothing else. The image's own `CONTAINERS=1` would also allow inspect, logs, export and archive,
+rules (`deploy/docker-proxy.cfg`): it answers `GET /containers/json`, the container list, and one
+container's numbers (`/containers/<id>/stats?stream=false&one-shot=true`, #250), and nothing else. The image's own `CONTAINERS=1` would also allow inspect, logs, export and archive,
 i.e. every container's environment, files and secrets; checked on dev that those, and any
 write, get 403. The proxy sits on its own internal network (`dockerapi`, no route out) that only
 the monitor joins. The monitor's OpenCTI user has `MODULES` (connector and queue state) and

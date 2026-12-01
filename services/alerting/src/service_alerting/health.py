@@ -5,7 +5,8 @@ Every MONITOR_INTERVAL_SECONDS it looks at:
   list only: one that is not running (a stopped container stays listed as exited) or unhealthy;
 - OpenCTI's API: not answering, a (non built-in) connector no longer active, or a connector
   queue holding more than MONITOR_QUEUE_MAX messages;
-- Elasticsearch: cluster status red, or its data disk more than MONITOR_DISK_MAX_PERCENT full.
+- Elasticsearch: cluster status red, or its data disk more than MONITOR_DISK_MAX_PERCENT full;
+- the newest backup older than MONITOR_BACKUP_MAX_HOURS, and alerts that stay unsent (#250).
 
 A problem is alerted once it has been seen MONITOR_FAILS_BEFORE_ALERT checks in a row (a
 restart is not an alert), and once only; when it clears, that is logged too. While a part
@@ -29,7 +30,7 @@ import requests
 
 from hex_common import settings
 from hex_common.i18n import t
-from service_alerting import channels, record, send
+from service_alerting import channels, record, send, vitals
 
 log = logging.getLogger("service_alerting.health")
 
@@ -119,8 +120,9 @@ def listed_connectors(nodes: list[dict]) -> list[dict]:
                   key=lambda n: n["name"].lower())  # fmt: skip
 
 
-SAMPLE_SECONDS = 900  # one point of the Health tab's history ...
-SAMPLES = 96  # ... and a day of them
+SAMPLE_SECONDS = 300  # one point of the Health tab's history ...
+SAMPLES = 288  # ... and a day of them
+POINT = ("at", "queue", "disk", "cpu", "mem", "waiting")
 
 
 def sample(history: list, seen: dict, now: float) -> list:
@@ -130,21 +132,27 @@ def sample(history: list, seen: dict, now: float) -> list:
         return history
     nodes = seen["connectors"]
     queue = None if nodes is None else sum(n["queue"] for n in nodes)
-    return [*history, {"at": now, "queue": queue, "disk": seen["disk"]}][-SAMPLES:]
+    host = seen.get("host") or {}
+    point = {"at": now, "queue": queue, "disk": seen["disk"], "cpu": host.get("cpu"),
+             "mem": host.get("mem"), "waiting": seen.get("waiting")}  # fmt: skip
+    return [*history, point][-SAMPLES:]
 
 
-def number(value) -> float | None:
-    return None if value is None else float(value)
+def load(path: Path):
+    """The health file as it was, None when there is no usable one."""
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
 
 
 def load_history(path: Path) -> list:
     """The points kept in the health file, so a restart does not empty the history."""
     try:
-        points = json.loads(path.read_text())["history"]
-        return [{"at": float(p["at"]), "queue": number(p["queue"]), "disk": number(p["disk"])}
-                for p in points]  # fmt: skip
-    except (OSError, ValueError, KeyError, TypeError):
+        points = [{k: vitals.finite(p.get(k)) for k in POINT} for p in load(path)["history"]]
+    except (KeyError, TypeError, AttributeError):
         return []
+    return [p for p in points if p["at"] is not None]
 
 
 class Tracker:
@@ -186,7 +194,7 @@ def save(path: Path, data: dict) -> None:
     os.replace(tmp, path)
 
 
-def check(api, session, docker_url: str, es_url: str, project: str, cfg) -> tuple:
+def check(api, session, docker_url: str, es_url: str, project: str, cfg, usage=None) -> tuple:
     """One round of every check -> (problems, prefixes of the keys that could not be checked,
     what each part answered). A part that cannot be reached is itself a problem, and None."""
     problems, unknown = {}, set()
@@ -202,6 +210,9 @@ def check(api, session, docker_url: str, es_url: str, project: str, cfg) -> tupl
         found = get(f"{docker_url}/containers/json", all=1, filters=flt)
         found_problems, listed = containers(found), listed_containers(found)
         problems |= found_problems
+        if usage:  # its own failures leave the numbers out, they are no problem of Docker's
+            numbers = usage.read(get, docker_url, watched(found))
+            listed = [c | numbers.get(c["name"], {}) for c in listed]
         seen["containers"] = listed  # only once all of it could be used
     except Exception as e:
         problems["docker"] = ("health.docker.down", {"error": f"{type(e).__name__}: {e}"})
@@ -251,11 +262,22 @@ def main() -> None:
     told = {}  # key -> (problem, code) of what was alerted, for its recovery
     since, recent = {}, []  # key -> first seen; the last recoveries (newest first)
     health_file = Path(settings.get("MONITOR_HEALTH_FILE", "monitor-health.json"))
-    history = load_history(health_file)
+    history, week = load_history(health_file), vitals.load_hours(load(health_file))
+    usage, host, waiting = vitals.Usage(), vitals.Host(), vitals.Waiting()
+    backup_file = health_file.with_name("backup.json")
+    backup_hours = settings.get_int("MONITOR_BACKUP_MAX_HOURS", 26)
+    outbox_file = Path(settings.get("MONITOR_OUTBOX_FILE", "/alerting/outbox.json"))
+    started = time.monotonic()
     log.info("watching project %s every %d s -> %s", project, interval, dests or "no destination")
     while True:
-        problems, unknown, seen = check(api, session, docker_url, es_url, project, cfg)
-        tracker.update(problems, unknown)
+        problems, unknown, seen = check(api, session, docker_url, es_url, project, cfg, usage)
+        now, ran = time.time(), time.monotonic() - started
+        last, unsent = vitals.backup(backup_file), waiting.read(outbox_file, now)
+        problems |= vitals.backup_problem(last, backup_hours, now, ran)
+        problems |= waiting.problem(unsent, now)
+        seen |= {"host": host.read(), "waiting": unsent, "backup": last,
+                 "backup_max": backup_hours}  # fmt: skip
+        tracker.update(problems, unknown | (set() if unsent is not None else {"outbox"}))
         for key in sorted(k for k in tracker.alerted if k not in told):
             problem, sev = tracker.last[key], severity(key)
             told[key] = problem, codes.next(sev)
@@ -269,8 +291,9 @@ def main() -> None:
         since = {k: since.get(k, now) for k in tracker.last}
         try:
             history = sample(history, seen, now)
+            week = vitals.hours(week, tracker.alerted, now)
             save(health_file, snapshot(tracker, told, since, recent, now, interval)
-                 | {"parts": seen, "history": history})  # fmt: skip
+                 | {"parts": seen, "history": history, "hours": week})  # fmt: skip
         except OSError as e:  # the alerts matter more than the page
             log.error("health file %s not written: %s", health_file, e)
         time.sleep(interval)
