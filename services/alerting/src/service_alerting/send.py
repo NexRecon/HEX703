@@ -1,4 +1,5 @@
-"""Deliver alerts (#17): Telegram through HEX703's alerting bot, with a rate limit per chat.
+"""Deliver alerts (#17): Telegram through HEX703's alerting bot, Slack incoming webhooks and
+e-mail over SMTP (#106), with a rate limit per destination.
 
 Each destination (kind:address from deploy/alert-channels.env) has its own queue. A queue
 waits GROUP_SECONDS after its first alert, so a burst (one run of many posts, a large save) is
@@ -9,8 +10,10 @@ again (after Telegram's retry_after when it gives one); one Telegram refuses for
 chat, a revoked bot token) is kept too, retried every REFUSED_HOLD seconds and logged each
 time, until the destination or the token is fixed. A full queue counts further alerts in its
 next digest instead of dropping any. `log` destinations are written to the service log. Slack
-and email come with #106; until then they are logged with a warning and fail --test. Texts
-come from locales/ (ALERT_LANG: en or ar).
+(`slack:<name>`) posts to the webhook of that name in ALERT_SLACK_WEBHOOKS_FILE; e-mail
+(`email:<address>`) goes through ALERT_SMTP_HOST. A kind that is set up wrong fails its own
+sends, kept and retried like a refusal, and never stops the other kinds. Texts come from
+locales/ (ALERT_LANG: en or ar).
 
 Test every configured destination in the ALERT_LANG languages (#17's done check: en,ar):
     sudo docker compose -f deploy/docker-compose.yml run --rm alerting \
@@ -20,10 +23,13 @@ Test every configured destination in the ALERT_LANG languages (#17's done check:
 import json
 import logging
 import os
+import smtplib
+import ssl
 import sys
 import threading
 import time
 from collections import defaultdict, deque
+from email.message import EmailMessage
 from pathlib import Path
 
 import requests
@@ -35,6 +41,7 @@ from service_alerting import channels
 log = logging.getLogger("service_alerting.send")
 
 LIMIT = 4096  # Telegram's longest message
+SLACK_LIMIT = 40000  # Slack's longest message text
 DIGEST_LINES = 15  # alerts listed by name in a digest; the rest are counted
 MAX_QUEUED = 1000  # alerts listed per destination while it cannot be reached; more are counted
 GROUP_SECONDS = 30  # a destination's queue gathers this long after its first alert
@@ -85,11 +92,108 @@ def telegram(token: str, session=None):
     return send
 
 
+def webhooks(raw: str) -> dict:
+    """ALERT_SLACK_WEBHOOKS_FILE: one `<name>=<webhook URL>` line per slack:<name> destination."""
+    pairs = (line.strip().partition("=") for line in raw.splitlines())
+    return {name.strip(): url.strip() for name, eq, url in pairs if eq and name.strip()}
+
+
+def slack(hooks: dict, session=None):
+    """-> send(name, text) to the Slack incoming webhook of that name. Errors never carry the
+    URL: it is the secret."""
+    session = session or requests.Session()
+
+    def send(name: str, text: str) -> None:
+        url = hooks.get(name)
+        if not url:
+            raise SendError(f"no Slack webhook named {name!r} in ALERT_SLACK_WEBHOOKS_FILE",
+                            permanent=True)  # fmt: skip
+        try:
+            r = session.post(url, json={"text": text[:SLACK_LIMIT]}, timeout=30)
+        except Exception as e:  # requests' message includes the URL, so only its type
+            raise SendError(f"Slack not reached ({type(e).__name__})") from None
+        if r.status_code == 429:
+            raise SendError("Slack refused (429): too many requests",
+                            float(r.headers.get("Retry-After") or 30))  # fmt: skip
+        if r.status_code != 200:
+            raise SendError(f"Slack refused ({r.status_code}): {r.text[:100]}",
+                            permanent=r.status_code in (400, 403, 404, 410))  # fmt: skip
+
+    return send
+
+
+def email(host: str, port: int, sender: str, user: str = "", password: str = "", smtp=smtplib):
+    """-> send(address, text) over SMTP: TLS from the start on port 465, STARTTLS (required)
+    on any other port; a login only when `user` is set. Errors never carry the password."""
+    tls = ssl.create_default_context()
+
+    def send(address: str, text: str) -> None:
+        msg = EmailMessage()
+        msg["From"], msg["To"] = sender, address
+        msg["Subject"] = (text.splitlines() or ["HEX703"])[0][:150]
+        msg.set_content(text)
+        try:
+            if port == 465:
+                conn = smtp.SMTP_SSL(host, port, timeout=30, context=tls)
+            else:
+                conn = smtp.SMTP(host, port, timeout=30)
+            with conn:
+                if port != 465:
+                    conn.starttls(context=tls)
+                if user:
+                    conn.login(user, password)
+                conn.send_message(msg)
+        except (smtplib.SMTPAuthenticationError, smtplib.SMTPRecipientsRefused,
+                smtplib.SMTPSenderRefused) as e:  # fmt: skip
+            raise SendError(f"e-mail refused ({type(e).__name__})", permanent=True) from None
+        except (smtplib.SMTPException, OSError) as e:
+            raise SendError(f"e-mail not sent ({type(e).__name__})") from None
+
+    return send
+
+
+def broken(why: str):
+    """A sender for a kind that is set up wrong: each send fails as a refusal, so its alerts
+    are kept and retried slowly while the other kinds go on."""
+
+    def send(address: str, text: str) -> None:
+        raise SendError(why, permanent=True)
+
+    return send
+
+
+def _slack_sender():
+    try:
+        return slack(webhooks(settings.secret("ALERT_SLACK_WEBHOOKS")))
+    except settings.SettingsError as e:
+        log.error("slack destinations cannot be sent: %s", e)
+        return broken(f"Slack is not set up: {e}")
+
+
+def _email_sender():
+    host, sender = settings.get("ALERT_SMTP_HOST", ""), settings.get("ALERT_SMTP_FROM", "")
+    user = settings.get("ALERT_SMTP_USER", "")
+    try:
+        if not host or not sender:
+            raise settings.SettingsError("ALERT_SMTP_HOST and ALERT_SMTP_FROM must be set")
+        password = settings.secret("ALERT_SMTP_PASSWORD") if user else ""
+        return email(host, settings.get_int("ALERT_SMTP_PORT", 587), sender, user, password)
+    except (settings.SettingsError, ValueError) as e:
+        log.error("email destinations cannot be sent: %s", e)
+        return broken(f"e-mail is not set up: {e}")
+
+
 def senders(known: dict) -> dict:
-    """kind -> send(address, text); reads the bot token only if a chat is configured."""
-    if any(kind == "telegram" for dests in known.values() for kind, _ in dests):
-        return {"telegram": telegram(settings.secret("TELEGRAM_BOT_TOKEN"))}
-    return {}
+    """kind -> send(address, text); each kind's secrets are read only if it has a destination."""
+    kinds = {kind for dests in known.values() for kind, _ in dests}
+    out = {}
+    if "telegram" in kinds:
+        out["telegram"] = telegram(settings.secret("TELEGRAM_BOT_TOKEN"))
+    if "slack" in kinds:
+        out["slack"] = _slack_sender()
+    if "email" in kinds:
+        out["email"] = _email_sender()
+    return out
 
 
 class Outbox:
@@ -140,7 +244,7 @@ class Outbox:
                 if kind == "log":
                     log.info("ALERT -> log:%s %s", address, text.replace("\n", " | "))
                 elif kind not in self.senders:
-                    log.warning("not sent to %s:%s (%s comes with #106): %s", kind, address,
+                    log.warning("not sent to %s:%s (no sender for %s): %s", kind, address,
                                 kind, line)  # fmt: skip
                 else:
                     waiting = self.queue[kind, address]
@@ -249,7 +353,7 @@ def test(known: dict, send_by_kind: dict, langs=LANGS) -> int:
                 if kind == "log":
                     log.info("TEST -> log:%s %s", address, text)
                 elif kind not in send_by_kind:  # never a pass: nothing would ever arrive there
-                    log.error("TEST not sent to %s:%s: %s comes with #106", kind, address, kind)
+                    log.error("TEST not sent to %s:%s: no sender for %s here", kind, address, kind)
                     failures += 1
                 else:
                     try:
