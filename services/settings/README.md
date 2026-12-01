@@ -12,7 +12,7 @@ up here at once.
 - **Alert rules per term:** a toggle per alert channel (`alert:<channel>`, the names from
   `deploy/alerts/alert-channels.env`), severity (`severity:<level>`, #17) and minimum score
   (`min-score:N`). Only these rule labels are changed; other labels are left as they are.
-- **Health** tab (#116, #250), for everyone signed in: a dashboard of what the stack monitor (`monitor`, see
+- **Health** tab (#116, #250), the first one and what a person sees after signing in: a dashboard of what the stack monitor (`monitor`, see
   `services/alerting/README.md`) saw at its last check. It loads itself again each minute ("Stop refreshing"
   keeps it still; the sign-in still ends at its time).
   - At a glance: everything works, how many problems are open, or unknown.

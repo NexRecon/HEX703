@@ -13,8 +13,9 @@ def plain(text):
 
 
 @pytest.mark.parametrize(("value", "cls", "shown", "word"), [
-    (0.0, "good", "0%", "Normal"), (74.9, "good", "75%", "Normal"), (75.0, "warn", "75%", "Busy"),
-    (90.0, "bad", "90%", "Nearly full"), (250.0, "bad", "100%", "Nearly full"),
+    (0.0, "good", "0%", "Normal"), (74.4, "good", "74%", "Normal"), (74.6, "warn", "75%", "High"),
+    (75.0, "warn", "75%", "High"),
+    (90.0, "bad", "90%", "Very high"), (250.0, "bad", "100%", "Very high"),
     (-3.0, "good", "0%", "Normal"), (None, "unknown", "?", "Unknown"),
 ])  # fmt: skip
 def test_a_gauge_says_its_state_in_words_too(value, cls, shown, word):
@@ -132,7 +133,8 @@ def test_sizes(n, text):
     assert d.size(n) == text
 
 
-@pytest.mark.parametrize("value", [None, True, "1", float("nan"), float("inf"), 10**400, [1]])
+@pytest.mark.parametrize("value", [None, True, "1", float("nan"), float("inf"), 10**400, [1], -1,
+                                   1.7e308, -0.5])  # fmt: skip
 def test_what_is_not_a_number_is_none(value):
     assert d.number(value) is None
 
@@ -141,7 +143,7 @@ def test_arabic_has_every_text():
     parts = {"host": {"cpu": 1.0, "mem": 2.0, "mem_total": 3, "load": 4.0, "up": 5},
              "backup": {"at": NOW, "bytes": 1, "seconds": 1, "kept": 1}, "waiting": 0,
              "containers": [], "connectors": [], "disk": 1.0}  # fmt: skip
-    for html in (d.gauges(parts, "ar", False), d.tiles(parts, set(), NOW, "ar", False),
+    for html in (d.gauges(parts, set(), "ar", False), d.tiles(parts, set(), NOW, "ar", False),
                  d.week([("disk", "x")], [], NOW, "ar"), d.usage(parts, "ar", False),
                  d.charts([], parts, NOW, "ar", False)):  # fmt: skip
         assert re.search("[\u0600-\u06ff]", html)
@@ -150,8 +152,8 @@ def test_arabic_has_every_text():
 def test_when_the_monitor_stopped_nothing_is_shown_as_now():
     parts = {"host": {"cpu": 11.0, "mem": 22.0, "mem_total": 3, "load": 4.0, "up": 5}, "disk": 33.0,
              "connectors": [{"queue": 44}]}  # fmt: skip
-    fresh = plain(d.gauges(parts, "en", False) + d.charts([], parts, NOW, "en", False))
-    stale = plain(d.gauges(parts, "en", True) + d.charts([], parts, NOW, "en", True))
+    fresh = plain(d.gauges(parts, set(), "en", False) + d.charts([], parts, NOW, "en", False))
+    stale = plain(d.gauges(parts, set(), "en", True) + d.charts([], parts, NOW, "en", True))
     for value in ("11%", "22%", "33%", "44"):
         assert f">{value}<" in fresh and f">{value}<" not in stale
     assert stale.count(">Unknown<") == 3 + 4 and stale.count('gauge unknown"') == 3
@@ -167,3 +169,67 @@ def test_names_and_labels_are_escaped_and_replicas_keep_their_number():
     assert d.short(["hex703-redis-1", "hex703-worker-1", "hex703-worker-2", "other"]) == {
         "hex703-redis-1": "redis", "hex703-worker-1": "worker-1", "hex703-worker-2": "worker-2",
         "other": "other"}  # fmt: skip
+
+
+def test_the_gauges_say_their_value_aloud_and_the_disk_follows_the_monitor():
+    parts = {"host": {"cpu": 12.0, "mem": 80.0, "mem_total": 66e9, "load": 2.75, "up": 220000},
+             "disk": 87.0}  # fmt: skip
+    html = plain(d.gauges(parts, set(), "en", False))
+    said = re.findall(r'aria-label="(.*?)"', html)
+    assert said == ["CPU of the PC: 12%", "Memory of the PC: 80%",
+                                                      "Data disk: 87%"]  # fmt: skip
+    assert re.findall(r"card gauge (\w+)", html) == ["good", "warn", "warn"]
+    assert ["Load 2.8" in html, "of 61.5 GB" in html, "PC on for 2 days" in html] == [True] * 3
+    html = d.gauges(parts, {"elastic:disk"}, "en", False)
+    assert re.findall(r"card gauge (\w+)", html) == ["good", "warn", "bad"]
+    assert html.count("rotate(135 50 50)") == 6  # the ring is open at the bottom
+
+
+def test_the_most_of_a_chart_is_never_less_than_now_and_its_labels_fit():
+    html = plain(d.chart("CPU", [(NOW - 300, 1.0)], 12.0, NOW, "en", True))
+    assert "12%" in html and "at most 12% in 24 hours" in html
+    html = d.chart("Queue", [(NOW, 400_000.0)], 400_000.0, NOW, "en", False)
+    assert ">500,000</text>" in html
+    ends = re.findall(r'class="axis end" x="([0-9.]+)"', html)
+    assert min(float(x) for x in ends) > 6.2 * len("500,000")
+
+
+def test_a_chart_joins_points_up_to_a_quarter_hour_apart_and_ends_at_the_last_one():
+    joined = d.chart("CPU", [(NOW - 900 * k, 10.0 * k) for k in (2, 1, 0)], 0.0, NOW, "en", True)
+    assert joined.count('class="line"') == 1 and joined.count('class="area"') == 1
+    assert re.search(r'class="end" cx="512.0" cy="130.0"', joined)  # right edge, at zero
+    apart = d.chart("CPU", [(NOW - 1001, 1.0), (NOW, 1.0)], 0.0, NOW, "en", True)
+    assert apart.count('class="line"') == 2
+
+
+def test_a_queue_that_is_no_count_is_unknown_not_a_crash():
+    for odd in (10**400, 1.7e308, float("inf"), float("nan"), -5, "x", None):
+        parts = {"connectors": [{"queue": 5}, {"queue": odd}], "containers": []}
+        tiles = plain(d.tiles(parts, set(), NOW, "en", False))
+        assert 'Queues</div><div class="tile-value">Unknown' in tiles
+        history = [{"at": NOW, "queue": odd}]
+        assert "Messages waiting" in d.charts(history, parts, NOW, "en", False)
+
+
+def test_a_backup_from_the_future_is_unknown():
+    def tile(at, keys=()):
+        html = plain(d.tiles({"backup": {"at": at}}, set(keys), NOW, "en", False))
+        return re.search(r'card tile (\w+)".*?tile-value">(.*?)<', html).groups()
+
+    assert tile(NOW + 3601) == ("unknown", "Unknown") and tile(NOW + 60) == ("good", "0 min ago")
+    assert tile(NOW + 3601, ["backup"]) == ("bad", "Unknown")
+
+
+def test_bad_hours_differ_by_shape_and_are_counted():
+    hours = [{"at": NOW, "bad": ["disk"]}, {"at": NOW - 3600, "bad": []}]
+    html = plain(d.week([("disk", "Disk")], hours, NOW, "en"))
+    shapes = dict(re.findall(r'<rect class="(\w+)"[^>]*? height="(\d+)"', html))
+    assert len(set(shapes.values())) == 3 and int(shapes["bad"]) > int(shapes["good"])
+    assert "Disk: 50.0% good, 1 hours with a problem" in html
+
+
+def test_container_names_are_escaped():
+    found = [{"name": "hex703-<b>-1", "state": "running", "cpu": 1.0, "mem": 5}]
+    html = d.usage({"containers": found}, "en", False)
+    assert "&lt;b&gt;" in html and "<b>" not in html
+    assert re.search(r"width:20.0%", html)  # 1% of at least 5: a quiet PC is not drawn as busy

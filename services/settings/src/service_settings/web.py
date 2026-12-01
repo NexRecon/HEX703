@@ -122,7 +122,7 @@ def _e(value) -> str:
     return html.escape(str(value), quote=True)
 
 
-TABS = (("/", "settings.watchlist"), ("/health", "settings.tab.health"))
+TABS = (("/health", "settings.tab.health"), ("/watchlist", "settings.watchlist"))
 
 
 def same(given: str, expected: str) -> bool:
@@ -145,10 +145,12 @@ ADMIN_TABS = (
 
 
 def page(lang: str, title: str, body: str, s: dict | None = None, tab: str = "",
-         refresh: int = 0) -> str:  # fmt: skip
+         refresh: int = 0, keep: str = "") -> str:  # fmt: skip
+    """`refresh`: load `tab` again after so many seconds, without the query of this time.
+    `keep`: what the language link keeps of it."""
     rtl = lang == "ar"
     other = "en" if rtl else "ar"
-    side = f'<a href="?lang={other}">{_e(t("settings.lang_other", lang))}</a>'
+    side = f'<a href="?lang={other}{keep}">{_e(t("settings.lang_other", lang))}</a>'
     nav = ""
     if s:
         mine = s.get("roles") or ()
@@ -160,7 +162,7 @@ def page(lang: str, title: str, body: str, s: dict | None = None, tab: str = "",
                  f'<input type="hidden" name="csrf" value="{_e(s["csrf"])}">'
                  f'<button class="btn-ghost">{_e(t("settings.sign_out", lang))}</button>'
                  "</form>")  # fmt: skip
-    reload = f'<meta http-equiv="refresh" content="{refresh}">' if refresh else ""
+    reload = f'<meta http-equiv="refresh" content="{refresh};url={tab}">' if refresh else ""
     return f"""<!doctype html><html lang="{lang}" dir="{"rtl" if rtl else "ltr"}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">{reload}
@@ -257,7 +259,7 @@ placeholder="0-100"></div>
 <p class="lead">{_e(t("settings.help", lang))}</p>{add}
 <div class="list-head"><h2>{_e(t("settings.list.title", lang, n=len(terms)))}</h2></div>
 {listing}</main>"""
-    return page(lang, t("settings.title", lang), body, s, "/")
+    return page(lang, t("settings.title", lang), body, s, "/watchlist")
 
 
 # check group -> (key of "could not check", key prefix of its problems); keys from health.py
@@ -303,7 +305,7 @@ def _optional(part, *args) -> str:
     """A section that a file of another shape breaks is left out: the problems must show."""
     try:
         return part(*args)
-    except (KeyError, TypeError, ValueError, AttributeError) as e:
+    except (LookupError, ArithmeticError, TypeError, ValueError, AttributeError) as e:
         log.error("health file: %s not shown: %s", part.__name__, type(e).__name__)
         return ""
 
@@ -341,7 +343,7 @@ def _parts(parts: dict, keys: set, lang: str, stale: bool) -> str:
 
 
 def health_page(s: dict, lang: str, state: dict | None, now: float, still: bool = False) -> str:
-    reload = 0 if still else REFRESH
+    reload, keep = (0, "&amp;still=1") if still else (REFRESH, "")
     to, key = ("/health", "start") if still else ("/health?still=1", "stop")
     link = f'<a class="reload" href="{to}">{_e(t("dash.refresh." + key, lang))}</a>'
 
@@ -351,7 +353,7 @@ def health_page(s: dict, lang: str, state: dict | None, now: float, still: bool 
 
     if not state:
         content = f'<div class="card empty">{_e(t("settings.health.none", lang))}</div>'
-        return page(lang, t("settings.title", lang), body_of(content), s, "/health", reload)
+        return page(lang, t("settings.title", lang), body_of(content), s, "/health", reload, keep)
     interval = state.get("interval") or 60
     checked = state.get("checked") or 0
     problems = state.get("problems") or []
@@ -407,7 +409,7 @@ def health_page(s: dict, lang: str, state: dict | None, now: float, still: bool 
         hero = dashboard.hero("good", t("dash.hero.good", lang), t("dash.hero.good.text", lang))
     history, hours = state.get("history") or [], state.get("hours") or []
     groups = [(name.rsplit(".", 1)[1], t(name, lang)) for name in GROUPS]
-    gauges = _optional(dashboard.gauges, parts, lang, stale)
+    gauges = _optional(dashboard.gauges, parts, keys, lang, stale)
     tiles = _optional(dashboard.tiles, parts, keys, now, lang, stale)
     week = _optional(dashboard.week, groups, hours, now, lang)
     charts = _optional(dashboard.charts, history, parts, now, lang, stale)
@@ -421,7 +423,7 @@ def health_page(s: dict, lang: str, state: dict | None, now: float, still: bool 
 {'<ul class="events">' + "".join(gone) + "</ul>" if gone else none_gone}</section>
 <h2 class="after">{_e(t("dash.details", lang))}</h2>
 <div class="statuses">{"".join(cards)}</div>{listed}"""
-    return page(lang, t("settings.title", lang), body_of(content), s, "/health", reload)
+    return page(lang, t("settings.title", lang), body_of(content), s, "/health", reload, keep)
 
 
 def leakradar_card(key_file: str | None, hidden: str, tx) -> str:
@@ -1170,6 +1172,7 @@ def handler(app: App):
             if path not in (
                 "/",
                 "/health",
+                "/watchlist",
                 "/setup",
                 "/search",
                 "/logins",
@@ -1180,6 +1183,8 @@ def handler(app: App):
             s = app.session(self._cookie(COOKIE))
             if not s:
                 return self._login(lang)
+            if path == "/":  # Health is what a person sees first
+                return self._redirect(set_lang, "/health")
             if path == "/setup":
                 if not (app.setup and self._may(s, "setup.view")):  # not shown, not there
                     return self._send(404, page(lang, "404", "<p>404</p>"))
@@ -1249,7 +1254,7 @@ def handler(app: App):
                 how = "password" if field["email"].strip() else "API token"
                 self._note(user, "sign-in", "ok", detail=how)
                 flags = f"; Path=/; HttpOnly; SameSite=Strict{self._secure()}"
-                return self._redirect({"Set-Cookie": f"{COOKIE}={sid}{flags}"})
+                return self._redirect({"Set-Cookie": f"{COOKIE}={sid}{flags}"}, "/health")
             sid = self._cookie(COOKIE)
             s = app.session(sid)
             if not s:
@@ -1279,7 +1284,7 @@ def handler(app: App):
             except Exception as e:  # never drop the connection: the user sees an error instead
                 log.error("%r failed: %s", path, type(e).__name__)
                 s["flash"] = ("err", t("settings.error.opencti", lang, error=type(e).__name__))
-            self._redirect()
+            self._redirect(to="/watchlist")
 
         def _act(self, path: str, form: dict, s: dict, lang: str, note: dict) -> str:
             api = s["api"]

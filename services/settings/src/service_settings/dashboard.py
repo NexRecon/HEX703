@@ -11,7 +11,8 @@ from hex_common.i18n import t
 
 HOUR, DAY, WEEK = 3600, 86400, 168
 GAP = 1000  # points come every 300 s (900 s before #250): further apart, nobody looked in between
-WARN, HIGH = 75, 90  # percent of the PC from which a gauge is said to be busy, nearly full
+WARN, HIGH = 75, 90  # percent from which a gauge is said to be high, very high
+SHAPE = {"good": (5, 12), "bad": (0, 22), "unknown": (9, 4)}  # a strip's y and height
 TOP = 8  # containers drawn; all of them are in the list below
 MARKS = {"good": "M8 16.5l5 5 11-12", "bad": "M10 10l12 12M22 10l-12 12",
          "unknown": "M11.5 12a4.5 4.5 0 1 1 6 4.2c-1 .5-1.5 1.2-1.5 2.3M16 23v.4"}  # fmt: skip
@@ -23,13 +24,17 @@ def iso(value) -> str:
 
 
 def number(value) -> float | None:
-    """As health.json may hold it, else None: never a bool, text, NaN or a too large one."""
+    """A number the monitor can mean, else None: never a bool, text, NaN, a negative or an absurd
+    one (health.json may hold anything)."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
-    try:
-        return float(value) if math.isfinite(value) else None
-    except OverflowError:
-        return None
+    return float(value) if 0 <= value <= 1e15 else None
+
+
+def waiting_in(nodes) -> float | None:
+    """Messages in all the queues; None when one of them is not known."""
+    counts = None if nodes is None else [number(n["queue"]) for n in nodes]
+    return None if counts is None or None in counts else sum(counts)
 
 
 def size(value: float) -> str:
@@ -59,19 +64,22 @@ def hero(state: str, title: str, text: str) -> str:
             f'<div class="hero-text">{escape(text)}</div></div></section>')  # fmt: skip
 
 
-def gauge(label: str, value: float | None, note: str, lang: str) -> str:
-    """A three-quarter ring filled to `value` percent."""
+def gauge(label: str, value: float | None, note: str, lang: str, problem: bool = False) -> str:
+    """A three-quarter ring filled to `value` percent; `problem`: the monitor has one open on it."""
     length = 2 * math.pi * 42 * 0.75
     if value is None:
-        cls, shown, word, filled = "unknown", "?", t("settings.health.part.unknown", lang), 0.0
+        cls, shown, filled = "unknown", "?", 0.0
+        word = t("settings.health.part.unknown", lang)
     else:
-        value = min(max(value, 0.0), 100.0)
-        cls = "bad" if value >= HIGH else "warn" if value >= WARN else "good"
-        shown, filled = f"{value:.0f}%", length * value / 100
+        value = round(min(max(value, 0.0), 100.0))
+        cls = "bad" if problem or value >= HIGH else "warn" if value >= WARN else "good"
+        shown, filled = f"{value}%", length * value / 100
         word = t(f"dash.gauge.{cls}", lang)
     arc = 'cx="50" cy="50" r="42" transform="rotate(135 50 50)"'
     fill = f'<circle class="fill" {arc} stroke-dasharray="{filled:.1f} 999"/>' if filled else ""
-    return (f'<div class="card gauge {cls}"><svg viewBox="0 0 100 92" aria-hidden="true">'
+    said = escape(f"{label}: {shown}")
+    return (f'<div class="card gauge {cls}"><svg viewBox="0 0 100 92" role="img" '
+            f'aria-label="{said}">'
             f'<circle class="track" {arc} stroke-dasharray="{length:.1f} 999"/>{fill}'
             f'<text x="50" y="57">{escape(shown)}</text></svg>'
             f'<div class="tile-label">{escape(label)}</div>'
@@ -104,16 +112,18 @@ def top_of(values: list[float], percent: bool) -> float:
         return 100.0
     most = max([*values, 1.0])
     step = 10 ** math.floor(math.log10(most))
-    return next(float(step * k) for k in (1, 2, 5, 10) if step * k >= most)
+    return next(float(step * k) for k in (1, 2, 5, 10, 20) if step * k >= most)
 
 
 def chart(label: str, points: list[tuple], current: float | None, now: float, lang: str,
           percent: bool) -> str:  # fmt: skip
     """The last 24 hours as an area, with what it is at the last check and the most it was."""
-    w, h, left, bottom = 520.0, 150.0, 34.0, 20.0
+    w, h, bottom = 520.0, 150.0, 20.0
     points = [(at, v) for at, v in points if now - DAY <= at <= now]
     known = [v for _, v in points if v is not None]
-    top = top_of([*known, *([current] if current is not None else [])], percent)
+    known += [current] if current is not None else []
+    top = top_of(known, percent)
+    left = 13.0 + 7 * len(f"{top:,.0f}")  # the widest label fits
 
     def x(at: float) -> float:
         return left + (w - left - 8) * (1 - (now - at) / DAY)
@@ -185,17 +195,19 @@ def week(groups: list[tuple[str, str]], hours: list, now: float, lang: str) -> s
             since, until = (time.strftime(fmt, time.gmtime(x)) for x in
                             (starts[k], starts[n - 1] + HOUR))  # fmt: skip
             word = t(f"dash.week.{states[k]}", lang)
-            rects += (f'<rect class="{states[k]}" x="{k * cell + 1:.2f}" y="0" height="22" rx="2" '
-                      f'width="{max((n - k) * cell - 2, 1.5):.2f}"><title>'
+            y, high = SHAPE[states[k]]
+            rects += (f'<rect class="{states[k]}" x="{k * cell + 1:.2f}" y="{y}" height="{high}" '
+                      f'rx="2" width="{max((n - k) * cell - 2, 1.5):.2f}"><title>'
                       f'{escape(f"{since} - {until} UTC  {word}")}</title></rect>')  # fmt: skip
             k = n
         seen = [s for s in states if s != "unknown"]
         share = f"{100 * seen.count('good') / len(seen):.1f}%" if seen else "?"
         ok = escape(t("dash.week.share", lang, n=iso(share)))
+        lost = escape(t("dash.week.lost", lang, n=iso(seen.count("bad"))))
         rows += (f'<div class="strip"><span class="strip-name">{escape(label)}</span>'
                  f'<svg viewBox="0 0 1000 22" preserveAspectRatio="none" role="img" '
-                 f'aria-label="{escape(label)}: {ok}">{rects}</svg>'
-                 f'<span class="hint">{ok}</span></div>')  # fmt: skip
+                 f'aria-label="{escape(label)}: {ok}, {lost}">{rects}</svg>'
+                 f'<span class="hint" title="{lost}">{ok}</span></div>')  # fmt: skip
     days, first = "", starts[0] + (DAY - starts[0] % DAY) % DAY
     for at in range(first, int(end) + 1, DAY):  # each midnight
         where = 100 * (at - starts[0]) / (WEEK * HOUR)
@@ -234,7 +246,7 @@ def short(names: list[str], project: str = "hex703-") -> dict[str, str]:
     return {n: bare[n] if several.count(bare[n]) == 1 else v for n, v in out.items()}
 
 
-def gauges(parts: dict, lang: str, stale: bool) -> str:
+def gauges(parts: dict, keys: set, lang: str, stale: bool) -> str:
     host = {} if stale else parts.get("host") or {}
     cpu, mem, total = (number(host.get(k)) for k in ("cpu", "mem", "mem_total"))
     load, up = number(host.get("load")), number(host.get("up"))
@@ -245,14 +257,17 @@ def gauges(parts: dict, lang: str, stale: bool) -> str:
     return ('<div class="gauges">'
             + gauge(t("dash.cpu", lang), cpu, load_note, lang)
             + gauge(t("dash.mem", lang), mem, mem_note, lang)
-            + gauge(t("dash.disk", lang), disk, up_note, lang) + "</div>")  # fmt: skip
+            + gauge(t("dash.disk", lang), disk, up_note, lang, "elastic:disk" in keys)
+            + "</div>")  # fmt: skip
 
 
 def tiles(parts: dict, keys: set, now: float, lang: str, stale: bool) -> str:
     unknown = t("settings.health.part.unknown", lang)
     last, value, note, state = parts.get("backup") or {}, unknown, "", "unknown"
     at, took, kept = (number(last.get(k)) for k in ("at", "seconds", "kept"))
-    if at is not None:  # a fact of the past: also true when the monitor has stopped
+    if at is not None and at > now + HOUR:  # not yet: a clock was wrong
+        state = "bad" if "backup" in keys else "unknown"
+    elif at is not None:  # a fact of the past: also true when the monitor has stopped
         value = t("dash.ago", lang, n=span(now - at, lang))
         state = "bad" if "backup" in keys else "unknown" if stale else "good"
         facts = []
@@ -271,9 +286,9 @@ def tiles(parts: dict, keys: set, now: float, lang: str, stale: bool) -> str:
     shown = unknown if waiting is None else iso(int(waiting))
     out += tile(t("settings.health.group.alerts", lang), shown, t("dash.waiting.note", lang), state)
     nodes = None if stale else parts.get("connectors")
-    queue = None if nodes is None else sum(n["queue"] for n in nodes)
+    queue = waiting_in(nodes)
     bad = any(k.startswith("queue:") for k in keys)
-    shown = unknown if queue is None else iso(f"{queue:,}")
+    shown = unknown if queue is None else iso(f"{queue:,.0f}")
     out += tile(t("settings.health.group.queues", lang), shown, t("dash.queue.note", lang),
                 "unknown" if queue is None else "bad" if bad else "good")  # fmt: skip
     found = None if stale else parts.get("containers")
@@ -289,7 +304,7 @@ def tiles(parts: dict, keys: set, now: float, lang: str, stale: bool) -> str:
 def charts(history: list, parts: dict, now: float, lang: str, stale: bool) -> str:
     host = parts.get("host") or {}
     nodes = parts.get("connectors")
-    queue = None if nodes is None else float(sum(n["queue"] for n in nodes))
+    queue = waiting_in(nodes)
     current = {"cpu": number(host.get("cpu")), "mem": number(host.get("mem")),
                "disk": number(parts.get("disk")), "queue": queue}  # fmt: skip
     out = ""

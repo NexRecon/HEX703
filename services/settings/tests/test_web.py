@@ -130,7 +130,7 @@ def sign_in(port, user=GOOD):
     status, headers, _ = call(port, "POST", "/login", {"token": user, "csrf": token}, cookie)
     assert status == 303
     cookie = headers["Set-Cookie"].split(";")[0]
-    _, _, body = call(port, "GET", "/", cookie=cookie)
+    _, _, body = call(port, "GET", "/watchlist", cookie=cookie)
     csrf = re.search(r'name="csrf" value="([^"]+)"', body).group(1)
     return cookie, csrf, headers["Set-Cookie"]
 
@@ -172,7 +172,7 @@ def test_forms_without_the_csrf_token_are_refused(server):
 def test_terms_are_escaped_and_headers_are_strict(server):
     port, _, _, _ = server
     cookie, _, _ = sign_in(port)
-    status, headers, body = call(port, "GET", "/", cookie=cookie)
+    status, headers, body = call(port, "GET", "/watchlist", cookie=cookie)
     assert "<b>acme</b>" not in body and "&lt;b&gt;acme&lt;/b&gt;" in body
     assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
     assert headers["Cache-Control"] == "no-store"
@@ -184,11 +184,29 @@ def test_arabic_is_right_to_left(server):
     assert 'dir="rtl"' in body and 'lang="ar"' in body
 
 
+def test_health_is_the_first_tab_and_the_first_page(server):
+    port, _, _, _ = server
+    token, cookie = login_form(port)
+    _, headers, _ = call(port, "POST", "/login", {"token": GOOD, "csrf": token}, cookie)
+    assert headers["Location"] == "/health"
+    cookie = headers["Set-Cookie"].split(";")[0]
+    status, headers, _ = call(port, "GET", "/?lang=ar", cookie=cookie)
+    assert status == 303 and headers["Location"] == "/health"
+    assert headers["Set-Cookie"].startswith("hex703_lang=ar;")  # a language asked for there stays
+    body = call(port, "GET", "/health", cookie=cookie)[2]
+    tabs = re.findall(r'<a href="(/\w+)"( class="on")?', body.split('class="tabs">')[1])
+    assert tabs[:2] == [("/health", ' class="on"'), ("/watchlist", "")]
+    _, headers, _ = call(port, "POST", "/add", {"csrf": "x"}, cookie)
+    body = call(port, "GET", "/watchlist", cookie=cookie)[2]
+    assert 'href="/watchlist" class="on"' in body
+    assert call(port, "GET", "/")[0] == 200  # not signed in: the sign-in form
+
+
 def test_sessions_expire(server):
     port, _, _, clock = server
     cookie, _, _ = sign_in(port)
     clock.now += 3601
-    _, _, body = call(port, "GET", "/", cookie=cookie)
+    _, _, body = call(port, "GET", "/watchlist", cookie=cookie)
     assert 'name="token"' in body  # back to sign-in
 
 
@@ -227,7 +245,7 @@ def test_an_unexpected_failure_still_answers_with_an_error(server, monkeypatch):
     monkeypatch.setattr(web.opencti, "relabel", boom)
     status, _, _ = call(port, "POST", "/term", {"csrf": csrf, "id": "t-1"}, cookie)
     assert status == 303
-    _, _, body = call(port, "GET", "/", cookie=cookie)
+    _, _, body = call(port, "GET", "/watchlist", cookie=cookie)
     assert 'class="err"' in body and "RuntimeError" in body
 
 
@@ -259,7 +277,7 @@ def test_an_object_not_on_the_watchlist_cannot_be_edited(server):
     call(port, "POST", "/term", {"csrf": csrf, "id": "some-other-object", "severity": ["high"]},
          cookie)  # fmt: skip
     assert not [n for _, n, _ in log if n in ("SettingsRefAdd", "SettingsRefDelete")]
-    _, _, body = call(port, "GET", "/", cookie=cookie)
+    _, _, body = call(port, "GET", "/watchlist", cookie=cookie)
     assert "not on the watchlist" in body
 
 
@@ -417,14 +435,49 @@ def test_health_tab_loads_itself_again_unless_asked_not_to(tmp_path):
     port = srv.server_address[1]
     try:
         cookie, _, _ = sign_in(port)
-        again = '<meta http-equiv="refresh" content="60">'
+        again = '<meta http-equiv="refresh" content="60;url=/health">'
         body = call(port, "GET", "/health", cookie=cookie)[2]
         assert again in body and 'href="/health?still=1"' in body
         body = call(port, "GET", "/health?still=1", cookie=cookie)[2]
         assert again not in body and 'href="/health"' in body
-        assert again not in call(port, "GET", "/", cookie=cookie)[2]
+        assert 'href="?lang=ar&amp;still=1"' in body  # the language link keeps it
+        assert again in call(port, "GET", "/health?lang=ar", cookie=cookie)[2]
+        assert again not in call(port, "GET", "/watchlist", cookie=cookie)[2]
     finally:
         srv.shutdown()
+
+
+def test_health_tab_has_every_part_of_the_dashboard(tmp_path):
+    parts = {"containers": [{"name": "hex703-x-1", "state": "running", "status": "Up", "cpu": 1.0,
+                             "mem": 5}], "connectors": [], "disk": 1.0}  # fmt: skip
+    body = health_body(tmp_path, {"checked": 990.0, "parts": parts})
+    order = ['class="hero ', 'class="gauges"', 'class="tiles"', "Open problems", "Last 7 days",
+             "Last 24 hours", 'class="charts"', 'class="pair"', "Recent recoveries",
+             "Details", 'class="statuses"']  # fmt: skip
+    body = body.split("</style>")[1]
+    places = [body.index(x) for x in order]
+    assert places == sorted(places)
+    assert body.count("card gauge") == 3 and body.count("card tile") == 4
+    assert body.count("card chart") == 4 and body.count('class="strip"') == 7
+
+
+@pytest.mark.parametrize("odd", [10**400, 1.7e308, -5])
+def test_one_odd_number_never_hides_the_open_problems(tmp_path, odd):
+    parts = {"containers": [], "connectors": [{"name": "x", "built_in": False, "queue": odd}],
+             "disk": odd, "waiting": odd, "host": {"cpu": odd, "mem_total": odd, "up": odd},
+             "backup": {"at": odd, "bytes": odd, "seconds": odd, "kept": odd}}  # fmt: skip
+    history = [{"at": 900.0, "queue": odd, "disk": odd, "cpu": odd}, {"at": odd, "queue": 1}]
+    body = health_body(tmp_path, {"checked": 990.0, "parts": parts, "history": history,
+                                  "hours": [{"at": odd, "bad": []}],
+                                  "problems": [problem("elastic:disk")]})  # fmt: skip
+    assert "has not reported yet" not in body and "Open problems: " in body
+    assert "card gauge" in body and "card tile" in body and "card chart" in body
+
+
+def test_the_sign_in_page_keeps_its_logo():
+    css = web.CSS
+    assert not re.search(r"(^|[},\s])\.mark[ {.]", css.replace(".hero .mark", "").replace(
+        ".login .mark", ""))  # fmt: skip
 
 
 def test_health_tab_backup_and_unsent_alerts_have_their_own_cards(tmp_path):
@@ -474,7 +527,7 @@ def test_cookies_are_secure_only_when_the_proxy_says_https():
         _, done, _ = call(port, "POST", "/login", {"token": GOOD, "csrf": csrf}, cookie, **more)
         got.append(done["Set-Cookie"])
         cookie = done["Set-Cookie"].split(";")[0]
-        _, asked, body = call(port, "GET", "/?lang=ar", cookie=cookie, **more)
+        _, asked, body = call(port, "GET", "/watchlist?lang=ar", cookie=cookie, **more)
         got.append(asked["Set-Cookie"])
         csrf = re.search(r'name="csrf" value="([^"]+)"', body).group(1)
         _, out, _ = call(port, "POST", "/logout", {"csrf": csrf}, cookie, **more)
@@ -581,7 +634,7 @@ def audit(state):
 def test_only_admins_see_and_use_setup(setup_server):
     port, chans, bot, restarted = setup_server
     cookie, csrf, _ = sign_in(port)  # an analyst, no BYPASS
-    _, _, home = call(port, "GET", "/", cookie=cookie)
+    _, _, home = call(port, "GET", "/watchlist", cookie=cookie)
     assert 'href="/setup"' not in home
     assert call(port, "GET", "/setup", cookie=cookie)[0] == 404
     for path, form in [
@@ -596,7 +649,7 @@ def test_only_admins_see_and_use_setup(setup_server):
 def test_an_admin_sets_channels_replaces_the_bot_and_restarts(setup_server, caplog):
     port, chans, bot, restarted = setup_server
     cookie, _, _ = sign_in(port, ADMIN)
-    _, _, home = call(port, "GET", "/", cookie=cookie)
+    _, _, home = call(port, "GET", "/watchlist", cookie=cookie)
     csrf = re.search(r'name="csrf" value="([^"]+)"', home).group(1)
     assert 'href="/setup"' in home and "owner" in home  # channel toggles come from the file
 
@@ -887,7 +940,7 @@ def test_an_admin_searches_and_sees_redacted_posts_with_full_post_links(setup_se
 def test_search_and_save_are_for_admins_only(setup_server, monkeypatch):
     port, asked = search_server(setup_server, monkeypatch)
     cookie, csrf, _ = sign_in(port)  # an analyst
-    assert 'href="/search"' not in call(port, "GET", "/", cookie=cookie)[2]
+    assert 'href="/search"' not in call(port, "GET", "/watchlist", cookie=cookie)[2]
     assert call(port, "GET", "/search?q=corp", cookie=cookie)[0] == 404
     assert call(port, "POST", "/search/save", {"csrf": csrf, "q": "corp"}, cookie)[0] == 403
     assert asked == []
@@ -1266,7 +1319,7 @@ def test_analysts_cannot_search_unlock_or_set_the_cap(setup_server, monkeypatch)
     port, state = logins_server(setup_server, monkeypatch)
     monkeypatch.setattr(web.unlock, "unlock", lambda *a, **k: pytest.fail("spent"))
     cookie, csrf, _ = sign_in(port)
-    assert 'href="/logins"' not in call(port, "GET", "/", cookie=cookie)[2]
+    assert 'href="/logins"' not in call(port, "GET", "/watchlist", cookie=cookie)[2]
     assert call(port, "GET", "/logins?q=corp.example", cookie=cookie)[0] == 404
     for path, form in [
         ("/logins/unlock", {"q": "corp.example", "group": "employees", "n": "1"}),
@@ -1614,7 +1667,7 @@ def test_a_short_write_counts_as_not_written(tmp_path, monkeypatch):
 
 def tabs_of(port, token):
     cookie, _, _ = sign_in(port, token)
-    page = call(port, "GET", "/", cookie=cookie)[2]
+    page = call(port, "GET", "/watchlist", cookie=cookie)[2]
     return cookie, set(
         re.findall(r'<nav class="tabs">(.*?)</nav>', page, re.S)[0].split('href="')[1:]
     )
@@ -1642,7 +1695,7 @@ def test_each_group_may_do_its_own_action_and_no_other(setup_server, monkeypatch
 
     def post(token, path, form):
         cookie, _, _ = sign_in(port, token)
-        page = call(port, "GET", "/", cookie=cookie)[2]
+        page = call(port, "GET", "/watchlist", cookie=cookie)[2]
         csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
         return call(port, "POST", path, {"csrf": csrf, **form}, cookie)[0]
 

@@ -8,7 +8,7 @@ CSS = """
 --warn:#ffb454;--shadow:0 8px 30px rgba(0,0,0,.35)}
 @media (prefers-color-scheme: light){:root{--bg:#eef2f7;--surface:#fff;--surface2:#f5f8fc;
 --border:#d8e0ea;--text:#0e1b2c;--muted:#5a6b80;--accent:#0b8fd1;--accent-ink:#fff;
---ok:#14895a;--warn:#9a5b00;--danger:#c93a30;--shadow:0 8px 30px rgba(15,30,60,.08)}}
+--ok:#0f7048;--warn:#9a5b00;--danger:#c93a30;--shadow:0 8px 30px rgba(15,30,60,.08)}}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--text);
 font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Naskh Arabic",sans-serif}
@@ -87,10 +87,10 @@ main.wide{max-width:1280px} .top-head{margin:0 0 12px} .reload{font-size:13px}
 .hero{display:flex;align-items:center;gap:20px;padding:22px 24px;border-radius:14px;margin-bottom:16px;border:1px solid;--c:var(--muted)}
 .hero.good{--c:var(--ok)} .hero.bad{--c:var(--danger)}
 .hero{background:linear-gradient(100deg,color-mix(in srgb,var(--c) 20%,var(--surface)),var(--surface) 75%);border-color:color-mix(in srgb,var(--c) 45%,var(--border))}
-.mark{width:64px;height:64px;flex:none} .small-mark{width:18px;height:18px;flex:none}
-.mark circle,.small-mark circle{fill:var(--muted)} .mark path,.small-mark path{fill:none;stroke:var(--surface);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
-.mark.good circle,.small-mark.good circle{fill:var(--ok)} .mark.bad circle,.small-mark.bad circle{fill:var(--danger)}
-.hero-title{font-size:28px;font-weight:700;line-height:1.2} .hero-text{color:var(--muted);margin-top:4px;overflow-wrap:anywhere}
+.hero .mark{width:64px;height:64px;flex:none} .small-mark{width:18px;height:18px;flex:none}
+.hero .mark circle,.small-mark circle{fill:var(--muted)} .hero .mark path,.small-mark path{fill:none;stroke:var(--surface);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.hero .mark.good circle,.small-mark.good circle{fill:var(--ok)} .hero .mark.bad circle,.small-mark.bad circle{fill:var(--danger)}
+.hero-title{font-size:28px;font-weight:700;line-height:1.2} .hero-text{margin-top:4px;overflow-wrap:anywhere}
 .gauges,.tiles,.charts,.pair{display:grid;gap:12px;margin-bottom:16px}
 .gauges{grid-template-columns:repeat(3,1fr)} .tiles{grid-template-columns:repeat(4,1fr)} .charts,.pair{grid-template-columns:repeat(2,1fr)}
 @media (max-width:900px){.tiles,.charts,.pair{grid-template-columns:1fr 1fr}}
@@ -111,7 +111,7 @@ main.wide{max-width:1280px} .top-head{margin:0 0 12px} .reload{font-size:13px}
 .chart .band:hover{fill:color-mix(in srgb,var(--accent) 16%,transparent)}
 .strip{display:grid;grid-template-columns:150px 1fr 110px;gap:12px;align-items:center;margin:6px 0}
 .strip svg{width:100%;height:22px;display:block} .strip rect.good,.key .good{fill:var(--ok);background:var(--ok)}
-.strip rect.bad,.key .bad{fill:var(--danger);background:var(--danger)} .strip rect.unknown,.key .unknown{fill:var(--border);background:var(--border)}
+.strip rect.bad,.key .bad{fill:var(--danger);background:var(--danger)} .strip rect.unknown,.key .unknown{fill:var(--muted);background:var(--muted)}
 .strip rect:hover{filter:brightness(1.2)} .strip-name{font-weight:600;font-size:14px}
 .day-names{position:relative;height:16px;font-size:11px;color:var(--muted)} .day-names span{position:absolute;padding-left:3px;border-left:1px solid var(--border)}
 .pair section.card+section.card{margin-top:0}
