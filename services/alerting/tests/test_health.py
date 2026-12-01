@@ -288,3 +288,29 @@ def test_the_health_file_carries_parts_and_history(monkeypatch, tmp_path):
     state = json.loads((tmp_path / "health.json").read_text())
     assert state["parts"] == {"containers": [], "connectors": [], "disk": None}
     assert len(state["history"]) == 1 and state["problems"] == []
+
+
+def test_check_gives_what_each_part_answered():
+    class Full(Session):
+        def get(self, url, params=None, timeout=None):
+            if "containers" in url:
+                return Resp([box("hex703-redis-1")])
+            return Resp(fs(40) | {"status": "green"})
+
+    class One(Api):
+        def query(self, q):
+            node = {"name": "CVE", "active": True, "built_in": False}
+            return {"data": {"connectors": [node]}}
+
+    problems, unknown, seen = check(One(), Full(), "http://d", "http://es", "hex703", CFG)
+    assert problems == {} and unknown == set() and seen["disk"] == 40.0
+    assert seen["containers"][0]["name"] == "hex703-redis-1"
+    assert seen["connectors"][0] == {"name": "CVE", "active": True, "built_in": False, "queue": 0}
+
+
+def test_main_goes_on_with_the_kept_history(monkeypatch, tmp_path):
+    point = {"at": 5.0, "queue": 1, "disk": 3.0}
+    (tmp_path / "health.json").write_text(json.dumps({"history": [point]}))
+    test_main_starts_even_when_opencti_is_down(monkeypatch, tmp_path)
+    history = json.loads((tmp_path / "health.json").read_text())["history"]
+    assert history[0] == point and len(history) == 2
