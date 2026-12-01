@@ -1,5 +1,6 @@
 import json
 import re
+import smtplib
 from pathlib import Path
 
 import pytest
@@ -447,7 +448,8 @@ SECRET_HOOK = "https://hooks.slack.com/services/T0/B0/SECRETPART"
 
 
 def test_slack_webhooks_are_read_one_per_line():
-    raw = f"soc={SECRET_HOOK}\n\n# a comment line\n#it = https://h/2 \nbad line\n=nothing\n"
+    raw = (f"soc={SECRET_HOOK}\n\n# a comment = x\n#it = https://h/2 \nbad line\n=nothing\n"
+           "ops=CHANGE_ME\nold=http://h/3\n")  # fmt: skip
     assert send.webhooks(raw) == {"soc": SECRET_HOOK, "#it": "https://h/2"}
 
 
@@ -459,6 +461,7 @@ def test_slack_posts_to_the_named_webhook_and_never_leaks_it():
     cases = [
         (Hooks(error=ConnectionError(f"pool url: {SECRET_HOOK}")), False, 0),
         (Hooks(Answer(429, headers={"Retry-After": "12"})), False, 12),
+        (Hooks(Answer(429, headers={"Retry-After": "Wed, 02 Dec 2026 10:00:00 GMT"})), False, 30),
         (Hooks(Answer(404, "no_service")), True, 0),
         (Hooks(Answer(500, "oops")), False, 0),
     ]
@@ -473,19 +476,21 @@ def test_slack_posts_to_the_named_webhook_and_never_leaks_it():
 
 
 class FakeSMTP:
-    def __init__(self, fail=None):
-        self.fail, self.log, self.sent = fail, [], []
+    def __init__(self, fail=None, quit_fails=False):
+        self.fail, self.quit_fails, self.log, self.sent = fail, quit_fails, [], []
         outer = self
 
         class Conn:
             def __init__(self, host, port, timeout, context=None):
                 outer.log.append(("ssl" if context else "plain", host, port))
 
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *a):
+            def quit(self):
                 outer.log.append("quit")
+                if outer.quit_fails:
+                    raise smtplib.SMTPServerDisconnected("gone")
+
+            def close(self):
+                outer.log.append("close")
 
             def starttls(self, context):
                 outer.log.append("starttls")
@@ -516,8 +521,6 @@ def test_email_uses_starttls_or_tls_and_logs_in_only_with_a_user():
 
 
 def test_email_errors_never_carry_the_password_and_a_refusal_is_permanent():
-    import smtplib
-
     bad = FakeSMTP(fail=smtplib.SMTPAuthenticationError(535, b"bad pw SECRETPW"))
     with pytest.raises(send.SendError) as e:
         send.email("h", 587, "f@x.org", "u", "SECRETPW", bad)("a@x.org", "hi")
@@ -526,6 +529,21 @@ def test_email_errors_never_carry_the_password_and_a_refusal_is_permanent():
     with pytest.raises(send.SendError) as e:
         send.email("h", 587, "f@x.org", "u", "pw", down)("a@x.org", "hi")
     assert not e.value.permanent
+    for fail in (smtplib.SMTPDataError(550, b"policy"), smtplib.SMTPNotSupportedError()):
+        with pytest.raises(send.SendError) as e:  # will not change soon: retried slowly
+            send.email("h", 587, "f@x.org", "u", "pw", FakeSMTP(fail=fail))("a@x.org", "hi")
+        assert e.value.permanent
+    with pytest.raises(send.SendError) as e:  # a 4xx is worth a quick retry
+        send.email(
+            "h", 587, "f@x.org", "u", "pw", FakeSMTP(fail=smtplib.SMTPDataError(451, b"later"))
+        )("a@x.org", "hi")
+    assert not e.value.permanent
+
+
+def test_a_message_taken_is_not_sent_again_when_the_goodbye_fails():
+    smtp = FakeSMTP(quit_fails=True)
+    send.email("h", 587, "f@x.org", smtp=smtp)("a@x.org", "hi")  # no error: it was sent
+    assert len(smtp.sent) == 1 and smtp.log[-2:] == ["quit", "close"]
 
 
 def test_senders_read_each_kind_only_when_used_and_a_kind_set_up_wrong_stays_apart(

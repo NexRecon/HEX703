@@ -93,9 +93,12 @@ def telegram(token: str, session=None):
 
 
 def webhooks(raw: str) -> dict:
-    """ALERT_SLACK_WEBHOOKS_FILE: one `<name>=<webhook URL>` line per slack:<name> destination."""
+    """ALERT_SLACK_WEBHOOKS_FILE: one `<name>=<webhook URL>` line per slack:<name> destination.
+    Only https URLs count: a placeholder or a comment line is no webhook (names may start with
+    #, like Slack channels, so `#` does not mark a comment here)."""
     pairs = (line.strip().partition("=") for line in raw.splitlines())
-    return {name.strip(): url.strip() for name, eq, url in pairs if eq and name.strip()}
+    return {name.strip(): url.strip() for name, eq, url in pairs
+            if eq and name.strip() and url.strip().startswith("https://")}  # fmt: skip
 
 
 def slack(hooks: dict, session=None):
@@ -113,8 +116,9 @@ def slack(hooks: dict, session=None):
         except Exception as e:  # requests' message includes the URL, so only its type
             raise SendError(f"Slack not reached ({type(e).__name__})") from None
         if r.status_code == 429:
+            wait = r.headers.get("Retry-After", "")
             raise SendError("Slack refused (429): too many requests",
-                            float(r.headers.get("Retry-After") or 30))  # fmt: skip
+                            float(wait) if wait.isdigit() else 30)  # fmt: skip
         if r.status_code != 200:
             raise SendError(f"Slack refused ({r.status_code}): {r.text[:100]}",
                             permanent=r.status_code in (400, 403, 404, 410))  # fmt: skip
@@ -134,20 +138,26 @@ def email(host: str, port: int, sender: str, user: str = "", password: str = "",
         msg.set_content(text)
         try:
             if port == 465:
-                conn = smtp.SMTP_SSL(host, port, timeout=30, context=tls)
+                conn = smtp.SMTP_SSL(host, port, timeout=10, context=tls)
             else:
-                conn = smtp.SMTP(host, port, timeout=30)
-            with conn:
+                conn = smtp.SMTP(host, port, timeout=10)
+            try:
                 if port != 465:
                     conn.starttls(context=tls)
                 if user:
                     conn.login(user, password)
                 conn.send_message(msg)
+            finally:
+                try:  # a failed goodbye after the message was taken must not send it again
+                    conn.quit()
+                except (smtplib.SMTPException, OSError):
+                    conn.close()
         except (smtplib.SMTPAuthenticationError, smtplib.SMTPRecipientsRefused,
-                smtplib.SMTPSenderRefused) as e:  # fmt: skip
+                smtplib.SMTPSenderRefused, smtplib.SMTPNotSupportedError) as e:  # fmt: skip
             raise SendError(f"e-mail refused ({type(e).__name__})", permanent=True) from None
-        except (smtplib.SMTPException, OSError) as e:
-            raise SendError(f"e-mail not sent ({type(e).__name__})") from None
+        except (smtplib.SMTPException, OSError) as e:  # a 5xx answer will not change soon
+            raise SendError(f"e-mail not sent ({type(e).__name__})",
+                            permanent=getattr(e, "smtp_code", 0) >= 500) from None  # fmt: skip
 
     return send
 
