@@ -16,4 +16,4 @@ ARG HEX_UID=1000
 RUN test "$HEX_UID" -gt 0 && useradd --uid "$HEX_UID" --create-home hex && mkdir /state && chown hex /state
 USER hex
 ENV PATH=/app/.venv/bin:$PATH TELEGRAM_STATE_FILE=/state/telegram-state.json HEX_LOCALES_DIR=/app/locales
-CMD ["python", "-m", "connector_telegramm"]
+CMD ["python", "-m", "connector_telegram"]

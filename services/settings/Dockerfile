@@ -17,4 +17,4 @@ RUN test "$HEX_UID" -gt 0 && useradd --uid "$HEX_UID" --create-home hex && mkdir
 USER hex
 ENV PATH=/app/.venv/bin:$PATH HEX_LOCALES_DIR=/app/locales SETTINGS_HOST=0.0.0.0
 EXPOSE 8090
-CMD ["sleep", "600"]
+CMD ["python", "-m", "service_settings"]
