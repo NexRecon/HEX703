@@ -63,6 +63,17 @@ our account.
 | `LEAKRADAR_POLL_MINUTES` | `60` | minutes between passes |
 | `LEAKRADAR_FIRST_RUN_DAYS` | `60` | how many days of alerts the first pass sends |
 
+## PDF export (#181)
+
+OpenCTI's own PDF export (Report > Content, "Mappable main content") prints only a Report's
+**content** field; it does not print the description, so a Report with no content gives a blank
+page. Each Report we send therefore has its text in both. In the content every value is escaped,
+so nothing in a post can render or load, and the post's line breaks are kept.
+
+- A Report saved before this change gets its content when it is saved again.
+- Saving a post again replaces the content, including edits made to it in OpenCTI.
+- OpenCTI's export collapses repeated spaces, and its fonts have no Arabic letters.
+
 ## On-demand dark web search (#149)
 
 In OpenCTI, open a Domain-Name, Email-Addr, Text or Organization, then **Enrichment** (the
