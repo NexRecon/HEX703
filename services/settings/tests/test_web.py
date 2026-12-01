@@ -20,6 +20,13 @@ ADMIN = "admin-token"
 
 
 PASSWORDS = {"analyst@hex.test": "s3cret-pass"}  # a Basic sign-in that OpenCTI accepts
+MEMBERS = {
+    "search-token": ["HEX703 Search"],
+    "reveal-token": ["HEX703 Reveal"],
+    "spender-token": ["HEX703 Reveal", "HEX703 Spend"],
+    "budget-token": ["HEX703 Budget"],
+    "other-token": ["Analysts"],
+}  # OpenCTI group members without BYPASS (#195)
 
 
 def who(auth: str) -> str:
@@ -42,8 +49,13 @@ class Api:
 
     def query(self, q, v):
         self.log.append((self.token, q.split()[1].split("(")[0], v))
-        if self.token not in (GOOD, ADMIN):
+        if self.token not in (GOOD, ADMIN, *MEMBERS):
             return {"errors": [{"message": "auth"}]}
+        if self.token in MEMBERS and q.split()[1] == "Me":
+            groups = {"edges": [{"node": {"name": g}} for g in MEMBERS[self.token]]}
+            me = {"id": self.token, "name": self.token.split("-")[0], "groups": groups,
+                  "capabilities": [{"name": "KNOWLEDGE"}]}  # fmt: skip
+            return {"data": {"me": me}}
         if self.token == ADMIN and q.split()[1] == "Me":
             return {
                 "data": {
@@ -1361,3 +1373,65 @@ def test_a_short_write_counts_as_not_written(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "write", lambda fd, data: real(fd, data[:5]))
     with pytest.raises(web.AuditError):
         log.write({"id": "u", "name": "n"}, "a", "ok")
+
+
+def tabs_of(port, token):
+    cookie, _, _ = sign_in(port, token)
+    page = call(port, "GET", "/", cookie=cookie)[2]
+    return cookie, set(
+        re.findall(r'<nav class="tabs">(.*?)</nav>', page, re.S)[0].split('href="')[1:]
+    )
+
+
+@pytest.mark.parametrize("token, shown, hidden", [
+    ("search-token", ["/search"], ["/logins", "/upgrade", "/setup"]),
+    ("reveal-token", ["/logins"], ["/search", "/upgrade", "/setup"]),
+    ("budget-token", [], ["/search", "/logins", "/upgrade", "/setup"]),
+    ("other-token", [], ["/search", "/logins", "/upgrade", "/setup"]),
+])  # fmt: skip
+def test_an_opencti_group_opens_its_own_tab_only(setup_server, monkeypatch, token, shown, hidden):
+    port, _ = logins_server(setup_server, monkeypatch)
+    cookie, nav = tabs_of(port, token)
+    paths = {x.split('"')[0] for x in nav}
+    assert set(shown) <= paths and not set(hidden) & paths
+    for path in ("/setup", "/upgrade", *hidden):  # not shown, not there
+        assert call(port, "GET", path, cookie=cookie)[0] == 404, path
+
+
+def test_each_group_may_do_its_own_action_and_no_other(setup_server, monkeypatch):
+    port, state = logins_server(setup_server, monkeypatch)
+    monkeypatch.setattr(web.unlock, "unlock", lambda *a, **k: ([], 0))
+    (state / web.unlock.CAP_FILE).write_text(json.dumps({"daily_cap": 50}))
+
+    def post(token, path, form):
+        cookie, _, _ = sign_in(port, token)
+        page = call(port, "GET", "/", cookie=cookie)[2]
+        csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+        return call(port, "POST", path, {"csrf": csrf, **form}, cookie)[0]
+
+    unlock = {"q": "corp.example", "group": "employees", "n": "1"}
+    for token in ("search-token", "reveal-token", "budget-token", "other-token"):
+        assert post(token, "/logins/unlock", unlock) == 403, token  # spending: HEX703 Spend only
+    for token in ("search-token", "reveal-token", "spender-token", "other-token"):
+        assert post(token, "/logins/cap", {"cap": "99"}) == 403, (
+            token
+        )  # the cap: HEX703 Budget only
+    assert json.loads((state / web.unlock.CAP_FILE).read_text())["daily_cap"] == 50
+    for token in ("search-token", "spender-token", "budget-token"):
+        assert post(token, "/setup/test", {}) == 403, token  # Setup stays with admins
+    assert post("budget-token", "/logins/cap", {"cap": "99"}) == 303
+    assert json.loads((state / web.unlock.CAP_FILE).read_text())["daily_cap"] == 99
+    cookie, _, _ = sign_in(port, "spender-token")  # Reveal shows the tab, Spend unlocks from it
+    page = call(port, "GET", "/logins?q=corp.example&group=employees&n=1", cookie=cookie)[2]
+    confirm = re.search(r'action="/logins/unlock".*?</form>', page, re.S).group(0)
+    form = dict(re.findall(r'name="(\w+)" value="([^"]*)"', confirm))
+    assert call(port, "POST", "/logins/unlock", form, cookie)[0] == 303
+
+
+def test_roles_follow_opencti_groups_and_admins_hold_them_all():
+    me = {"capabilities": [], "groups": {"edges": [{"node": {"name": "HEX703 Spend"}},
+                                                   {"node": {"name": "Other"}}]}}  # fmt: skip
+    assert web.opencti.roles(me) == {"spend"}
+    assert web.opencti.roles({"capabilities": [{"name": "BYPASS"}]}) == {
+        "admin", "search", "reveal", "spend", "budget"}  # fmt: skip
+    assert web.opencti.roles({"name": "x"}) == frozenset()
