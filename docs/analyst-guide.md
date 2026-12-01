@@ -10,7 +10,7 @@ need ([admin-guide.md](admin-guide.md), People and rights).
 1. **Home dashboard:** HEX703 Threat overview. Its counts show the 24-hour change; the
    "last 3 months" panels count by when data reached OpenCTI, not when the activity happened
    ([runbooks/threat-overview.md](runbooks/threat-overview.md), Known limits).
-2. **Alerts:** the bell icon in OpenCTI, once you have created your trigger
+2. **Alerts:** the bell icon in OpenCTI, through the trigger an admin set on your group
    ([setup.md](setup.md), step 11), and the Telegram channels your team receives. An alert is a
    Note labelled `hex-alert`, linked to the object that named a watched term.
 3. **What to patch first:** the CVE priorities dashboard and the saved filters "CVE tier 1 -

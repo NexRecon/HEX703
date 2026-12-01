@@ -43,10 +43,9 @@ or `H-S…` (the rest), numbered apart.
   link, labelled `hex-alert` and `sev:<level>`, attached to the matched object and carrying
   its markings (a TLP:AMBER report gives a TLP:AMBER note). Search the code to find it. These
   notes never raise alerts themselves (they name the term; the service skips `hex-alert`).
-- **OpenCTI's own notifications:** each analyst sets one trigger, once: their profile (top
-  right) > Notifications > Triggers > Create a live trigger: entity type **Note**, label
-  **hex-alert**, event **creation**, notifier "User interface" (and "Default mailer" if
-  OpenCTI's email is set up). New alerts then appear under the bell icon, with a link.
+- **OpenCTI's own notifications:** an admin creates one live trigger on the analysts' group
+  (docs/setup.md, step 11): entity type **Note**, label **hex-alert**, event **creation**,
+  notifier "User interface". New alerts then appear under each member's bell icon, with a link.
 
 **Ransomware victims (#70).** The official ransomware.live connector writes a Report per
 victim post ("*group* has published a new victim: *name*", type `Ransomware-report`, author

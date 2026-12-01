@@ -164,12 +164,22 @@ Test: stop one connector; within about 3 minutes `HEALTH ALERT` shows in
 `sudo docker compose -f deploy/docker-compose.yml logs monitor` and in the settings page's
 Health tab.
 
-## 11. Alerts under OpenCTI's bell (each analyst, once)
+## 11. Alerts under OpenCTI's bell (once, by an admin)
 
-In OpenCTI: your profile (top right) > Notifications > Triggers > **Create a live trigger**:
-entity type **Note**, label **hex-alert**, event **creation**, notifier "User interface"
-(and "Default mailer" if OpenCTI's email is set up). New alerts then appear under the bell
-icon, with a link.
+One trigger on the analysts' group covers every member (OpenCTI's docs: Notifications, Trigger
+management). As an OpenCTI admin: Settings > Security > Groups > the analysts' group, and on it
+create a **live trigger**:
+
+- Name `HEX703 alerts`; triggering on **Creation** only.
+- Notifier **User interface**. Add "Default mailer" only once OpenCTI's own e-mail stays inside
+  the company.
+- Filters: **Entity type = Note** and **Label = hex-alert** (a Label filter, not a second Entity
+  type filter).
+
+Members see the trigger but cannot change it. New alerts then appear under each member's bell
+icon, with a link. Check it with the next alert: it shows under the bell of a group member. A
+user outside the group can create the same trigger for themselves: profile (top right) >
+Notifications > Triggers > **Create a live trigger**, with the same settings.
 
 ## 12. Backups and maintenance
 
