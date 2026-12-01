@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import time
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -110,6 +111,11 @@ def test_what_opencti_refused_reaches_the_retry_list_and_the_state_file(
         pass
 
     class Telegram:
+        lost = False
+
+        def is_connected(self):
+            return True
+
         async def connect(self):
             pass
 
@@ -149,3 +155,162 @@ def test_note_text_exists_in_both_languages(kind):
 
     assert stix.problem(CHAT, kind, "2026-11-17T09:00:00Z", "why").content
     assert all(f"telegram.problem.{kind}" in load(lang) for lang in ("en", "ar"))
+
+
+class Silent:
+    """A sender whose connection is gone: it takes requests and never answers."""
+
+    def send(self, request, ordered=False):
+        return asyncio.get_running_loop().create_future()
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_a_request_without_an_answer_ends_and_keeps_the_position(
+    known, settings, monkeypatch, caplog
+):
+    monkeypatch.setattr(main, "REQUEST_SECONDS", 0.01)
+
+    async def one_pass():
+        state = new_state()
+        state["positions"] = {f"-100{A}": 41}
+        if known:
+            state["peers"] = {"testgroup": [A, 99]}
+        client = main.telegram()
+        client._sender = Silent()
+        poll = collect.poll(collect.TextOnly(client), [CHAT], TERMS, state, print, 50)
+        assert await asyncio.wait_for(poll, 5) == 0
+        return client, state
+
+    client, state = asyncio.run(one_pass())
+    assert client.lost and state["positions"] == {f"-100{A}": 41}
+    assert state["problems"] == {"read": {}, "store": {}}  # says nothing about the chat
+    assert any(r.levelno == logging.ERROR and "TimeoutError" in r.message for r in caplog.records)
+
+
+def test_a_dropped_connection_marks_the_client_as_lost_but_a_refusal_does_not(settings):
+    async def call(error):
+        client = telethon(lambda request: error)
+        with pytest.raises(type(error)):
+            await client(contacts_request())
+        return client.lost
+
+    def contacts_request():
+        from telethon.tl.functions.contacts import ResolveUsernameRequest
+
+        return ResolveUsernameRequest("testgroup")
+
+    assert asyncio.run(call(ConnectionError("Cannot send requests while disconnected")))
+    assert not asyncio.run(call(errors.ChannelPrivateError(None)))
+
+
+class Fake:
+    made: list = []
+
+    def __init__(self, authorized=True, hang=""):
+        self.lost, self.up, self.calls = False, False, []
+        self.authorized, self.hang = authorized, hang
+        Fake.made.append(self)
+
+    async def _do(self, name):
+        self.calls.append(name)
+        if self.hang == name:
+            await asyncio.Event().wait()
+
+    def is_connected(self):
+        return self.up
+
+    async def connect(self):
+        await self._do("connect")
+        self.up = True
+
+    async def disconnect(self):
+        await self._do("disconnect")
+        self.up = False
+
+    async def is_user_authorized(self):
+        return self.authorized
+
+
+@pytest.mark.parametrize("how", ["lost", "down", "fine"])
+def test_only_a_lost_connection_gets_a_new_client(how, monkeypatch):
+    monkeypatch.setattr(Fake, "made", [])
+    monkeypatch.setattr(main, "telegram", Fake)
+
+    async def twice():
+        first = await main.connected(None)
+        first.lost, first.up = how == "lost", how != "down"
+        return first, await main.connected(first)
+
+    first, second = asyncio.run(twice())
+    assert (second is first) == (how == "fine")
+    assert ("disconnect" in first.calls) == (how != "fine")
+    assert second.calls == ["connect"] and not second.lost
+
+
+@pytest.mark.parametrize("hang", ["connect", "disconnect"])
+def test_connecting_again_never_hangs(hang, monkeypatch):
+    monkeypatch.setattr(main, "REQUEST_SECONDS", 0.01)
+    monkeypatch.setattr(Fake, "made", [])
+    monkeypatch.setattr(main, "telegram", lambda: Fake(hang=hang))
+    old = Fake(hang="disconnect")
+
+    async def again():
+        return await asyncio.wait_for(main.connected(old), 5)
+
+    if hang == "connect":
+        start = time.monotonic()
+        with pytest.raises(TimeoutError):
+            asyncio.run(again())
+        assert time.monotonic() - start < 2  # its own limit, not the test's
+        assert Fake.made[-1].calls == ["connect", "disconnect"]
+    else:
+        assert asyncio.run(again()) is Fake.made[-1]
+
+
+def test_a_session_that_is_not_logged_in_is_said_and_closed(monkeypatch):
+    monkeypatch.setattr(main, "telegram", lambda: Fake(authorized=False))
+    with pytest.raises(main.settings.SettingsError):
+        asyncio.run(main.connected(None))
+    assert Fake.made[-1].calls == ["connect", "disconnect"]
+
+
+def test_after_a_lost_connection_the_next_pass_uses_a_new_client_and_reads_on(
+    settings, monkeypatch, tmp_path, caplog
+):
+    class Stop(Exception):
+        pass
+
+    used, passes = [], []
+
+    class Telegram(Fake):
+        async def get_entity(self, ref):
+            return Channel(A, "x", None, None, access_hash=99)
+
+        async def iter_messages(self, peer, **kwargs):
+            used.append(self)
+            if len(Fake.made) == 1:
+                self.lost = True
+                raise TimeoutError
+            when = datetime(2026, 11, 17, tzinfo=UTC)
+            yield SimpleNamespace(id=7, message="example.com", date=when, chat=None)
+
+    async def sleep(seconds):
+        passes.append(seconds)
+        if len(passes) == 2:
+            raise Stop
+
+    path = tmp_path / "state.json"
+    monkeypatch.setattr(Fake, "made", [])
+    monkeypatch.setenv("TELEGRAM_STATE_FILE", str(path))
+    monkeypatch.setattr(main, "telegram", Telegram)
+    monkeypatch.setattr(main.pycti, "OpenCTIApiClient", lambda *a, **k: None)
+    monkeypatch.setattr(main.watchlist, "read", lambda api: TERMS)
+    monkeypatch.setattr(main.chats, "read", lambda api: [CHAT])
+    monkeypatch.setattr(main.countries, "read", lambda api: [])
+    monkeypatch.setattr(main.stix_import, "import_bundle", lambda api, bundle: [])
+    monkeypatch.setattr(main.asyncio, "sleep", sleep)
+    with pytest.raises(Stop):
+        asyncio.run(main.run())
+    assert len(used) == 2 and used[0] is not used[1]
+    assert json.loads(path.read_text())["positions"] == {f"-100{A}": 7}
+    assert "connection to Telegram lost" in caplog.text
