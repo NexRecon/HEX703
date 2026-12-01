@@ -156,3 +156,7 @@ uv run python -m connector_telegram
 
 The watchlist and the chat list are read again on every pass, so changes in OpenCTI apply
 without a restart.
+
+A Telegram request with no answer after 2 minutes ends with an ERROR in the log, and the next pass
+connects again with a new client (#237). Positions do not move, so what was posted meanwhile is
+read then.
