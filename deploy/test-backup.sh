@@ -17,16 +17,24 @@ services:
     init: true # forwards SIGTERM so stop does not wait out backup.sh's 120 s grace period
     command: ["sleep", "3600"]
     volumes: ["data:/data"]
+  extra: # a profile that is not active (#191)
+    image: busybox:1.37.0
+    init: true
+    command: ["sleep", "3600"]
+    profiles: [extra]
+    volumes: ["extradata:/x"]
 volumes:
   data:
+  extradata:
 EOF
 printf 'BACKUP_DIR=../bk\nBACKUP_KEEP=2\n' >"$d/.env"
 echo "K=v" >"$d/secrets/a.env"
 c=(docker compose --progress quiet -f "$d/docker-compose.yml")
-cleanup() { "${c[@]}" down -v >/dev/null 2>&1 || true; rm -rf "$t"; }
+cleanup() { "${c[@]}" --profile '*' down -v >/dev/null 2>&1 || true; rm -rf "$t"; }
 trap cleanup EXIT
 
-export HEX_DEPLOY_DIR="$d"
+export HEX_DEPLOY_DIR="$d" HEX_STACK_LOCK="$t/stack.lock" # not /run: CI may not be root
+mkdir -p "$d/alerts" && echo "ALERT_CHANNEL_SOC=telegram:-1" >"$d/alerts/alert-channels.env"
 "${c[@]}" up -d >/dev/null
 "${c[@]}" exec -T app sh -c 'echo original > /data/marker'
 running() { [ "$("${c[@]}" ps --services --status running)" = app ]; }
@@ -34,7 +42,9 @@ running() { [ "$("${c[@]}" ps --services --status running)" = app ]; }
 "$here/backup.sh" >/dev/null
 b=$(find "$t/bk" -mindepth 1 -maxdepth 1 -name '20*Z' | sort | tail -1)
 [ -f "$b/data.tgz" ] && [ -f "$b/env" ] && [ -f "$b/secrets/a.env" ] || fail "backup is incomplete"
+[ -f "$b/alerts/alert-channels.env" ] || fail "backup left out alerts/"
 [ "$(cat "$b/volumes")" = data ] || fail "backup does not list its volumes"
+docker volume inspect "${project}_extradata" >/dev/null 2>&1 && fail "backup created a volume of a profile never started"
 [ "$(stat -c %a "$t/bk")" = 700 ] || fail "backup dir is not 700"
 running || fail "app not restarted after backup"
 
@@ -120,6 +130,70 @@ out=$("$here/restore.sh" "$old_b" --yes 2>&1) || fail "restore refused an old ba
 # an unfinished backup folder is refused
 mkdir "$t/bk/.partial-test"
 if "$here/restore.sh" "$t/bk/.partial-test" --yes >/dev/null 2>&1; then fail "restore accepted an unfinished backup"; fi
+
+# --- #191 ------------------------------------------------------------------------------------
+sed -i 's|volumes: \["data:/data", "telegramstate:/later"\]|volumes: ["data:/data"]|; /^  telegramstate:$/d' "$d/docker-compose.yml"
+"${c[@]}" up -d --remove-orphans >/dev/null
+docker volume rm "${project}_telegramstate" >/dev/null 2>&1 || true
+
+# a volume of a profile that is not active is backed up and restored, not emptied
+"${c[@]}" --profile extra run --rm extra sh -c 'echo kept > /x/f'
+sleep 1; "$here/backup.sh" >/dev/null; b=$(newest)
+grep -qx extradata "$b/volumes" || fail "backup left out the volume of an inactive profile"
+"${c[@]}" --profile extra run --rm extra sh -c 'echo changed > /x/f'
+echo "ALERT_CHANNEL_SOC=telegram:-2" >"$d/alerts/alert-channels.env"
+"$here/restore.sh" "$b" --yes >/dev/null
+[ "$("${c[@]}" --profile extra run --rm extra cat /x/f)" = kept ] || fail "restore did not bring back the inactive profile's volume"
+grep -q 'telegram:-1' "$d/alerts/alert-channels.env" || fail "restore did not bring back alerts/"
+grep -q 'telegram:-2' "$d/alerts/alert-channels.env.before-restore" || fail "restore did not keep the changed alerts file"
+# ...also on a machine where that volume does not exist yet: created with compose's labels
+"${c[@]}" --profile '*' rm -fs extra >/dev/null 2>&1 || true
+docker volume rm "${project}_extradata" >/dev/null
+"$here/restore.sh" "$b" --yes >/dev/null
+[ "$(docker volume inspect "${project}_extradata" --format '{{index .Labels "com.docker.compose.project"}}')" = "$project" ] ||
+  fail "restore did not create the missing volume as compose would"
+[ "$("${c[@]}" --profile extra run --rm extra cat /x/f)" = kept ] || fail "the created volume was not restored"
+
+# a backup from another OpenCTI release is refused before anything changes
+echo "OPENCTI_VERSION=1.0.0" >>"$d/.env"; sleep 1; "$here/backup.sh" >/dev/null; b=$(newest)
+sed -i 's/^OPENCTI_VERSION=.*/OPENCTI_VERSION=2.0.0/' "$d/.env"
+"${c[@]}" exec -T app sh -c 'echo keep-me > /data/marker'
+out=$("$here/restore.sh" "$b" --yes 2>&1) && fail "restore accepted a backup of another OpenCTI release"
+grep -q "set OPENCTI_VERSION=1.0.0" <<<"$out" || fail "the version refusal does not say what to do: $out"
+[ "$("${c[@]}" exec -T app cat /data/marker)" = keep-me ] || fail "the refused restore changed the data"
+sed -i 's/^OPENCTI_VERSION=.*/OPENCTI_VERSION=1.0.0/' "$d/.env"
+
+# docker failing at one step: always a non-zero exit, never a stack left down silently
+real=$(command -v docker)
+broken() { # a docker that fails one compose command ($1), else the real one
+  mkdir -p "$t/bin-$1"
+  printf '#!/bin/sh\ncase " $* " in *" %s "*) echo "test docker: %s fails" >&2; exit 1 ;; esac\nexec %s "$@"\n' "$1" "$1" "$real" >"$t/bin-$1/docker"
+  chmod +x "$t/bin-$1/docker"
+  echo "$t/bin-$1"
+}
+PATH="$(broken ps):$PATH" "$here/backup.sh" >/dev/null 2>&1 && fail "backup exited 0 when docker compose ps failed"
+running || fail "a failed ps left the stack down"
+PATH="$(broken start):$PATH" "$here/backup.sh" >/dev/null 2>&1 && fail "backup exited 0 with the stack left down"
+"${c[@]}" start app >/dev/null
+PATH="$(broken stop):$PATH" "$here/restore.sh" "$b" --yes >/dev/null 2>&1 && fail "restore went on after stop failed"
+[ "$("${c[@]}" exec -T app cat /data/marker)" = keep-me ] || fail "restore changed data after stop failed"
+running || fail "a failed restore stopped the stack"
+
+# a stack with no volumes is an error, not an empty backup
+e="$t/empty"; mkdir -p "$e/secrets"
+printf 'name: %sempty\nservices:\n  a:\n    image: busybox:1.37.0\n' "$project" >"$e/docker-compose.yml"
+printf 'BACKUP_DIR=../bk-empty\n' >"$e/.env"
+HEX_DEPLOY_DIR="$e" "$here/backup.sh" >/dev/null 2>&1 && fail "backup accepted a stack with no volumes"
+
+# the stack lock: held by someone else, backup and restore wait, then give up and change nothing
+flock "$HEX_STACK_LOCK" sleep 6 &
+sleep 1
+HEX_LOCK_WAIT=1 "$here/backup.sh" >/dev/null 2>&1 && fail "backup ran while the stack lock was held"
+HEX_LOCK_WAIT=1 "$here/restore.sh" "$b" --yes >/dev/null 2>&1 && fail "restore ran while the stack lock was held"
+wait
+# ...held by the caller (the nightly unit, upgrade.sh): no wait on itself
+sleep 1
+HEX_LOCK_WAIT=5 flock "$HEX_STACK_LOCK" "$here/backup.sh" >/dev/null || fail "backup under the caller's stack lock failed"
 
 "${c[@]}" stop >/dev/null; sleep 1; "$here/backup.sh" >/dev/null
 [ -z "$("${c[@]}" ps --services --status running)" ] || fail "a stopped stack was started by backup"

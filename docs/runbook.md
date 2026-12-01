@@ -49,9 +49,12 @@ sudo docker compose -f deploy/docker-compose.yml logs -f --tail 100 opencti work
 
 ## Backup
 
-`deploy/backup.sh` stops the stack, archives every data volume plus `deploy/.env` and
-`deploy/secrets/` into `<BACKUP_DIR>/<UTC time>/`, restarts what was running and keeps the
-newest `BACKUP_KEEP`. The stack is down for about a minute. A backup holds the secrets
+`deploy/backup.sh` stops the stack, archives every data volume (of every profile, active or
+not; a volume never created is skipped) plus `deploy/.env`, `deploy/secrets/` and
+`deploy/alerts/` (who gets alerts) into `<BACKUP_DIR>/<UTC time>/`, restarts what was running
+and keeps the newest `BACKUP_KEEP`. The stack is down for about a minute. It takes
+`/run/hex703-stack.lock` (shared with deploys and the one-click update) and exits non-zero on any
+failure, also when the restart fails or docker cannot list what runs (#191). A backup holds the secrets
 (the data is encrypted with `APP__ENCRYPTION_KEY`), so it is `700`/`600`; keep it private.
 Settings: `BACKUP_ENABLED`, `BACKUP_DIR`, `BACKUP_KEEP` in `deploy/.env`.
 
@@ -92,13 +95,21 @@ To pause backups set `BACKUP_ENABLED=false`; for the NAS set `BACKUP_DIR=/mnt/<n
 
 ## Restore
 
-Replaces **all** stack data with the backup and starts the stack:
+Replaces **all** stack data with the backup and starts the stack. Only with the repo owner's OK
+for that restore (docs/START-HERE.md):
 
 ```bash
 sudo ls backups/                                       # pick one
+grep '^OPENCTI_VERSION=' backups/<UTC time>/env        # restore refuses another release:
+#   set the same OPENCTI_VERSION in deploy/.env and build the images first
 sudo deploy/restore.sh backups/<UTC time> --yes
 sudo docker compose -f deploy/docker-compose.yml up -d --wait --wait-timeout 600
 ```
+
+Restore takes `/run/hex703-stack.lock`, refuses a backup of another OpenCTI release, and stops,
+changing no data, if the stack cannot be stopped. It restores the volumes of inactive profiles
+too (creating them as compose would), and `deploy/alerts/`: a changed file there is kept as
+`<name>.before-restore` (#191).
 
 On a new machine (empty `deploy/secrets/`) the backup's secrets are copied in. If
 `deploy/secrets/` holds different secrets, restore refuses: move it aside first

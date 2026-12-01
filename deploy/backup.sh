@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Cold backup of the stack (docs/runbook.md, Backup): stop, archive every compose volume
-# plus .env and secrets/, restart what was running. Settings in .env: BACKUP_ENABLED,
+# Cold backup of the stack (docs/runbook.md, Backup): stop, archive every compose volume (of
+# every profile, #191) plus .env, secrets/ and alerts/, restart what was running. Any failure
+# exits non-zero, also when the restart fails. Settings in .env: BACKUP_ENABLED,
 # BACKUP_DIR (relative to deploy/), BACKUP_KEEP. Run as root (sudo / systemd).
 # shortcut: cold backup = ~1 min downtime; switch to Elasticsearch snapshots if that ever matters.
 set -euo pipefail
@@ -25,8 +26,11 @@ case $dir in
     echo "BACKUP_DIR must be its own folder, not '$dir' (it gets chmod 700)" >&2; exit 1 ;;
 esac
 
+take_stack_lock
 project=$("${compose[@]}" config --format json | jq -r .name)
-mapfile -t volumes < <("${compose[@]}" config --volumes)
+[ -n "$project" ] && [ "$project" != null ] || { echo "no compose project name" >&2; exit 1; }
+all=$(all_volumes)
+mapfile -t volumes <<<"$all"
 umask 077
 mkdir -p "$dir"
 chmod 700 "$dir"
@@ -39,22 +43,30 @@ ts=$(date -u +%Y%m%dT%H%M%SZ)
 partial="$dir/.partial-$ts"
 mkdir "$partial"
 
-mapfile -t running < <("${compose[@]}" ps --services --status running | grep .)
+# A failed ps must stop here: an empty list would leave the stack down after the backup.
+up=$("${compose[@]}" ps --services --status running)
+mapfile -t running < <(grep . <<<"$up" || true)
 restart() {
   [ ${#running[@]} -eq 0 ] || "${compose[@]}" start "${running[@]}" >/dev/null ||
-    { echo "restart failed: the stack is down" >&2; return 1; }
+    { echo "restart failed: the stack is down" >&2; exit 1; } # in the EXIT trap: the exit code
 }
 trap restart EXIT
 "${compose[@]}" stop -t 120 >/dev/null # give Elasticsearch time to flush
 
+saved=()
 for v in "${volumes[@]}"; do
+  # a profile never started has no volume yet: nothing to keep (docker run would create one)
+  docker volume inspect "${project}_$v" >/dev/null 2>&1 || { echo "note: no volume $v yet; skipped" >&2; continue; }
   # chmod inside the container: the archive is owned by the container's root, not the caller
   docker run --rm -v "${project}_$v:/v:ro" -v "$partial:/b" busybox:1.37.0 \
     sh -c "tar czf /b/$v.tgz -C /v . && chmod 600 /b/$v.tgz"
+  saved+=("$v")
 done
-printf '%s\n' "${volumes[@]}" >"$partial/volumes" # restore checks every one of these is here
+[ ${#saved[@]} -gt 0 ] || { echo "no volume exists yet; nothing backed up" >&2; exit 1; }
+printf '%s\n' "${saved[@]}" >"$partial/volumes" # restore checks every one of these is here
 cp "$deploy/.env" "$partial/env"
-cp -r "$deploy/secrets" "$partial/secrets"
+cp -a "$deploy/secrets" "$partial/secrets" # -a: owners stay, the services read them as HEX_UID
+[ ! -d "$deploy/alerts" ] || cp -a "$deploy/alerts" "$partial/alerts" # who gets alerts (#191)
 mv "$partial" "$dir/$ts"
 echo "backup written: $dir/$ts"
 

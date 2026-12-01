@@ -1,10 +1,10 @@
 # Shared by deploy/*.sh (sourced, not run). Needs $deploy set to the deploy/ folder.
 
-# Read KEY from .env the way compose does: last one wins; inline " # comment", surrounding
-# whitespace and one pair of quotes are dropped. Prints $2 when KEY is unset or empty.
+# Read KEY from .env (or file $3) the way compose does: last one wins; inline " # comment",
+# surrounding whitespace and one pair of quotes are dropped. Prints $2 when KEY is unset or empty.
 conf() {
   local v
-  v=$(grep -E "^[[:space:]]*$1=" "$deploy/.env" | tail -1 | cut -d= -f2-) || true
+  v=$(grep -E "^[[:space:]]*$1=" "${3:-$deploy/.env}" | tail -1 | cut -d= -f2-) || true
   v=${v%%[[:space:]]#*}
   v=$(sed -E "s/^[[:space:]]+|[[:space:]]+\$//g; s/^\"(.*)\"\$/\\1/; s/^'(.*)'\$/\\1/" <<<"$v")
   echo "${v:-$2}"
@@ -32,5 +32,27 @@ gql() { # gql <query> [variables-json]; the token goes through a file descriptor
     { echo "OpenCTI API call failed ($url)" >&2; exit 1; }
   if jq -e '.errors' <<<"$out" >/dev/null 2>&1; then jq -r '.errors[].message' <<<"$out" >&2; exit 1; fi
   jq -e '.data' <<<"$out" >/dev/null 2>&1 || { echo "OpenCTI API returned no data" >&2; exit 1; }
+  echo "$out"
+}
+
+# The lock the nightly backup, the one-click update and deploys share (docs/START-HERE.md). The
+# nightly unit (flock ... backup.sh) and upgrade.sh already hold it and pass its open file down:
+# lock through that inherited descriptor (instant for the holder) rather than wait on our own
+# parent; run by hand, take it here (#191).
+take_stack_lock() {
+  local lock fd="" f
+  lock=$(realpath -m "${HEX_STACK_LOCK:-${HEX_UPGRADE_LOCK:-/run/hex703-stack.lock}}")
+  for f in /proc/$$/fd/*; do
+    [ "$(readlink "$f" 2>/dev/null)" = "$lock" ] && fd=${f##*/} && break
+  done
+  if [ -z "$fd" ]; then exec 8>"$lock"; fd=8; fi
+  flock -w "${HEX_LOCK_WAIT:-7200}" "$fd" || { echo "the stack lock ($lock) is busy" >&2; exit 1; }
+}
+
+# Every volume of the stack, of every profile, active or not (#191). Fails on an empty list.
+all_volumes() {
+  local out
+  out=$("${compose[@]}" --profile '*' config --volumes) || { echo "compose config failed" >&2; exit 1; }
+  [ -n "$out" ] || { echo "the stack lists no volumes; nothing to do" >&2; exit 1; }
   echo "$out"
 }

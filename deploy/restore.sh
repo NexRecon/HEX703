@@ -1,17 +1,23 @@
 #!/usr/bin/env bash
-# Restore a backup made by backup.sh onto this stack, replacing all its data.
+# Restore a backup made by backup.sh onto this stack, replacing all its data (volumes of every
+# profile, secrets/ when empty here, alerts/). Any failure exits non-zero (#191).
 # usage: sudo deploy/restore.sh <backup-dir> --yes
 set -euo pipefail
 deploy=$(cd "${HEX_DEPLOY_DIR:-$(dirname "$0")}" && pwd -P)
 compose=(docker compose --progress quiet -f "$deploy/docker-compose.yml")
+# shellcheck source=deploy/lib.sh
+. "$(dirname "$0")/lib.sh"
 src=${1:-}
 [ -n "$src" ] && [ -d "$src" ] || { echo "usage: $0 <backup-dir> --yes" >&2; exit 2; }
 [ "${2:-}" = --yes ] || { echo "this replaces ALL stack data with $src; add --yes" >&2; exit 2; }
 src=$(cd "$src" && pwd -P)
 case $(basename "$src") in .partial-*) echo "$src is an unfinished backup; pick a complete one" >&2; exit 1 ;; esac
 
+take_stack_lock
 project=$("${compose[@]}" config --format json | jq -r .name)
-mapfile -t volumes < <("${compose[@]}" config --volumes)
+[ -n "$project" ] && [ "$project" != null ] || { echo "no compose project name" >&2; exit 1; }
+all=$(all_volumes)
+mapfile -t volumes <<<"$all"
 exec 9>"/run/lock/hex703-$project.lock"
 flock -n 9 || { echo "another backup or restore of $project is running" >&2; exit 1; }
 
@@ -23,11 +29,19 @@ flock -n 9 || { echo "another backup or restore of $project is running" >&2; exi
 # here, except volumes added since then.
 legacy_newer=(telegramstate) # added in #79, before backups listed their volumes
 [ -d "$src/secrets" ] || { echo "missing secrets/ in $src" >&2; exit 1; }
+# The data belongs to the OpenCTI release that wrote it: run that one (D12; docs/runbook.md).
+was=$(conf OPENCTI_VERSION "" "$src/env") now=$(conf OPENCTI_VERSION "")
+[ "$was" = "$now" ] || {
+  echo "the backup is from OpenCTI '$was', this stack runs '$now': set OPENCTI_VERSION=$was in deploy/.env, build the images, then restore again; nothing was changed" >&2
+  exit 1
+}
 if [ -f "$src/volumes" ]; then
   mapfile -t listed <"$src/volumes"
-else
+else # those backups held the active profiles' volumes only
+  active=$("${compose[@]}" config --volumes)
+  mapfile -t active_list <<<"$active"
   listed=()
-  for v in "${volumes[@]}"; do [[ " ${legacy_newer[*]} " == *" $v "* && ! -f "$src/$v.tgz" ]] || listed+=("$v"); done
+  for v in "${active_list[@]}"; do [[ " ${legacy_newer[*]} " == *" $v "* && ! -f "$src/$v.tgz" ]] || listed+=("$v"); done
 fi
 for v in "${listed[@]}"; do
   [ -f "$src/$v.tgz" ] || { echo "missing $v.tgz in $src; nothing was changed" >&2; exit 1; }
@@ -54,13 +68,30 @@ else
   cp -a "$src/secrets/." "$deploy/secrets/"
 fi
 
-"${compose[@]}" stop -t 120 >/dev/null 2>&1 || true
-"${compose[@]}" create >/dev/null # makes sure every volume exists with compose's labels
+"${compose[@]}" stop -t 120 >/dev/null || { echo "could not stop the stack; no data was changed" >&2; exit 1; }
+"${compose[@]}" create >/dev/null # makes sure every active volume exists with compose's labels
 for v in "${volumes[@]}"; do
-  untar="tar xzf /b/$v.tgz -C /v"
-  [[ " ${added[*]} " == *" $v "* ]] && untar=true # newer than the backup: left empty
+  if [[ " ${added[*]} " == *" $v "* ]]; then # newer than the backup: emptied, if it exists at all
+    docker volume inspect "${project}_$v" >/dev/null 2>&1 || continue
+    untar=true
+  else
+    untar="tar xzf /b/$v.tgz -C /v"
+    # a volume of a profile not active here: created as compose would, so compose adopts it later
+    docker volume inspect "${project}_$v" >/dev/null 2>&1 ||
+      docker volume create --label "com.docker.compose.project=$project" \
+        --label "com.docker.compose.volume=$v" "${project}_$v" >/dev/null
+  fi
   docker run --rm -v "${project}_$v:/v" -v "$src:/b:ro" busybox:1.37.0 \
     sh -c "find /v -mindepth 1 -delete && $untar"
 done
+if [ -d "$src/alerts" ]; then # who gets alerts (#191); a changed file is kept beside it
+  mkdir -p "$deploy/alerts"
+  for f in "$src/alerts"/* "$src/alerts"/.[!.]*; do
+    [ -e "$f" ] || continue
+    to="$deploy/alerts/$(basename "$f")"
+    [ ! -e "$to" ] || cmp -s "$f" "$to" || cp -a "$to" "$to.before-restore"
+    cp -a "$f" "$to"
+  done
+fi
 "${compose[@]}" up -d >/dev/null
 echo "restored $src; started the stack"
