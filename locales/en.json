@@ -99,6 +99,7 @@
   "settings.done.added": "Added to the watchlist: {value}",
   "settings.done.saved": "Saved: {value}",
   "settings.done.unwatched": "Removed from the watchlist (the object stays in OpenCTI): {value}",
+  "settings.error.audit": "The audit log could not be written, so this was not done. Check the disk space of the server, then try again.",
   "settings.error.kind": "Choose a kind of term.",
   "settings.error.value": "Enter a term of up to 200 characters on one line.",
   "settings.error.severity": "Unknown severity.",
