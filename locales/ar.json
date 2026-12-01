@@ -138,7 +138,7 @@
   "settings.health.part.unknown": "غير معروف",
   "settings.health.queued": "الرسائل المنتظرة: {n}",
   "settings.health.history": "آخر 24 ساعة",
-  "settings.health.history.disk": "المستخدم من قرص البيانات: {now}% الآن، وأقصى قيمة {max}%",
+  "settings.health.history.disk": "المستخدم من قرص البيانات: {now} الآن، وأقصى قيمة {max}",
   "settings.health.history.queue": "الرسائل المنتظرة: {now} الآن، وأقصى قيمة {max}",
   "settings.health.unreachable": "لا يستجيب",
   "settings.tab.setup": "الإعداد",

@@ -6,8 +6,9 @@ from service_alerting.health import (
     connectors,
     containers,
     elastic,
+    listed_connectors,
+    listed_containers,
     load_history,
-    parts,
     sample,
     say,
 )
@@ -186,7 +187,9 @@ def test_main_starts_even_when_opencti_is_down(monkeypatch, tmp_path):
         raise Stop
 
     monkeypatch.setattr(health.pycti, "OpenCTIApiClient", Client)
-    monkeypatch.setattr(health, "check", lambda *a: ({}, set(), health.parts([], [], {})))
+    monkeypatch.setattr(
+        health, "check", lambda *a: ({}, set(), {"containers": [], "connectors": [], "disk": None})
+    )
     monkeypatch.setattr(health.time, "sleep", stop)
     monkeypatch.setattr(health.send, "outbox", lambda known: health.send.Outbox({}, 20, "en"))
     monkeypatch.setattr(health.settings, "secret", lambda name: "token")
@@ -228,7 +231,7 @@ def fs(*used):
     return {"nodes": nodes}
 
 
-def test_parts_lists_what_is_watched_in_order():
+def test_what_is_watched_is_listed_in_order():
     listing = [
         box("hex703-worker-1"),
         box("hex703-opencti-1", status="Up 2 hours (healthy)"),
@@ -239,17 +242,29 @@ def test_parts_lists_what_is_watched_in_order():
         {"name": "CVE", "active": False, "built_in": True,
          "connector_queue_details": {"messages_number": 7}},
     ]  # fmt: skip
-    assert parts(listing, nodes, fs(40, 60)) == {
-        "containers": [
-            {"name": "hex703-opencti-1", "state": "running", "status": "Up 2 hours (healthy)"},
-            {"name": "hex703-worker-1", "state": "running", "status": "Up 1 hour"},
-        ],
-        "connectors": [
-            {"name": "CVE", "active": False, "built_in": True, "queue": 7},
-            {"name": "kev", "active": True, "built_in": False, "queue": 0},
-        ],
-        "disk": 60.0,
-    }
+    assert listed_containers(listing) == [
+        {"name": "hex703-opencti-1", "state": "running", "status": "Up 2 hours (healthy)"},
+        {"name": "hex703-worker-1", "state": "running", "status": "Up 1 hour"},
+    ]
+    assert listed_connectors(nodes) == [
+        {"name": "CVE", "active": False, "built_in": True, "queue": 7},
+        {"name": "kev", "active": True, "built_in": False, "queue": 0},
+    ]
+
+
+def test_an_odd_reply_is_a_part_not_reached_and_never_stops_the_monitor():
+    for node in (
+        {"name": None, "active": True, "built_in": False},
+        {"name": "x", "built_in": True},
+    ):
+
+        class Odd(Api):
+            def query(self, q):
+                return {"data": {"connectors": [node]}}  # noqa: B023
+
+        problems, unknown, seen = check(Odd(), Session(), "http://d", "http://e", "hex703", CFG)
+        assert set(problems) == {"opencti"} and unknown == {"connector:", "queue:"}
+        assert seen["connectors"] is None and seen["containers"] == []
 
 
 def test_the_fullest_disk_is_the_one_that_alerts():
@@ -278,7 +293,15 @@ def test_a_restart_keeps_the_history(tmp_path):
     point = {"at": 5.0, "queue": None, "disk": 3.0}
     path.write_text(json.dumps({"history": [point]}))
     assert load_history(path) == [point]
-    for broken in ("{", "{}", '{"history": [1]}', '{"history": [{"at": "x"}]}', "[]"):
+    kept = {"at": 5.0, "queue": "x", "disk": 1}
+    for broken in (
+        json.dumps({"history": [kept]}),
+        "{",
+        "{}",
+        '{"history": [1]}',
+        '{"history": [{"at": "x"}]}',
+        "[]",
+    ):
         path.write_text(broken)
         assert load_history(path) == []
 

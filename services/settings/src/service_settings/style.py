@@ -82,8 +82,8 @@ border-color:var(--accent);color:var(--text)}
 .status.good .dot{background:var(--ok)} .status.bad .dot{background:var(--danger)}
 .status.bad{border-color:color-mix(in srgb,var(--danger) 50%,var(--border))}
 .events li.status{padding:8px 0;gap:10px;border-width:1px 0 0} .events li.status.bad{border-color:var(--border)}
-.parts .what{flex:1;min-width:200px;overflow-wrap:anywhere} .trend{padding:16px}
-.spark{width:100%;height:40px;display:block;margin-bottom:8px} .spark polyline{fill:none;stroke:var(--accent);stroke-width:1.5;vector-effect:non-scaling-stroke}
+.parts .what{flex:1;min-width:200px;overflow-wrap:anywhere} .trend{padding:16px} h2.after{margin-top:24px} .parts .state{min-width:70px;font-size:13px;font-weight:600} .parts .bad .state{color:var(--danger)}
+.spark{width:100%;height:40px;display:block;margin-bottom:8px} .spark polyline{fill:none;stroke:var(--accent);stroke-width:1.5;stroke-linecap:round;vector-effect:non-scaling-stroke}
 .status-name{font-weight:700} .status-text{font-size:13px;color:var(--muted)}
 .statuses+.card,section.card+section.card{margin-top:16px}
 .events{list-style:none;margin:0;padding:0}

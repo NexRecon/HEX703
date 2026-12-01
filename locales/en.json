@@ -138,7 +138,7 @@
   "settings.health.part.unknown": "Unknown",
   "settings.health.queued": "{n} messages waiting",
   "settings.health.history": "Last 24 hours",
-  "settings.health.history.disk": "Data disk used: {now}% now, {max}% at most",
+  "settings.health.history.disk": "Data disk used: {now} now, {max} at most",
   "settings.health.history.queue": "Messages waiting: {now} now, {max} at most",
   "settings.health.unreachable": "Not answering",
   "settings.tab.setup": "Setup",

@@ -279,51 +279,70 @@ def _say(item: dict, lang: str) -> str:
 
 
 DAY = 86400
+GAP = 2700  # points come every 900 s: further apart, nobody looked in between
 
 
 def _sparkline(points: list[tuple], now: float, top: float) -> str:
-    """The last day as an inline SVG line, 0 to `top`; a point without a value breaks the line."""
-    runs, run = [], []
+    """The last day as an inline SVG line, 0 to `top`; a gap where no value was read."""
+    runs, run, before = [], [], None
     for at, value in points:
-        if value is None:
+        if value is None or (before is not None and at - before > GAP):
             runs, run = [*runs, run], []
-        elif at >= now - DAY:
-            run.append(f"{240 * (1 - (now - at) / DAY):.1f},{38 - 36 * min(value / top, 1):.1f}")
+        if value is not None:
+            run.append(f"{240 * (1 - (now - at) / DAY):.1f},{38 - 36 * value / top:.1f}")
+        before = at
     lines = "".join(f'<polyline points="{" ".join(r if len(r) > 1 else r * 2)}"/>'
                     for r in [*runs, run] if r)  # fmt: skip
-    return f'<svg class="spark" viewBox="0 0 240 40" aria-hidden="true">{lines}</svg>'
+    return (f'<svg class="spark" viewBox="0 0 240 40" preserveAspectRatio="none" '
+            f'aria-hidden="true">{lines}</svg>')  # fmt: skip
 
 
-def _history(history: list | None, lang: str) -> str:
-    """The last day of the disk and of the messages waiting, as the monitor kept them (#185)."""
-    if not history:
-        return ""
-    now, cards = history[-1]["at"], []
-    for key in ("disk", "queue"):
-        points = [(p["at"], p[key]) for p in history if p["at"] <= now]
-        known = [v for at, v in points if v is not None and at >= now - DAY]
+def _history(history: list, parts: dict, lang: str, stale: bool, now: float) -> str:
+    """The last day of the disk and of the messages waiting, as the monitor kept them, and what
+    they are at its last check (#185)."""
+    nodes = parts.get("connectors")
+    current = {"disk": parts.get("disk"),
+               "queue": None if nodes is None else sum(n["queue"] for n in nodes)}  # fmt: skip
+    cards = []
+    for key, value in current.items():
+        points = [(p["at"], p[key]) for p in history if now - DAY <= p["at"] <= now]
+        known = [v for _, v in points if v is not None]
+        if value is not None and not stale:
+            known.append(value)
         if not known:
             continue
+        shown = t("settings.health.part.unknown", lang)
+        if value is not None and not stale:
+            shown = _iso(f"{value:.0f}" + ("%" if key == "disk" else ""))
+        most = _iso(f"{max(known):.0f}" + ("%" if key == "disk" else ""))
+        text = t(f"settings.health.history.{key}", lang, now=shown, max=most)
         top = 100 if key == "disk" else max(*known, 1)
-        shown = [_iso(f"{v:.0f}") for v in (known[-1], max(known))]
-        text = t(f"settings.health.history.{key}", lang, now=shown[0], max=shown[1])
         cards.append(f'<div class="card trend">{_sparkline(points, now, top)}'
                      f'<div class="status-text">{_e(text)}</div></div>')  # fmt: skip
-    return (f'<h2>{_e(t("settings.health.history", lang))}</h2>'
+    return (f'<h2 class="after">{_e(t("settings.health.history", lang))}</h2>'
             f'<div class="statuses">{"".join(cards)}</div>') if cards else ""  # fmt: skip
 
 
-def _parts(parts: dict | None, keys: set, lang: str, stale: bool) -> str:
+def _optional(part, *args) -> str:
+    """A section that a file of another shape breaks is left out: the problems must show."""
+    try:
+        return part(*args)
+    except (KeyError, TypeError, ValueError, AttributeError) as e:
+        log.error("health file: %s not shown: %s", part.__name__, type(e).__name__)
+        return ""
+
+
+def _parts(parts: dict, keys: set, lang: str, stale: bool) -> str:
     """Every container and connector the monitor watches (#185). `keys`: the open problems."""
-    if not parts:  # a monitor from before #185
+    if not parts:
         return ""
 
     def row(key: str, name: str, text: str) -> str:
         cls = "unknown" if stale else "bad" if key in keys else "good"
         state = t(f"settings.health.part.{cls}", lang)
-        return (f'<li class="status {cls}"><span class="dot" role="img" aria-label="{_e(state)}">'
-                f'</span><span class="what">{_e(_iso(name))}</span>'
-                f'<span class="hint">{_e(text)}</span></li>')  # fmt: skip
+        return (f'<li class="status {cls}"><span class="dot" aria-hidden="true"></span>'
+                f'<span class="what">{_e(_iso(name))}</span><span class="hint">{_e(text)}</span>'
+                f'<span class="state">{_e(state)}</span></li>')  # fmt: skip
 
     def section(title: str, rows: list | None) -> str:
         body = (f'<p class="hint">{_e(t("settings.health.unknown", lang))}</p>' if rows is None
@@ -388,14 +407,18 @@ def health_page(s: dict, lang: str, state: dict | None, now: float) -> str:
             f'{_e(_say(r, lang))}</span><span class="hint">'
             f'{_e(t("settings.health.recovered_at", lang, time=_when(r.get("at"))))}</span></li>'
             for r in state.get("recovered") or []]  # fmt: skip
-    none_open = f'<p class="hint">{_e(t("settings.health.none_open", lang))}</p>'
+    none_key = "settings.health.unknown" if stale else "settings.health.none_open"
+    none_open = f'<p class="hint">{_e(t(none_key, lang))}</p>'
     none_gone = f'<p class="hint">{_e(t("settings.health.none_recovered", lang))}</p>'
+    parts = state.get("parts") or {}  # {}: a monitor from before #185
+    trends = _optional(_history, state.get("history") or [], parts, lang, stale, now)
+    listed = _optional(_parts, parts, keys, lang, stale)
     content = f"""{head}<div class="statuses">{"".join(cards)}</div>
 <section class="card"><h2>{_e(t("settings.health.open", lang))}</h2>
 {'<ul class="events">' + "".join(rows) + "</ul>" if rows else none_open}</section>
 <section class="card"><h2>{_e(t("settings.health.recovered", lang))}</h2>
 {'<ul class="events">' + "".join(gone) + "</ul>" if gone else none_gone}</section>
-{_history(state.get("history"), lang)}{_parts(state.get("parts"), keys, lang, stale)}"""
+{trends}{listed}"""
     return page(lang, t("settings.title", lang), body_of(content), s, "/health")
 
 

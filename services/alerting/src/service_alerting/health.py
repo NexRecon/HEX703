@@ -107,20 +107,16 @@ def elastic(health: dict, fs: dict, disk_max: int) -> dict[str, tuple]:
     return problems
 
 
-def parts(listing: list | None, nodes: list | None, fs: dict | None) -> dict:
-    """What the Health tab lists (#185); None for a part that could not be read this round."""
-    return {
-        "containers": None if listing is None else [
-            {"name": c["Names"][0].lstrip("/"), "state": c["State"], "status": c["Status"]}
-            for c in sorted(watched(listing), key=lambda c: c["Names"][0])
-        ],
-        "connectors": None if nodes is None else [
-            {"name": n["name"], "active": bool(n["active"]), "built_in": bool(n["built_in"]),
-             "queue": in_queue(n)}
-            for n in sorted(nodes, key=lambda n: n["name"].lower())
-        ],
-        "disk": None if fs is None else disk_used(fs),
-    }  # fmt: skip
+def listed_containers(listing: list[dict]) -> list[dict]:
+    """What the Health tab lists (#185)."""
+    return sorted(({"name": c["Names"][0].lstrip("/"), "state": c["State"], "status": c["Status"]}
+                   for c in watched(listing)), key=lambda c: c["name"])  # fmt: skip
+
+
+def listed_connectors(nodes: list[dict]) -> list[dict]:
+    return sorted(({"name": n["name"], "active": bool(n["active"]),
+                    "built_in": bool(n["built_in"]), "queue": in_queue(n)} for n in nodes),
+                  key=lambda n: n["name"].lower())  # fmt: skip
 
 
 SAMPLE_SECONDS = 900  # one point of the Health tab's history ...
@@ -137,11 +133,16 @@ def sample(history: list, seen: dict, now: float) -> list:
     return [*history, {"at": now, "queue": queue, "disk": seen["disk"]}][-SAMPLES:]
 
 
+def number(value) -> float | None:
+    return None if value is None else float(value)
+
+
 def load_history(path: Path) -> list:
     """The points kept in the health file, so a restart does not empty the history."""
     try:
         points = json.loads(path.read_text())["history"]
-        return [{"at": float(p["at"]), "queue": p["queue"], "disk": p["disk"]} for p in points]
+        return [{"at": float(p["at"]), "queue": number(p["queue"]), "disk": number(p["disk"])}
+                for p in points]  # fmt: skip
     except (OSError, ValueError, KeyError, TypeError):
         return []
 
@@ -187,9 +188,9 @@ def save(path: Path, data: dict) -> None:
 
 def check(api, session, docker_url: str, es_url: str, project: str, cfg) -> tuple:
     """One round of every check -> (problems, prefixes of the keys that could not be checked,
-    parts()). A part that cannot be reached is itself a problem."""
+    what each part answered). A part that cannot be reached is itself a problem, and None."""
     problems, unknown = {}, set()
-    listing = nodes = fs = None
+    seen = {"containers": None, "connectors": None, "disk": None}
 
     def get(url, **params):
         r = session.get(url, params=params or None, timeout=10)
@@ -199,15 +200,17 @@ def check(api, session, docker_url: str, es_url: str, project: str, cfg) -> tupl
     try:
         flt = json.dumps({"label": [f"com.docker.compose.project={project}"]})
         found = get(f"{docker_url}/containers/json", all=1, filters=flt)
-        problems |= containers(found)
-        listing = found  # only once it could be used
+        found_problems, listed = containers(found), listed_containers(found)
+        problems |= found_problems
+        seen["containers"] = listed  # only once all of it could be used
     except Exception as e:
         problems["docker"] = ("health.docker.down", {"error": f"{type(e).__name__}: {e}"})
         unknown.add("container:")
     try:
         found = api.query(_CONNECTORS)["data"]["connectors"]
-        problems |= connectors(found, cfg["queue_max"])
-        nodes = found
+        found_problems, listed = connectors(found, cfg["queue_max"]), listed_connectors(found)
+        problems |= found_problems
+        seen["connectors"] = listed
     except Exception as e:
         problems["opencti"] = ("health.opencti.down", {"error": f"{type(e).__name__}: {e}"})
         unknown |= {"connector:", "queue:"}
@@ -215,11 +218,11 @@ def check(api, session, docker_url: str, es_url: str, project: str, cfg) -> tupl
         health = get(f"{es_url}/_cluster/health")
         found = get(f"{es_url}/_nodes/stats/fs")
         problems |= elastic(health, found, cfg["disk_max"])
-        fs = found
+        seen["disk"] = disk_used(found)
     except Exception as e:
         problems["elastic"] = ("health.elastic.down", {"error": f"{type(e).__name__}: {e}"})
         unknown.add("elastic:")
-    return problems, unknown, parts(listing, nodes, fs)
+    return problems, unknown, seen
 
 
 def main() -> None:
