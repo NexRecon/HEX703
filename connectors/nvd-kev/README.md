@@ -30,7 +30,8 @@ updated.) The label is a filter in the CVE list: e.g. tier 3 (critical, low EPSS
 `exploit-public` is "critical, and someone has published how to exploit it". The label is added
 to the CVE (its other fields stay as they are); the point up to which NVD was read is kept in
 the `nvdkevstate` volume. A period NVD changes while it is read (a record can be skipped) is
-read again as shorter periods; one that never holds still, or a busy NVD, stops the read there:
+read again as shorter periods; one that never holds still, a record NVD sends without a CVE id,
+or a busy NVD, stops the read there:
 what came before is used, the log says at ERROR "NVD read in full only up to ...", and the next
 pass goes on from that point. "Exploit" is NVD's tag: a proof of concept as well as a working
 exploit; no tag, no label.

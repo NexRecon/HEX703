@@ -93,7 +93,7 @@ class NvdClient:
     def _window(self, start: datetime, stop: datetime) -> dict | None:
         """One window's records by CVE id; None when the read is not complete: NVD's total moved
         meanwhile, or fewer CVEs came than that total."""
-        found, odd, index, total = {}, set(), 0, None
+        found, index, total = {}, 0, None
         what = f"modified {start:%Y-%m-%d}..{stop:%Y-%m-%d}"
         while True:
             params = {"lastModStartDate": start.isoformat(timespec="milliseconds"),
@@ -105,20 +105,16 @@ class NvdClient:
             if not isinstance(answer.get("totalResults"), int):  # nor is an answer without a total
                 raise NvdError(f"{what}: unreadable answer")
             rows = answer.get("vulnerabilities") or []
+            if not isinstance(rows, list):
+                raise NvdError(f"{what}: unreadable answer")
             if total is None:
                 total = answer["totalResults"]
             elif answer["totalResults"] != total:
                 return None
             for row in rows:
                 cve = row.get("cve") if isinstance(row, dict) else None
-                if isinstance(cve, dict) and cve.get("id"):
-                    found[cve["id"]] = cve
-                else:  # counted once, as a CVE is: it must not stop the read here for good
-                    odd.add(repr(row))
+                if isinstance(cve, dict) and isinstance(cve.get("id"), str) and cve["id"]:
+                    found[cve["id"]] = cve  # a record without an id counts as one not read
             index += len(rows)
             if not rows or index >= total:
-                if len(found) + len(odd) < total:
-                    return None
-                for row in odd:
-                    log.error("NVD %s: a record without a CVE id is skipped: %.200s", what, row)
-                return found
+                return found if len(found) >= total else None
