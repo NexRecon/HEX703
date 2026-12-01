@@ -69,8 +69,12 @@ sed -i 's/^SETTINGS_HOSTS=.*/SETTINGS_HOSTS=127.0.0.1,localhost,hex703.example.o
 cp "$certs/tls.crt" "$t/deploy/secrets/tls_cert"
 cp "$certs/tls.key" "$t/deploy/secrets/tls_key"
 for s in opencti settings; do mkdir "$t/$s" && echo "this is $s" >"$t/$s/index.html"; done
-mkdir "$t/settings/cgi-bin"
-chmod 755 "$t" "$t/opencti" "$t/settings" "$t/settings/cgi-bin"
+for s in opencti settings; do # says what reached it, and has an HSTS of its own as OpenCTI does
+  mkdir "$t/$s/cgi-bin"
+  printf '#!/bin/sh\nprintf "Content-Type: text/plain\\r\\nStrict-Transport-Security: max-age=31536000; includeSubDomains\\r\\n\\r\\n"\necho "proto=$HTTP_X_FORWARDED_PROTO host=$HTTP_HOST"\n' >"$t/$s/cgi-bin/h"
+  chmod 755 "$t/$s" "$t/$s/cgi-bin" "$t/$s/cgi-bin/h"
+done
+chmod 755 "$t"
 jq --arg t "$t" --arg uid "$(id -u)" 'def page($port; $dir): {image: "busybox:1.37.0", init: true,
       command: ["httpd", "-f", "-p", $port, "-h", "/w"], volumes: ["\($t)/\($dir):/w:ro"]};
   {services: {
@@ -89,9 +93,12 @@ ask() { # ask <container port> <curl args...>
 for _ in $(seq 1 30); do ask 8443 --cacert "$certs/ca.crt" >/dev/null 2>&1 && break; sleep 1; done
 [ "$(ask 8443 --cacert "$certs/ca.crt")" = "this is opencti" ] || fail "OpenCTI not reached: $(tc logs tls-proxy | tail -5)"
 [ "$(ask 8444 --cacert "$certs/ca.crt")" = "this is settings" ] || fail "the settings page not reached"
-ask 8443 --cacert "$certs/ca.crt" -I | grep -qi '^strict-transport-security: max-age=2592000' || fail "no HSTS"
+for port in 8443 8444; do
+  path=cgi-bin/h
+  got=$(ask "$port" --cacert "$certs/ca.crt" -D - -o /dev/null | tr -d '\r' | grep -i '^strict-transport-security:')
+  [ "${got,,}" = "strict-transport-security: max-age=2592000" ] || fail "HSTS on $port: $got"
+done
 # the page marks its cookies Secure by this header: the proxy sets it, also against a client's own
-printf '#!/bin/sh\nprintf "Content-Type: text/plain\\r\\n\\r\\n"\necho "proto=$HTTP_X_FORWARDED_PROTO host=$HTTP_HOST"\n' >"$t/settings/cgi-bin/h" && chmod 755 "$t/settings/cgi-bin/h"
 path=cgi-bin/h
 [[ "$(ask 8444 --cacert "$certs/ca.crt" -H 'X-Forwarded-Proto: http')" == "proto=https host=hex703.example.org:"* ]] || fail "the proxy does not say https: $(ask 8444 --cacert "$certs/ca.crt")"
 path=""

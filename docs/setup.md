@@ -206,5 +206,8 @@ reach them directly.
    stops).
 
 Renew before 825 days: run `make-certs.sh` again in the same folder with the same name, steps 3 and 5 (add
-`--force-recreate tls-proxy`). To turn it off, take `tls` out of `COMPOSE_PROFILES`, set `OPENCTI_BASE_URL` back, and
+`--force-recreate tls-proxy`). To turn it off, take `tls` out of `COMPOSE_PROFILES`, set `OPENCTI_BASE_URL`,
+`SETTINGS_HOSTS` and `LEAKRADAR_REVEAL_URL` back, take `APP__HTTPS_CERT__COOKIE_SECURE` out again if you set it, and
 `sudo docker compose -f deploy/docker-compose.yml --profile tls rm -sf tls-proxy`, then `up -d`.
+After a visit over HTTPS a browser refuses plain HTTP for that host name, on every port, for 30 days (HSTS):
+use a name that serves nothing else over plain HTTP. Links already stored in Reports keep the address they had.

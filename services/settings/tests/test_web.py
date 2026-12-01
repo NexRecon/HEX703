@@ -483,6 +483,38 @@ def test_cookies_are_secure_only_when_the_proxy_says_https():
         srv.shutdown()
 
 
+def test_only_the_listed_host_names_are_answered(monkeypatch):
+    monkeypatch.setenv("SETTINGS_HOSTS", "127.0.0.1,localhost,HEX703.example.org")
+    made = []
+
+    class Stop(Exception):
+        pass
+
+    def serve(app, *_):
+        made.append(app)
+        raise Stop
+
+    monkeypatch.setattr(main.web, "serve", serve)
+    with pytest.raises(Stop):
+        main.main()
+    monkeypatch.undo()
+    srv = web.serve(made[0], "127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_address[1]
+    try:
+        for host in (
+            "127.0.0.1",
+            "localhost:28090",
+            "hex703.example.org:8444",
+            "hex703.EXAMPLE.org",
+        ):
+            assert call(port, "GET", "/", Host=host)[0] == 200, host
+        for host in ("evil.example.org", "x.hex703.example.org", "example.org", "", "192.0.2.7"):
+            assert call(port, "GET", "/", Host=host)[0] == 421, host
+    finally:
+        srv.shutdown()
+
+
 @pytest.mark.parametrize(("value", "names"), [
     ("127.0.0.1,localhost", ["127.0.0.1", "localhost"]),
     (" LocalHost ,, hex703.example.org,", ["localhost", "hex703.example.org"]),
