@@ -59,6 +59,8 @@ jobs:
         run: deploy/test-upgrade.sh
       - name: network isolation tests
         run: deploy/test-networks.sh
+      - name: HTTPS proxy tests
+        run: deploy/test-tls.sh
       - name: Compose file is valid with the example settings
         run: |
           cp deploy/.env.example deploy/.env
