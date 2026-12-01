@@ -33,6 +33,7 @@ once and written to both.
 | `telegram_api_hash` | `connectors/telegram` (`TELEGRAM_API_HASH_FILE`) | API hash of the company Telegram account, the raw value only | by hand, from my.telegram.org (connectors/telegram/README.md) |
 | `telegram_session` | `connectors/telegram` (`TELEGRAM_SESSION_FILE`) | login session of that account; whoever holds it is the account | written by the connector's login step, never by hand |
 | `nvd_api_key` | `connectors/nvd-kev` (`NVD_API_KEY_FILE`) | NVD API key, the raw value only: the same key as `CVE_API_KEY` in `cve.env` | copied from `cve.env` (`connectors/nvd-kev/README.md`) |
+| `tls_cert`, `tls_key` | `tls-proxy` (profile `tls`, #20) | the HTTPS certificate and its private key | `deploy/make-certs.sh` on the owner's PC, or the company's authority (docs/setup.md, HTTPS); created only when HTTPS is turned on |
 | `telegram_alert_token` | `deploy/alert.sh` | Telegram bot token for failure alerts, the raw value only | by hand, from @BotFather (docs/runbook.md, Alerts) |
 | `telegram_alerting_bot_token` | `services/alerting` (alerting and monitor, `TELEGRAM_BOT_TOKEN_FILE`) | Telegram bot token of the alert bot (#17), the raw value only; may stay empty while no `telegram:` destination is set | by hand, from @BotFather (`services/alerting/README.md`, Telegram) |
 
@@ -47,6 +48,29 @@ images do not refuse a placeholder, and a placeholder in any `*.env` would stop 
 The admin login is `OPENCTI_ADMIN_EMAIL` from `deploy/.env`; the password is
 `APP__ADMIN__PASSWORD` in `deploy/secrets/opencti.env`. Read it on the machine:
 `grep APP__ADMIN__PASSWORD deploy/secrets/opencti.env`.
+
+## Rotate what came from the old platforms (#20)
+
+Every value an earlier platform or person could know. One at a time, in this order, each tested before the
+next; values are typed into the file on the server by a person, never sent in chat, issues or PRs. Back up first.
+
+| # | Secret | New value from | Then | Interruption |
+|---|---|---|---|---|
+| 1 | `leakradar_token` | LeakRadar account, API key | Settings > Setup, LeakRadar card, or the file; then always `up -d --force-recreate connector-leakradar connector-leakradar-darkweb` (the card restarts only the first) | none |
+| 2 | `cve.env`, `nvd_api_key` (the same key), `otx.env`, `virustotal.env` | each provider's account | `up -d --force-recreate` of the connector | none |
+| 3 | `telegram_alert_token`, `telegram_alerting_bot_token` | @BotFather, revoke the token | restart `alerting` and `monitor`; send a test | seconds |
+| 4 | `telegram_session` (`telegram_api_hash` stays: the login step does not make a new one) | move the session file aside, then the login step again (connectors/telegram/README.md); in Telegram, end the old sessions | `up -d --force-recreate connector-telegram` | minutes |
+| 5 | connector tokens (`connector_<name>_token`, `.env`) | "rotate" in the table above, each | the connector | minutes each |
+| 6 | the built-in admin's password (`APP__ADMIN__PASSWORD`) | **the file only**: OpenCTI sets it from there at every start, so a change in the profile is undone by the next one | `up -d --force-recreate opencti`, then end the open sessions (Settings > Security > Sessions) | minutes |
+| 6b | the other people's passwords | each in their own OpenCTI profile | nothing | none |
+| 7 | `APP__ADMIN__TOKEN` (also `worker.env`) | a new UUID v4, the same in both files | `up -d --force-recreate opencti` and the workers; the scripts in `deploy/` read it from the file | minutes |
+| 8 | `APP__HEALTH_ACCESS_KEY` | a new random value | `up -d --force-recreate opencti` | minutes |
+| 9 | MinIO and RabbitMQ passwords | a new value in every file that holds it | needs the store's own change too: not tried, plan it with a backup | minutes |
+
+Made for this platform (by `init-secrets.sh` or `connector-user.sh`) and so never on an old one: 5, 7, 8, 9, and 6
+unless someone typed an old password there; rotate them when someone who could read them leaves. 6b: anybody who
+reused an old password. **Never** `APP__ENCRYPTION_KEY`. A restored older backup brings the old values back. Old keys are then revoked at the provider: that is
+what makes them stop working.
 
 ## Rotate one
 

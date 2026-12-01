@@ -118,3 +118,11 @@ repository (#22), so a push to `main` must not be enough to run code on the serv
 tool: git and ssh-keygen are there already. **Consequence:** without the key nothing can be installed
 by one click; a lost key is replaced by a new one on the server (docs/runbook.md, Signed releases).
 Deploying by hand over SSH (docs/START-HERE.md) is not changed by this and stays under its own rules.
+
+## D15 — HTTPS by a proxy with a private certificate, prepared and off by default (2026-12-01, #20)
+**Decision:** HTTPS is a Caddy proxy in its own compose profile (`tls`), off by default. Its certificate comes from
+the company's authority, or from a private one made by `deploy/make-certs.sh` on the owner's PC, whose key never
+reaches the server and which may sign only for the server's name. **Why:** today both pages listen on localhost and
+are reached through encrypted tunnels, so nothing is open without TLS; a public authority would need the
+name in public DNS. Caddy reads two files and has nothing to keep. **Consequence:** turning it on is five steps
+(docs/setup.md, HTTPS). The settings page behind it waits for #253.
