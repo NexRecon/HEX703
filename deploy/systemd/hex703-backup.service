@@ -1,5 +1,5 @@
 [Unit]
-Description=HEX703 stack backup (deploy/backup.sh)
+Description=HEX703 stack backup (deploy/backup.sh), started by deploy/backup-job.sh (#282)
 Requires=docker.service
 After=docker.service
 # a failed backup, restart or retention run sends a Telegram alert (docs/runbook.md, Alerts)
@@ -9,6 +9,10 @@ OnFailure=hex703-alert@%n.service
 Type=oneshot
 # @REPO@ is replaced with the repo path at install time (docs/runbook.md, Backup). The lock is
 # shared with deploy/upgrade.sh, so a backup never stops the stack in the middle of an upgrade.
+# the Backups tab shows running, then done or failed, and the backups kept; never in the
+# backup's way (-)
+ExecStartPre=-@REPO@/deploy/backup-job.sh started
 ExecStart=/usr/bin/flock -w 7200 /run/hex703-stack.lock @REPO@/deploy/backup.sh
 # then apply the retention switches (rules in OpenCTI, Docker temp files)
 ExecStart=/usr/bin/flock -w 7200 /run/hex703-stack.lock @REPO@/deploy/retention.sh
+ExecStopPost=-@REPO@/deploy/backup-job.sh finished

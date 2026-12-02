@@ -56,15 +56,28 @@ and keeps the newest `BACKUP_KEEP`. The stack is down for about a minute. It tak
 `/run/hex703-stack.lock` (shared with deploys and the one-click update) and exits non-zero on any
 failure, also when the restart fails or docker cannot list what runs (#191). A backup holds the secrets
 (the data is encrypted with `APP__ENCRYPTION_KEY`), so it is `700`/`600`; keep it private.
-Settings: `BACKUP_ENABLED`, `BACKUP_DIR`, `BACKUP_KEEP` in `deploy/.env`.
+Settings: `BACKUP_ENABLED` (off: no backup at all, and no one-click update), `BACKUP_DIR` in
+`deploy/.env`. When it runs, on which days and how many stay are set by an admin in the settings
+page's **Backups** tab (#282), which also has **Back up now** and lists the backups kept. Until it is
+saved there: every day at 03:30 (server time), keeping `BACKUP_KEEP`. Backing up on fewer days than every day? Raise
+`MONITOR_BACKUP_MAX_HOURS` (Health calls an older backup a problem) to the longest gap plus a few hours.
+
+The page only writes a request in `deploy/backup/request/`; the root job `deploy/backup-job.sh`
+takes it, keeps the schedule in `deploy/backup/state/` (root-owned; the page reads it) and starts
+`hex703-backup.service`. A timer asks it each minute whether a backup is due; a backup missed while
+the PC was off runs once it is on again, that day. Install once (it replaces the old fixed
+`hex703-backup.timer`):
 
 ```bash
-sudo deploy/backup.sh                                  # one backup now
-# daily at 03:30 (on by default once installed; runs at next boot if the PC was off):
-sed "s|@REPO@|$PWD|" deploy/systemd/hex703-backup.service | sudo tee /etc/systemd/system/hex703-backup.service >/dev/null
-sudo cp deploy/systemd/hex703-backup.timer /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now hex703-backup.timer
-systemctl list-timers hex703-backup.timer             # next run
+sudo deploy/backup.sh                                  # one backup now, by hand
+sudo install -d -m 755 -o root deploy/backup deploy/backup/state   # root's: schedule, status, list
+sudo install -d -m 700 -o "$USER" deploy/backup/request   # the only folder the settings page writes
+for u in hex703-backup.service hex703-backup-tick.service hex703-backup-tick.timer hex703-backup-request.service hex703-backup-request.path; do
+  sed "s|@REPO@|$PWD|" deploy/systemd/$u | sudo tee /etc/systemd/system/$u >/dev/null
+done
+sudo systemctl disable --now hex703-backup.timer 2>/dev/null; sudo rm -f /etc/systemd/system/hex703-backup.timer
+sudo systemctl daemon-reload && sudo systemctl enable --now hex703-backup-tick.timer hex703-backup-request.path
+cat deploy/backup/state/schedule.json                  # the schedule (none yet: daily 03:30)
 ```
 
 After updating `deploy/systemd/`, re-run the install commands above and in Alerts.
@@ -91,7 +104,7 @@ sudo deploy/alert.sh --test                           # the chat gets a test mes
 journalctl -u 'hex703-alert@*' -n 20                  # why an alert was not sent
 ```
 
-To pause backups set `BACKUP_ENABLED=false`; for the NAS set `BACKUP_DIR=/mnt/<nas>/hex703`.
+To pause automatic backups switch them off in the Backups tab (`BACKUP_ENABLED=false` stops every backup); for the NAS set `BACKUP_DIR=/mnt/<nas>/hex703`.
 
 ## Restore
 

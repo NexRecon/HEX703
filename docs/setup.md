@@ -122,7 +122,8 @@ destination is set.
 The LeakRadar key file must exist too (`settings` mounts it for its LeakRadar card); it may stay
 empty while LeakRadar is not used.
 The `deploy/upgrade/request` and `deploy/upgrade/state` folders must exist too (`settings` mounts
-them for its Upgrade tab); the one-click update itself is switched on in docs/runbook.md, "One-click
+them for its Upgrade tab), `deploy/backup/request` and `deploy/backup/state` (its Backups tab, docs/runbook.md, Backup) are made
+when missing; the one-click update itself is switched on in docs/runbook.md, "One-click
 update from the settings page".
 
 ```bash

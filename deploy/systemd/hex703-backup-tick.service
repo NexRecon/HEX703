@@ -1,0 +1,8 @@
+[Unit]
+Description=HEX703: is a backup due? (deploy/backup-job.sh tick, #282)
+OnFailure=hex703-alert@%n.service
+
+[Service]
+Type=oneshot
+# @REPO@ is replaced with the repo path at install time (docs/runbook.md, Backup)
+ExecStart=@REPO@/deploy/backup-job.sh tick

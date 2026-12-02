@@ -45,6 +45,8 @@ jobs:
         run: deploy/test-init-secrets.sh
       - name: backup/restore tests
         run: deploy/test-backup.sh
+      - name: backup job tests (Backups tab)
+        run: deploy/test-backup-job.sh
       - name: retention tests
         run: deploy/test-retention.sh
       - name: secrets-check tests

@@ -26,7 +26,7 @@ h1{font-size:22px;margin:0 0 4px} h2{font-size:16px;margin:0 0 12px}
 padding:20px;box-shadow:var(--shadow)}
 .stack>*+*{margin-top:12px}
 label.field,span.field{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
-input[type=text],input[type=email],input[type=password],input[type=number],input[type=date],select{width:100%;padding:10px 12px;
+input[type=text],input[type=email],input[type=password],input[type=number],input[type=date],input[type=time],select{width:100%;padding:10px 12px;
 background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:8px;
 font:inherit;outline:none}
 input:focus-visible,select:focus-visible,button:focus-visible,.chip input:focus-visible+span{
@@ -133,6 +133,7 @@ main.wide{max-width:1280px} .top-head{margin:0 0 12px} .reload{font-size:13px}
 .status-pill.good{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 50%,transparent)}
 .status-pill.bad{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 50%,transparent)}
 .row{display:flex;gap:10px;flex-wrap:wrap} .row form{margin:0}
+fieldset{border:0;padding:0;margin:0;min-width:0} fieldset legend{margin-bottom:6px} .row>div{min-width:160px}
 .add .wide{grid-column:span 2}
 .stack+.add,.add+.add{margin-top:20px}
 @media (max-width:700px){.chan{grid-template-columns:1fr}}

@@ -617,9 +617,11 @@ def setup_server(tmp_path, monkeypatch):
     cfg = {"channels": str(chans), "bot": str(bot), "restart_url": "http://proxy",
            "containers": {"alerting": "hex703-alerting-1", "monitor": "hex703-monitor-1"},
            "alert_lang": "en", "leakradar": str(tmp_path / "leakradar_token"),
-           "state": str(tmp_path), "upgrade": str(tmp_path / "upgrade")}  # fmt: skip
-    (tmp_path / "upgrade" / "request").mkdir(parents=True)
-    (tmp_path / "upgrade" / "state").mkdir()
+           "state": str(tmp_path), "upgrade": str(tmp_path / "upgrade"),
+           "backup": str(tmp_path / "backup")}  # fmt: skip
+    for job in ("upgrade", "backup"):
+        (tmp_path / job / "request").mkdir(parents=True)
+        (tmp_path / job / "state").mkdir()
     app = web.App(lambda auth: Api(auth, []), [], "en", 60, setup=cfg)
     srv = web.serve(app, "127.0.0.1", 0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -1099,6 +1101,106 @@ def test_the_upgrade_tab_checks_and_starts_a_signed_release(setup_server, monkey
     assert "update to release 2026.12.02.2 requested (snapshot saved)" in caplog.text
     call(port, "POST", "/upgrade/run", {"csrf": csrf}, cookie)  # a snapshot for 7.1.0 exists: kept
     assert taken == [1] and "requested (snapshot kept)" in caplog.text
+
+
+def backup_state(port_dir, name, value):
+    (port_dir / "state" / name).write_text(json.dumps(value))
+
+
+def test_the_backups_tab_sets_the_schedule_and_backs_up_now(setup_server):
+    port, chans, _, _ = setup_server
+    bk, request = chans.parent / "backup", chans.parent / "backup" / "request" / "request"
+    cookie, _, _ = sign_in(port, ADMIN)
+    page = call(port, "GET", "/backups", cookie=cookie)[2]
+    assert (
+        'href="/backups"' in page and "Every day at 03:30, keeping the newest 7." in page
+    )  # default
+    assert "No backup reported here yet." in page and "None listed yet" in page
+    assert "MONITOR_BACKUP_MAX_HOURS" not in page
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    form = {"csrf": csrf, "on": "1", "time": "02:15", "keep": "3", "day": ["5", "1", "3", "3"]}
+    status, headers, _ = call(port, "POST", "/backups/schedule", form, cookie)
+    assert status == 303 and headers["Location"] == "/backups"
+    assert request.read_text() == "schedule on 02:15 135 3\n"
+    call(port, "POST", "/backups/schedule", {**form, "on": ""}, cookie)  # unchecked: off
+    assert request.read_text() == "schedule off 02:15 135 3\n"
+    request.unlink()
+    for bad in (
+        {"time": "24:00"},
+        {"time": "2:15"},
+        {"time": "02:15;reboot"},
+        {"day": []},
+        {"day": ["8"]},
+        {"day": ["13"]},
+        {"keep": "0"},
+        {"keep": "100"},
+        {"keep": "\u0663"},
+    ):
+        call(port, "POST", "/backups/schedule", {**form, **bad}, cookie)
+        assert not request.exists(), bad
+    call(port, "POST", "/backups/now", {"csrf": csrf}, cookie)
+    assert request.read_text() == "now\n"
+    assert "Backup requested." in call(port, "GET", "/backups", cookie=cookie)[2]
+    # what the server's job reports
+    backup_state(
+        bk,
+        "schedule.json",
+        {"on": True, "time": "02:15", "days": "135", "keep": 3, "zone": "+03:00"},
+    )
+    backup_state(bk, "status.json", {"state": "done", "at": 1764635400})
+    backup_state(bk, "list.json", [{"name": "20261202T003000Z", "bytes": 2 * 1024**3},
+                                   {"name": "20261201T003000Z", "bytes": 1024**3},
+                                   {"name": "../../etc", "bytes": 1}])  # fmt: skip
+    page = call(port, "GET", "/backups", cookie=cookie)[2]
+    assert "Mon, Wed, Fri at 02:15, keeping the newest 3." in page and "(+03:00)" in page
+    assert "raise MONITOR_BACKUP_MAX_HOURS" in page  # else Health calls it too old
+    assert 'value="02:15"' in page and 'value="3"' in page and 'name="day" value="2">' in page
+    assert "Last backup: done, 2025-12-02 00:30 UTC." in plain(page)
+    assert "2 backups, 3.0 GB in all." in page and "etc" not in page
+    assert "2026-12-02 00:30 UTC" in plain(page) and 'style="width:50.0%"' in page
+    backup_state(bk, "status.json", {"state": "running", "at": int(time.time()) - 60})
+    page = call(port, "GET", "/backups", cookie=cookie)[2]
+    assert "Backing up now." in page and 'action="/backups/now"' not in page
+    request.unlink()
+    call(port, "POST", "/backups/now", {"csrf": csrf}, cookie)  # a second one while running
+    assert not request.exists()
+    assert "A backup is already running." in call(port, "GET", "/backups", cookie=cookie)[2]
+    backup_state(bk, "status.json", {"state": "running", "at": 1764635400})  # cut off long ago
+    page = call(port, "GET", "/backups", cookie=cookie)[2]
+    assert "The last backup failed" in page and 'action="/backups/now"' in page
+    call(port, "POST", "/backups/now", {"csrf": csrf}, cookie)
+    assert request.read_text() == "now\n"
+    backup_state(bk, "status.json", {"state": "failed", "at": 1764635400})
+    assert "The last backup failed" in call(port, "GET", "/backups", cookie=cookie)[2]
+    backup_state(bk, "schedule.json", {"on": False, "time": "x", "days": "9", "keep": "7"})
+    assert (
+        "Every day at 03:30" in call(port, "GET", "/backups", cookie=cookie)[2]
+    )  # not ours: default
+    entries = [a for a in audit(chans.parent) if a["action"].startswith("/backups/")]
+    assert {a["action"] for a in entries} == {"/backups/schedule", "/backups/now"}
+    assert any(a["detail"] == "backup schedule on 02:15 135 3" for a in entries)
+
+
+def test_analysts_do_not_see_or_use_the_backups_tab(setup_server):
+    port, chans, _, _ = setup_server
+    cookie, csrf, _ = sign_in(port)
+    assert 'href="/backups"' not in call(port, "GET", "/health", cookie=cookie)[2]
+    assert call(port, "GET", "/backups", cookie=cookie)[0] == 404
+    for path in ("/backups/now", "/backups/schedule"):
+        form = {"csrf": csrf, "on": "1", "time": "02:15", "keep": "3", "day": ["1"]}
+        assert call(port, "POST", path, form, cookie)[0] == 403
+    assert not (chans.parent / "backup" / "request" / "request").exists()
+
+
+def test_the_backups_tab_says_when_the_servers_folder_is_missing(setup_server):
+    port, chans, _, _ = setup_server
+    (chans.parent / "backup" / "request").rmdir()
+    cookie, _, _ = sign_in(port, ADMIN)
+    csrf = re.search(
+        r'name="csrf" value="([^"]+)"', call(port, "GET", "/backups", cookie=cookie)[2]
+    ).group(1)
+    call(port, "POST", "/backups/now", {"csrf": csrf}, cookie)
+    assert "deploy/backup/request) is missing" in call(port, "GET", "/backups", cookie=cookie)[2]
 
 
 def test_the_upgrade_tab_shows_a_running_or_failed_update_and_refuses_a_second(setup_server):

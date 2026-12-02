@@ -15,6 +15,7 @@ __pycache__/
 
 # local / generated
 deploy/upgrade/
+deploy/backup/
 .claude/settings.local.json
 data/
 backups/

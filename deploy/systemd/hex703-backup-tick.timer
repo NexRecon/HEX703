@@ -1,0 +1,10 @@
+[Unit]
+Description=HEX703: start the backup when the Backups tab's schedule says so (#282)
+
+[Timer]
+# deploy/backup-job.sh tick decides; the time and days are set on the settings page
+OnCalendar=minutely
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
