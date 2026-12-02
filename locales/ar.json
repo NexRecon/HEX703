@@ -100,6 +100,7 @@
   "settings.save": "حفظ",
   "settings.unwatch": "إزالة من قائمة المراقبة",
   "settings.no_channels": "لا توجد قنوات تنبيه معرّفة (deploy/alert-channels.env).",
+  "settings.watch.headline": "المصطلحات المراقَبة: {n}. مع تنبيهات: {m}.",
   "settings.empty": "قائمة المراقبة فارغة.",
   "settings.done.added": "أُضيف إلى قائمة المراقبة: {value}",
   "settings.done.saved": "حُفظ: {value}",
