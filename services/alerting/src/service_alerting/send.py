@@ -30,6 +30,7 @@ import threading
 import time
 from collections import defaultdict, deque
 from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
 from pathlib import Path
 
 import requests
@@ -135,6 +136,9 @@ def email(host: str, port: int, sender: str, user: str = "", password: str = "",
         msg = EmailMessage()
         msg["From"], msg["To"] = sender, address
         msg["Subject"] = (text.splitlines() or ["HEX703"])[0][:150]
+        # neither is added by smtplib; mail without them is often scored as spam
+        msg["Date"] = formatdate(localtime=True)
+        msg["Message-ID"] = make_msgid(domain=sender.rpartition("@")[2] or None)
         msg.set_content(text)
         try:
             if port == 465:
@@ -153,7 +157,8 @@ def email(host: str, port: int, sender: str, user: str = "", password: str = "",
                 except (smtplib.SMTPException, OSError):
                     conn.close()
         except (smtplib.SMTPAuthenticationError, smtplib.SMTPRecipientsRefused,
-                smtplib.SMTPSenderRefused, smtplib.SMTPNotSupportedError) as e:  # fmt: skip
+                smtplib.SMTPSenderRefused, smtplib.SMTPNotSupportedError,
+                ssl.SSLCertVerificationError) as e:  # fmt: skip
             raise SendError(f"e-mail refused ({type(e).__name__})", permanent=True) from None
         except (smtplib.SMTPException, OSError) as e:  # a 5xx answer will not change soon
             raise SendError(f"e-mail not sent ({type(e).__name__})",
@@ -174,10 +179,16 @@ def broken(why: str):
 
 def _slack_sender():
     try:
-        return slack(webhooks(settings.secret("ALERT_SLACK_WEBHOOKS")))
+        raw = settings.secret("ALERT_SLACK_WEBHOOKS")
     except settings.SettingsError as e:
         log.error("slack destinations cannot be sent: %s", e)
         return broken(f"Slack is not set up: {e}")
+    hooks = webhooks(raw)
+    pairs = (line.partition("=") for line in raw.splitlines())
+    if ignored := [n.strip() for n, eq, _ in pairs if eq and n.strip() not in hooks]:
+        log.warning("slack webhooks ignored, their value is not an https:// URL: %s",
+                    ", ".join(ignored))  # names only: the URL is the secret  # fmt: skip
+    return slack(hooks)
 
 
 def _email_sender():
