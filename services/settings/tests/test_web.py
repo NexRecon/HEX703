@@ -1406,6 +1406,11 @@ def test_leaked_logins_show_counts_and_cost_with_spending_off_by_default(setup_s
     )
     assert "Spending is off (daily cap 0)" in page and 'action="/logins/unlock"' not in page
     assert "j***@corp.example" in page and "t=1" not in page and "No unlocks yet." in page
+    # #287: today's spending is the headline; search and logins wide, spending beside them
+    assert 'class="headline unknown">Spent today: 0 of 0 points.' in page
+    split = page.split('class="split"')[1]
+    assert split.index('action="/logins"') < split.index("j***@corp.example")
+    assert split.index("j***@corp.example") < split.index('action="/logins/cap"')
 
 
 def test_an_admin_sets_the_cap_unlocks_on_confirm_and_sees_passwords_once(setup_server, monkeypatch,
@@ -1427,6 +1432,7 @@ def test_an_admin_sets_the_cap_unlocks_on_confirm_and_sees_passwords_once(setup_
     call(port, "POST", "/logins/cap", {"csrf": csrf, "cap": "50"}, cookie)
     page = call(port, "GET", "/logins?q=corp.example", cookie=cookie)[2]
     assert "Daily cap set to 50 points." in page and "you can unlock up to 3 now" in page
+    assert 'class="headline good">Spent today: 0 of 50 points.' in page
     assert 'action="/logins/unlock"' not in page and spent == []  # choosing a number is a GET
     page = call(port, "GET", "/logins?q=corp.example&group=employees&n=3", cookie=cookie)[2]
     assert "Unlock up to 3 logins for corp.example Employees: at most 3 points." in page
