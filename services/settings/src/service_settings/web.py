@@ -1086,7 +1086,7 @@ def backups_card(backup_dir: str, hidden: str, tx) -> str:
         cls, now = "run", tx("settings.backups.running")
     else:
         key = {"done": "settings.backups.done", "failed": "settings.backups.failed"}.get(state)
-        cls = "bad" if state == "failed" else "good" if key and at else "unknown"
+        cls = ("bad" if state == "failed" else "good") if key and at else "unknown"
         now = tx(key, time=_when(at)) if key and at else tx("settings.backups.never")
         action = f"""<form method="post" action="/backups/now">{hidden}
 <button class="btn">{tx("settings.backups.now")}</button></form>"""

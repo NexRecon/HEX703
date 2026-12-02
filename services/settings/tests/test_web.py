@@ -1206,7 +1206,7 @@ def test_the_backups_tab_sets_the_schedule_and_backs_up_now(setup_server):
     assert "Last backup: done, 2025-12-02 00:30 UTC." in plain(page)
     head = page.split('class="page-head"')[1].split('class="pair"')[0]  # #287: state, then action
     assert 'class="headline good"' in head and 'action="/backups/now"' in head
-    assert page.index("Automatic backups") < page.index("2 backups") > page.index('class="pair"')
+    assert page.index('class="pair"') < page.index("Automatic backups") < page.index("2 backups")
     assert "2 backups, 3.0 GB in all." in page and "etc" not in page
     assert "2026-12-02 00:30 UTC" in plain(page) and 'style="width:50.0%"' in page
     backup_state(bk, "status.json", {"state": "running", "at": int(time.time()) - 60})
@@ -1225,6 +1225,8 @@ def test_the_backups_tab_sets_the_schedule_and_backs_up_now(setup_server):
     assert request.read_text() == "now\n"
     backup_state(bk, "status.json", {"state": "failed", "at": 1764635400})
     assert "The last backup failed" in call(port, "GET", "/backups", cookie=cookie)[2]
+    backup_state(bk, "status.json", {"state": "failed"})  # no time: nothing to colour red
+    assert 'class="headline unknown"' in call(port, "GET", "/backups", cookie=cookie)[2]
     backup_state(bk, "schedule.json", {"on": False, "time": "x", "days": "9", "keep": "7"})
     assert (
         "Every day at 03:30" in call(port, "GET", "/backups", cookie=cookie)[2]
