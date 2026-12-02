@@ -128,11 +128,12 @@ What it can do, and nothing more:
     `deploy/backup/state/` read-only; the root job `deploy/backup-job.sh` checks the request again
     and starts `hex703-backup.service` (docs/runbook.md, Backup). Compose mounts exactly those two folders.
 - **Upgrade tab** (#172, admins):
-  - **HEX703 and OpenCTI version** shows the running OpenCTI, the newest signed HEX703 release (#228) and
-    the newest OpenCTI, with **Check for updates**.
-  - When the server says that release is newer than what is installed, also with the same OpenCTI,
+  - **HEX703 and OpenCTI version** shows the running OpenCTI, the newest HEX703 commit on `main` (#294) and
+    the newest OpenCTI, with **Check for updates**. A newer OpenCTI that `main` does not use yet is
+    flagged in the headline, not shown as up to date.
+  - When the server says that commit is newer than what is installed, also with the same OpenCTI,
     **Update now** saves a snapshot (if none for this version) and asks the server's job
-    (`deploy/upgrade.sh`, #170) to check the signature, back up, install, rebuild our add-ons and
+    (`deploy/upgrade.sh`, #170) to check `main` again, back up, install, rebuild our add-ons and
     compare.
   - The page only writes `deploy/upgrade/request/request` and reads `deploy/upgrade/state/`
     read-only. Compose mounts exactly those two folders.

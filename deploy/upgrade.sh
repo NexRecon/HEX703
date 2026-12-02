@@ -3,15 +3,14 @@
 # request file in deploy/upgrade/request/ (the one folder it can write); this root job does the
 # work and reports in deploy/upgrade/state/ (root-owned, read-only for the page). Root never
 # writes where the page can, and moves the request out before reading it (no symlink tricks).
-#   check            running and newest OpenCTI, the HEX703 release to install -> status.json
-#   upgrade <release>  only the newest HEX703 release (git tag release/<release>) whose SSH
-#                    signature is by a key in /etc/hex703/release_signers (#228), also when OpenCTI
-#                    stays the same; only with backups on and every .env key its compose file
-#                    needs (#192): pull, inventory save, backup, pull images, build, bump, up,
-#                    inventory compare; a loss found by the compare is a failure
-#   --from-request   take deploy/upgrade/request/request ("check" or "upgrade <release>"), run it
+#   check            running and newest OpenCTI, the HEX703 commit to install -> status.json
+#   upgrade <commit> only the newest commit on main (#294: main is merged only with green CI; no
+#                    signed releases), also when OpenCTI stays the same; only with backups on and
+#                    every .env key its compose file needs (#192): pull, inventory save, backup, pull
+#                    images, build, bump, up, inventory compare; a loss found by the compare is a failure
+#   --from-request   take deploy/upgrade/request/request ("check" or "upgrade <commit>"), run it
 #   --plan ...       print what would run, run nothing (tests)
-# usage: sudo deploy/upgrade.sh check | upgrade <release> | --from-request | --plan <args>
+# usage: sudo deploy/upgrade.sh check | upgrade <commit> | --from-request | --plan <args>
 # It never rolls back on its own: on failure the status says which step; docs/runbook.md says how.
 set -euo pipefail
 shopt -s inherit_errexit
@@ -23,7 +22,7 @@ dir="$deploy/upgrade/state"      # root writes here; the page mounts it read-onl
 # shellcheck source=deploy/lib.sh
 . "$(dirname "$0")/lib.sh"
 
-usage() { echo "usage: sudo deploy/upgrade.sh check | upgrade <release> | --from-request | --plan <args>" >&2; exit 2; }
+usage() { echo "usage: sudo deploy/upgrade.sh check | upgrade <commit> | --from-request | --plan <args>" >&2; exit 2; }
 plan=0
 if [ "${1:-}" = --plan ]; then plan=1; shift; fi
 version_ok() { [[ $1 =~ ^[0-9]{1,4}\.[0-9]{1,8}\.[0-9]{1,8}$ ]]; }
@@ -38,32 +37,17 @@ running() {
   [ -n "${HEX_TEST_RUNNING:-}" ] && { echo "$HEX_TEST_RUNNING"; return; }
   api_init >/dev/null && gql '{ about { version } }' | jq -r '.data.about.version'
 }
-signers=${HEX_SIGNERS:-/etc/hex703/release_signers} # who may sign releases (docs/runbook.md)
-signers_ok() { # root's, and nobody else may write it or swap it
-  local f
-  for f in "$signers" "$(dirname "$signers")"; do
-    [ -e "$f" ] && [ ! -L "$f" ] && [ "$(stat -c %u "$f")" = "$(id -u "${HEX_STATE_OWNER:-root}")" ] &&
-      [ "$((8#$(stat -c %a "$f") & 8#022))" = 0 ] || return 1
-  done
-  [ -f "$signers" ]
-}
-# The release to install: "<release> <commit> <its OpenCTI version>", or nothing. The newest tag
-# signed by a trusted key; any other tag is named and passed over. Fails (called in a condition, where
-# errexit is off) when GitHub cannot be asked: what was fetched before may be gone.
+# The update to install: "<commit> <commit> <its OpenCTI version>", the newest commit on main.
+# Fails (called in a condition, where errexit is off) when GitHub cannot be asked or main names no
+# OpenCTI version: what was fetched before may be gone.
 release() {
-  local names name sha v
-  [ -e "$signers" ] || [ -L "$signers" ] || { echo "no $signers: no release is trusted yet (docs/runbook.md, Signed releases)" >&2; return 0; }
-  signers_ok || { echo "$signers must be a root-owned file in a root-owned folder (docs/runbook.md, Signed releases)" >&2; return 1; }
-  "${git[@]}" fetch -q --prune --no-tags origin '+refs/tags/release/*:refs/hex703/release/*' ||
-    { echo "the release tags could not be fetched" >&2; return 1; }
-  names=$(release_names) || return 1
-  for name in $names; do
-    sha=$(signed_commit "$signers" "$name") || continue
-    v=$("${git[@]}" show "$sha:deploy/.env.example" | grep -E '^OPENCTI_VERSION=' | cut -d= -f2) || v=
-    [[ $sha =~ ^[0-9a-f]{40}$ ]] && version_ok "$v" || { echo "release tag '$name' refused: no OpenCTI version in it" >&2; continue; }
-    echo "$name $sha $v"
-    return
-  done
+  local sha v
+  "${git[@]}" fetch -q --no-tags origin '+refs/heads/main:refs/hex703/main' ||
+    { echo "main could not be fetched" >&2; return 1; }
+  sha=$("${git[@]}" rev-parse --verify -q refs/hex703/main) || return 1
+  v=$("${git[@]}" show "$sha:deploy/.env.example" | grep -E '^OPENCTI_VERSION=' | cut -d= -f2) || v=
+  [[ $sha =~ ^[0-9a-f]{40}$ ]] && version_ok "$v" || { echo "main ($sha) names no OpenCTI version" >&2; return 1; }
+  echo "$sha $sha $v"
 }
 unfinished="$dir/unfinished" # "<commit> <inventory>" of an update that did not get to its end: it may be run again
 pending() { # 1: the commit, 2: its inventory, "" when not saved yet
@@ -71,7 +55,7 @@ pending() { # 1: the commit, 2: its inventory, "" when not saved yet
   [ ! -f "$unfinished" ] || read -r sha before <"$unfinished" || true
   if [ "$1" = 1 ]; then echo "$sha"; else echo "$before"; fi
 }
-ahead() { # the release commit $1 is newer than what is checked out, or its update did not finish
+ahead() { # the commit $1 is newer than what is checked out, or its update did not finish
   local head
   head=$("${git[@]}" rev-parse HEAD) || return 1
   if [ "$head" = "$1" ]; then [ "$(pending 1)" = "$1" ]; return; fi
@@ -124,14 +108,14 @@ do_check() {
   local r n rel name="" sha="" t="" ready=false
   r=$(running || true) n=$(newest)
   version_ok "$r" || { check_failed "could not read the versions"; return 1; }
-  rel=$(release) || { check_failed "could not read the releases"; return 1; }
+  rel=$(release) || { check_failed "could not read main"; return 1; }
   if [ -n "$rel" ]; then
     read -r name sha t <<<"$rel"
     ahead "$sha" && ! newer "$r" "$t" && ready=true
   fi
   version_ok "$n" || n=""
   [ "$plan" = 1 ] && { echo "running=$r release=$name tested=$t ready=$ready newest=$n"; return; }
-  # tested: the release's OpenCTI
+  # tested: the OpenCTI of main's commit
   write_status '$old + {running: $r, release: $rel, ready: $ready, tested: $t, newest: $n, checked: $at}
     + (if ($old.state // "") == "done" or (($old.state // "") == "failed" and (($old.step // "") | test("^(check|refused): ") | not))
        then {} else {state: "idle", step: "", result: ""} end)' \
@@ -151,25 +135,24 @@ refuse() { status failed "refused: $1"; echo "refused: $1" >&2; exit 1; }
 
 do_upgrade() {
   local want=$1 r t="" sha="" name="" rel
-  release_ok "$want" || refuse "'$want' is not a HEX703 release; check for updates first"
+  [[ $want =~ ^[0-9a-f]{40}$ ]] || refuse "'$want' is not a commit; check for updates first"
   r=$(running) || refuse "OpenCTI does not answer; start it first"
-  rel=$(release) || refuse "could not read the releases"
-  [ -z "$rel" ] || read -r name sha t <<<"$rel"
-  [ -n "$name" ] || refuse "no release is signed by a trusted key"
-  [ "$want" = "$name" ] || refuse "$want is not the newest release signed by a trusted key ($name)"
-  ahead "$sha" || refuse "release $want is not newer than the installed code"
-  version_ok "$r" && ! newer "$r" "$t" || refuse "release $want runs OpenCTI $t, older than the running $r"
+  rel=$(release) || refuse "could not read main"
+  read -r name sha t <<<"$rel"
+  [ "$want" = "$name" ] || refuse "${want:0:12} is not the newest commit on main (${name:0:12})"
+  ahead "$sha" || refuse "${want:0:12} is not newer than the installed code"
+  version_ok "$r" && ! newer "$r" "$t" || refuse "${want:0:12} runs OpenCTI $t, older than the running $r"
   # checked before anything changes: no fresh backup, or a key the new code needs, is a refusal
   [ "$(conf BACKUP_ENABLED true)" = true ] || refuse "backups are off (BACKUP_ENABLED=false): an update needs a fresh one"
   local missing
   missing=$(missing_keys "$sha")
-  [ -z "$missing" ] || refuse "deploy/.env lacks $missing, which the release needs: add it (deploy/.env.example), then update"
+  [ -z "$missing" ] || refuse "deploy/.env lacks $missing, which the new code needs: add it (deploy/.env.example), then update"
   local stamp before="" # run again: compare with what there was before the first run, not since it
-  before=$(pending 2) # also when the one that did not finish was another release
+  before=$(pending 2) # also when the one that did not finish was another commit
   [ -z "$before" ] || [ -f "$before" ] || refuse "$before, saved before the update that did not finish, is gone: see docs/runbook.md, One-click update"
   local compose=(docker compose -f "$deploy/docker-compose.yml")
   [ "$plan" = 1 ] || echo "$sha $before" >"$unfinished"
-  step "get the release" as_owner git -C "$repo" merge -q --ff-only "$sha" # the commit that was signed
+  step "get the new code" as_owner git -C "$repo" merge -q --ff-only "$sha" # main's commit, as checked
   if [ -z "$before" ]; then
     stamp=$(date -u +%Y%m%dT%H%M%SZ)
     before="$repo/backups/inventory-before-$stamp.json"
@@ -196,8 +179,8 @@ do_upgrade() {
   fi
   [ "$plan" = 1 ] || [ "$code" -gt 1 ] || rm -f "$unfinished" # it runs, whatever the compare found
   case $code in
-    0) status "done" "upgraded to $want (OpenCTI $t)" "nothing was lost" ;;
-    1) status failed "compare the inventory" "upgraded to $want, but data was lost: $(tail -1 <<<"$out"); see deploy/upgrade/state/upgrade.log" ;;
+    0) status "done" "upgraded to ${want:0:12} (OpenCTI $t)" "nothing was lost" ;;
+    1) status failed "compare the inventory" "upgraded to ${want:0:12}, but data was lost: $(tail -1 <<<"$out"); see deploy/upgrade/state/upgrade.log" ;;
     *) status failed "compare the inventory" "the check could not run; see deploy/upgrade/state/upgrade.log" ;;
   esac
   [ "$plan" = 1 ] || do_check || true
@@ -235,7 +218,7 @@ if [ "${1:-}" = --from-request ]; then
   fi
   line=$(head -c 64 "$taken" | head -1 | tr -d '\r') # never more than 64 bytes, even if it grows
   rm -f "$taken"
-  [[ $line =~ ^(check|upgrade\ [0-9.]+)$ ]] || { echo "refused request: '$line'" >&2; exit 2; }
+  [[ $line =~ ^(check|upgrade\ [0-9a-f]{40})$ ]] || { echo "refused request: '$line'" >&2; exit 2; }
   # shellcheck disable=SC2086 # one or two words, checked above
   set -- $line
 fi

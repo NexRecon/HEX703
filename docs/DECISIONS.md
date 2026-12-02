@@ -108,7 +108,7 @@ escaped or in a plain-text block; locked logins have no password. HEX703 alerts 
 logs never get the text; they show a Report's name, so a post's title is masked there (best effort, `redact.py`).
 Reports saved before this change stay redacted until the same post is saved again.
 
-## D14 — The one-click update installs only releases signed with an SSH key (2026-12-01, #228)
+## D14 — The one-click update installs only releases signed with an SSH key (2026-12-01, #228) — superseded by D16
 **Decision:** the update takes the newest git tag `release/<date>` that is signed with an SSH key listed
 in `/etc/hex703/release_signers` on the server, never `main`. The repo owner holds the private key, off
 the server, and makes releases with `deploy/release.sh` from a commit whose CI passed. A release with
@@ -126,3 +126,13 @@ reaches the server and which may sign only for the server's name. **Why:** today
 are reached through encrypted tunnels, so nothing is open without TLS; a public authority would need the
 name in public DNS. Caddy reads two files and has nothing to keep. **Consequence:** turning it on is five steps
 (docs/setup.md, HTTPS). The settings page behind it waits for #253.
+
+## D16 — The one-click update installs the newest commit on main; no signed releases (2026-12-02, #294)
+**Decision:** replaces D14. The update offers and installs the newest commit of `main` on GitHub, by its
+full commit id, when it is newer than the installed code and its OpenCTI is not older than the running one.
+There are no release tags, no release key, no `deploy/release.sh` and no `/etc/hex703/release_signers`.
+Everything else D14's update did stays: backups on, every `.env` key the new compose file needs, inventory
+save and compare, the stack lock, the request checks. **Why:** making and guarding a signing key for every
+update costs more than it protects at this stage; `main` is merged only with green CI and the server
+already tracks it. **Consequence (accepted):** anyone who can push to `main` can get code run as root on
+the server by an admin's click on **Update now**; who may push to the repository is the guard.
