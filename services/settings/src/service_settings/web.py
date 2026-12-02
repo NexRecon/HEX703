@@ -265,10 +265,17 @@ placeholder="0-100"></div>
 </article>""")
     listing = ('<div class="stack">' + "".join(cards) + "</div>" if cards
                else f'<div class="card empty">{_e(t("settings.empty", lang))}</div>')  # fmt: skip
-    body = f"""<main>{msg}<h1>{_e(t("settings.watchlist", lang))}</h1>
-<p class="lead">{_e(t("settings.help", lang))}</p>{add}
-<div class="list-head"><h2>{_e(t("settings.list.title", lang, n=len(terms)))}</h2></div>
-{listing}</main>"""
+    alerting = sum(any(v.lower().startswith("alert:") for v in x["labels"]) for x in terms)
+    cls, line = (("good", t("settings.watch.headline", lang, n=len(terms), m=alerting)) if terms
+                 else ("unknown", t("settings.empty", lang)))  # fmt: skip
+    # #287: the state as headline; the terms wide, adding a term beside them
+    body = f"""<main class="wide">{msg}<div class="list-head top-head">
+<h1>{_e(t("settings.watchlist", lang))}</h1></div>
+<div class="page-head"><div><p class="headline {cls}">{_e(line)}</p>
+<p class="hint">{_e(t("settings.help", lang))}</p></div></div>
+<div class="split"><div><div class="list-head">
+<h2>{_e(t("settings.list.title", lang, n=len(terms)))}</h2></div>{listing}</div>
+<div class="col">{add}</div></div></main>"""
     return page(lang, t("settings.title", lang), body, s, "/watchlist")
 
 

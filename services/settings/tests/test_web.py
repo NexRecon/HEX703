@@ -302,6 +302,21 @@ def test_an_unknown_severity_label_set_by_hand_does_not_break_the_page():
     assert "sev-medium" in html and 'for="sev-1"' in html
 
 
+def test_the_watchlist_tab_heads_with_the_terms_and_puts_adding_beside_them():  # #287
+    app = web.App(lambda t: None, ["soc"], "en", 60)
+    sess = {"csrf": "c", "name": "n", "flash": None}
+    terms = [
+        {"id": "1", "kind": "keyword", "value": "x", "labels": {"hex-watch": "", "alert:soc": ""}},
+        {"id": "2", "kind": "keyword", "value": "y", "labels": {"hex-watch": "a"}},
+    ]
+    html = web.terms_page(app, sess, "en", terms)
+    assert 'class="headline good">Terms watched: 2. With alerts: 1.' in html
+    split = html.split('class="split"')[1]
+    col = split.index('class="col"')
+    assert split.index('class="term-value">x') < col < split.index('action="/add"')
+    assert 'class="headline unknown">The watchlist is empty.' in web.terms_page(app, sess, "en", [])
+
+
 def health_server(tmp_path, state, now=1000.0):
     path = tmp_path / "health.json"
     if state is not None:
