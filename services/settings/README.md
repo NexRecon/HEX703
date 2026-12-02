@@ -116,6 +116,13 @@ What it can do, and nothing more:
   - **Save to OpenCTI** stores one Report per target and group, with each unlocked account as an
     Email-Addr or User-Account and its password in the Report (D13, #203). OpenCTI keeps one per value, so saving again never duplicates.
   - D13 (amended) is the decision. `unlock.py` is the only code that spends points.
+- **Backups tab** (#282, admins):
+  - **Back up now**, the last backup's result, and the backups kept with their sizes.
+  - **Automatic backups**: on or off, the time (the server's clock and time zone), the days and how
+    many stay. Until saved: every day at 03:30, keeping `BACKUP_KEEP`.
+  - The page only writes `deploy/backup/request/request` ("now" or the schedule) and reads
+    `deploy/backup/state/` read-only; the root job `deploy/backup-job.sh` checks the request again
+    and starts `hex703-backup.service` (docs/runbook.md, Backup). Compose mounts exactly those two folders.
 - **Upgrade tab** (#172, admins):
   - **HEX703 and OpenCTI version** shows the running OpenCTI, the newest signed HEX703 release (#228) and
     the newest OpenCTI, with **Check for updates**.

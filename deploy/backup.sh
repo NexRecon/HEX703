@@ -2,7 +2,7 @@
 # Cold backup of the stack (docs/runbook.md, Backup): stop, archive every compose volume (of
 # every profile, #191) plus .env, secrets/ and alerts/, restart what was running. Any failure
 # exits non-zero, also when the restart fails. Settings in .env: BACKUP_ENABLED,
-# BACKUP_DIR (relative to deploy/), BACKUP_KEEP. Run as root (sudo / systemd).
+# BACKUP_DIR (relative to deploy/), BACKUP_KEEP (or the Backups tab's, #282). Run as root.
 # shortcut: cold backup = ~1 min downtime; switch to Elasticsearch snapshots if that ever matters.
 set -euo pipefail
 deploy=$(cd "${HEX_DEPLOY_DIR:-$(dirname "$0")}" && pwd -P)
@@ -16,15 +16,8 @@ case $enabled in
   false) echo "backup disabled (BACKUP_ENABLED=false)"; exit 0 ;;
   *) echo "BACKUP_ENABLED must be true or false, got '$enabled'" >&2; exit 1 ;;
 esac
-keep=$(conf BACKUP_KEEP 7)
-[[ $keep =~ ^[1-9][0-9]*$ ]] || { echo "BACKUP_KEEP must be a positive integer, got '$keep'" >&2; exit 1; }
-dir=$(conf BACKUP_DIR ../backups)
-[[ $dir = /* ]] || dir="$deploy/$dir"
-dir=$(realpath -m "$dir")
-case $dir in
-  / | "$deploy" | "$(dirname "$deploy")")
-    echo "BACKUP_DIR must be its own folder, not '$dir' (it gets chmod 700)" >&2; exit 1 ;;
-esac
+keep=$(backup_keep)
+dir=$(backup_dir)
 
 take_stack_lock
 project=$("${compose[@]}" config --format json | jq -r .name)

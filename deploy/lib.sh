@@ -10,6 +10,29 @@ conf() {
   echo "${v:-$2}"
 }
 
+# Where backups go (BACKUP_DIR, relative to deploy/), refusing a folder that must not get chmod 700.
+backup_dir() {
+  local dir
+  dir=$(conf BACKUP_DIR ../backups)
+  [[ $dir = /* ]] || dir="$deploy/$dir"
+  dir=$(realpath -m "$dir")
+  case $dir in
+    / | "$deploy" | "$(dirname "$deploy")")
+      echo "BACKUP_DIR must be its own folder, not '$dir' (it gets chmod 700)" >&2; return 1 ;;
+  esac
+  echo "$dir"
+}
+
+# How many backups stay: the Backups tab's choice (deploy/backup/state/schedule.json, #282),
+# else BACKUP_KEEP.
+backup_keep() {
+  local keep
+  keep=$(jq -r '.keep // empty' "$deploy/backup/state/schedule.json" 2>/dev/null) || keep=""
+  [ -n "$keep" ] || keep=$(conf BACKUP_KEEP 7)
+  [[ $keep =~ ^[1-9][0-9]*$ ]] || { echo "BACKUP_KEEP must be a positive integer, got '$keep'" >&2; return 1; }
+  echo "$keep"
+}
+
 # OpenCTI's API as the admin (APP__ADMIN__TOKEN in secrets/opencti.env). api_init sets $url and
 # $token for gql, then waits until the API answers (after the nightly cold backup OpenCTI is
 # still starting). Callers set -e and inherit_errexit, so a failed call stops the script.

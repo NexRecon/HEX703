@@ -518,12 +518,16 @@ services:
       - SETTINGS_HEALTH_FILE=/monitor/health.json # written by monitor after each check (#116)
       - SETTINGS_STATE_DIR=/state # the Upgrade check's snapshot (#167)
       - SETTINGS_UPGRADE_DIR=/upgrade # one-click update: writes request/, reads state/ (#172)
+      - SETTINGS_BACKUP_DIR=/backup # the Backups tab: writes request/, reads state/ (#282)
     volumes:
       - monitorstate:/monitor:ro # the Health tab only reads it
       - settingsstate:/state # the Upgrade check's snapshot; backup.sh includes it
       # one-click update (#172): only these two folders, never deploy/upgrade itself (docs/setup.md)
       - {type: bind, source: ./upgrade/request, target: /upgrade/request, bind: {create_host_path: false}}
       - {type: bind, source: ./upgrade/state, target: /upgrade/state, read_only: true, bind: {create_host_path: false}}
+      # the Backups tab (#282): the same two folders under deploy/backup
+      - {type: bind, source: ./backup/request, target: /backup/request, bind: {create_host_path: false}}
+      - {type: bind, source: ./backup/state, target: /backup/state, read_only: true, bind: {create_host_path: false}}
       - type: bind
         source: ./alerts
         target: /alerts

@@ -1,0 +1,11 @@
+[Unit]
+Description=HEX703: run what the Backups tab asked for (deploy/backup-job.sh, #282)
+
+[Path]
+# the Backups tab writes this file ("now" or a schedule); deploy/backup-job.sh takes it
+# @REPO@ is replaced with the repo path at install time (docs/runbook.md, Backup)
+PathChanged=@REPO@/deploy/backup/request
+Unit=hex703-backup-request.service
+
+[Install]
+WantedBy=multi-user.target

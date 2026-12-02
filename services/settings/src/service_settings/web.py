@@ -139,6 +139,7 @@ TAB_ROLE = {"/search": "search", "/logins": "reveal"}  # other ADMIN_TABS: admin
 ADMIN_TABS = (
     ("/search", "settings.tab.search"),
     ("/logins", "settings.tab.logins"),
+    ("/backups", "settings.tab.backups"),
     ("/upgrade", "settings.tab.upgrade"),
     ("/setup", "settings.tab.setup"),
 )
@@ -907,30 +908,32 @@ RELEASE = re.compile(r"20[0-9]{2}\.[0-9]{2}\.[0-9]{2}(\.[0-9]{1,3})?")  # as dep
 VERSION = re.compile(r"[0-9]{1,4}\.[0-9]{1,8}\.[0-9]{1,8}")
 
 
-def read_status(upgrade_dir: str) -> dict:
-    """What the server's upgrade job last wrote (deploy/upgrade/state/status.json, #170)."""
+def read_status(job_dir: str, name: str = "status.json", kind: type = dict):
+    """What a server job last wrote in its state/ folder: the upgrade job (deploy/upgrade.sh,
+    #170) or the backup job (deploy/backup-job.sh, #282). Missing or of another shape: empty."""
     try:
-        with open(os.path.join(upgrade_dir, "state", "status.json"), encoding="utf-8") as f:
+        with open(os.path.join(job_dir, "state", name), encoding="utf-8") as f:
             found = json.load(f)
     except (OSError, ValueError):
-        return {}
-    return found if isinstance(found, dict) else {}
+        return kind()
+    return found if isinstance(found, kind) else kind()
 
 
-def write_request(upgrade_dir: str, line: str) -> None:
-    """Ask the server's upgrade job (deploy/upgrade.sh): "check" or "upgrade <release>"."""
-    folder = os.path.join(upgrade_dir, "request")
+def write_request(job_dir: str, line: str, missing: str = "settings.upgrade.no_folder") -> None:
+    """Ask a server job: deploy/upgrade.sh ("check" or "upgrade <release>") or
+    deploy/backup-job.sh ("now" or "schedule ..."). `missing`: the message when it cannot."""
+    folder = os.path.join(job_dir, "request")
     try:
         fd, tmp = tempfile.mkstemp(dir=folder, prefix=".request-")
     except OSError:  # the folder is missing or not ours: docs/setup.md creates it
-        raise rules.FormError("settings.upgrade.no_folder") from None
+        raise rules.FormError(missing) from None
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(line + "\n")
         os.replace(tmp, os.path.join(folder, "request"))
     except OSError:
         os.unlink(tmp)
-        raise rules.FormError("settings.upgrade.no_folder") from None
+        raise rules.FormError(missing) from None
 
 
 def update_ready(st: dict) -> bool:
@@ -988,6 +991,116 @@ def upgrade_page(app: App, s: dict, lang: str) -> str:
 {upgrade_card(cfg["upgrade"], hidden, tx) if cfg.get("upgrade") else ""}
 {inventory_card(cfg.get("state"), s, hidden, tx)}</main>"""
     return page(lang, t("settings.title", lang), body, s, "/upgrade")
+
+
+HHMM = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")  # as deploy/backup-job.sh
+BACKUP_NAME = re.compile(r"(20[0-9]{2})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})[0-9]{2}Z")
+DAYS = "1234567"  # 1 = Monday, as date +%u
+DEFAULT_SCHEDULE = {"on": True, "time": "03:30", "days": DAYS, "keep": 7}  # until one is saved
+
+
+def schedule_line(form: dict) -> str:
+    """The Backups form as the backup job's request; the job checks it again."""
+
+    def one(key: str) -> str:
+        return (form.get(key) or [""])[0].strip()
+
+    when, keep = one("time"), one("keep")
+    if not HHMM.fullmatch(when):
+        raise rules.FormError("settings.backups.bad_time")
+    days = sorted({d for d in form.get("day", []) if len(d) == 1 and d in DAYS})
+    if not days:
+        raise rules.FormError("settings.backups.no_days")
+    if not re.fullmatch(r"[1-9][0-9]?", keep):
+        raise rules.FormError("settings.backups.bad_keep")
+    return f"schedule {'on' if one('on') == '1' else 'off'} {when} {''.join(days)} {keep}"
+
+
+def backups_card(backup_dir: str, hidden: str, tx) -> str:
+    """When the server backs up and how many stay, Back up now, and the backups kept (#282).
+    The page only writes a request; the server's job does the work and reports."""
+    st = read_status(backup_dir)
+    saved = read_status(backup_dir, "schedule.json")
+    sch = {**DEFAULT_SCHEDULE, **saved}
+    if not (HHMM.fullmatch(str(sch["time"])) and isinstance(sch["keep"], int)
+            and isinstance(sch["days"], str) and set(sch["days"]) <= set(DAYS)):  # fmt: skip
+        sch = DEFAULT_SCHEDULE
+    zone = f" ({_e(saved['zone'])})" if isinstance(saved.get("zone"), str) else ""
+
+    state, at = st.get("state"), st.get("at") if isinstance(st.get("at"), int) else None
+    if state == "running":
+        now = f'<p class="msg">{tx("settings.backups.running")}</p>'
+    else:
+        key = {"done": "settings.backups.done", "failed": "settings.backups.failed"}.get(state)
+        kind = "err" if state == "failed" else "hint"
+        now = (f'<p class="{kind}">{tx(key, time=_when(at))}</p>' if key and at
+               else f'<p class="hint">{tx("settings.backups.never")}</p>')  # fmt: skip
+        now += f"""<form method="post" action="/backups/now">{hidden}
+<button class="btn">{tx("settings.backups.now")}</button></form>"""
+    names = [tx(f"settings.backups.day.{d}") for d in DAYS]
+    if not sch["on"]:
+        summary = tx("settings.backups.summary.off")
+    else:
+        days = (tx("settings.backups.every_day") if sch["days"] == DAYS
+                else ", ".join(names[int(d) - 1] for d in sch["days"]))  # fmt: skip
+        summary = tx("settings.backups.summary", days=days, time=sch["time"], keep=sch["keep"])
+        if sch["days"] != DAYS:  # Health calls a backup older than a day a problem (#250)
+            summary += f'</p><p class="hint">{tx("settings.backups.not_daily")}'
+    chips = "".join(
+        f'<label class="chip"><input type="checkbox" name="day" value="{d}"'
+        f'{" checked" if d in sch["days"] else ""}><span>{names[int(d) - 1]}</span></label>'
+        for d in DAYS
+    )  # fmt: skip
+    on = " checked" if sch["on"] else ""
+    form = f"""<form method="post" action="/backups/schedule" class="stack">{hidden}
+<div class="chips"><label class="chip"><input type="checkbox" name="on" value="1"{on}>
+<span>{tx("settings.backups.on")}</span></label></div>
+<div class="row"><div>
+<label class="field" for="backup-time">{tx("settings.backups.time")}{zone}</label>
+<input id="backup-time" type="time" name="time" value="{_e(sch["time"])}" required></div>
+<div><label class="field" for="backup-keep">{tx("settings.backups.keep")}</label>
+<input id="backup-keep" type="number" name="keep" min="1" max="99" value="{_e(sch["keep"])}"
+required></div></div>
+<fieldset><legend class="field">{tx("settings.backups.days")}</legend>
+<div class="chips">{chips}</div></fieldset>
+<button class="btn">{tx("settings.backups.save")}</button></form>"""
+
+    def listed_ok(b) -> bool:  # written by root, but never trusted for a path or markup
+        return (isinstance(b, dict) and isinstance(b.get("bytes"), int)
+                and bool(BACKUP_NAME.fullmatch(str(b.get("name")))))  # fmt: skip
+
+    kept = [b for b in read_status(backup_dir, "list.json", list) if listed_ok(b)]
+    if kept:
+        top = max(b["bytes"] for b in kept) or 1
+        rows = ""
+        for b in kept:
+            y, mo, d, h, mi = BACKUP_NAME.fullmatch(b["name"]).groups()
+            wide = min(max(100 * b["bytes"] / top, 0.5), 100)
+            shown = _iso(dashboard.size(b["bytes"]))
+            rows += (f'<div class="bar-row"><span class="bar-name">'
+                     f"{_e(_iso(f'{y}-{mo}-{d} {h}:{mi} UTC'))}</span>"
+                     f'<span class="bar"><i style="width:{wide:.1f}%"></i></span>'
+                     f'<span class="bar-value">{_e(shown)}</span></div>')  # fmt: skip
+        total = dashboard.size(sum(b["bytes"] for b in kept))
+        listed = f'<p class="hint">{tx("settings.backups.kept", n=len(kept), size=total)}</p>{rows}'
+    else:
+        listed = f'<p class="hint">{tx("settings.backups.none")}</p>'
+    return f"""<section class="card"><h2>{tx("settings.backups.title")}</h2>
+<p class="hint">{tx("settings.backups.help")}</p>{now}</section>
+<section class="card"><h2>{tx("settings.backups.when")}</h2>
+<p class="lead">{summary}</p>{form}</section>
+<section class="card bars"><h2>{tx("settings.backups.list")}</h2>{listed}</section>"""
+
+
+def backups_page(app: App, s: dict, lang: str) -> str:
+    hidden = f'<input type="hidden" name="csrf" value="{_e(s["csrf"])}">'
+
+    def tx(key: str, **kw) -> str:
+        return _e(t(key, lang, **kw))
+
+    body = f"""<main>{_flash(s)}<h1>{tx("settings.tab.backups")}</h1>
+{backups_card(app.setup["backup"], hidden, tx)}</main>"""
+    return page(lang, t("settings.title", lang), body, s, "/backups")
 
 
 def setup_page(app: App, s: dict, lang: str) -> str:
@@ -1050,6 +1163,7 @@ AUDIT_FIELDS = {  # action -> the form fields that name its target; never a secr
     "/setup/leakradar/monitor": ("id", "on"),
     "/setup/leakradar/watch": ("term",),
     "/setup/restart": ("service",),
+    "/backups/schedule": ("on", "time", "keep"),
     "/logins/cap": ("cap",),
     "/logins/unlock": ("q", "group", "n"),
     "/logins/save": ("q", "group"),
@@ -1177,6 +1291,7 @@ def handler(app: App):
                 "/search",
                 "/logins",
                 "/upgrade",
+                "/backups",
                 "/leakradar/post",
             ):
                 return self._send(404, page(lang, "404", "<p>404</p>"))
@@ -1209,6 +1324,10 @@ def handler(app: App):
                 key = leakradar.read_key(key_file)
                 body = logins_page(s, lang, app.setup, key, form, record)
                 return self._send(200, body, set_lang)
+            if path == "/backups":
+                if not ((app.setup or {}).get("backup") and self._may(s, "backups.view")):
+                    return self._send(404, page(lang, "404", "<p>404</p>"))
+                return self._send(200, backups_page(app, s, lang), set_lang)
             if path == "/upgrade":
                 if not (app.setup and self._may(s, "upgrade.view")):
                     return self._send(404, page(lang, "404", "<p>404</p>"))
@@ -1267,7 +1386,7 @@ def handler(app: App):
                 return self._redirect(
                     {"Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0{self._secure()}"}
                 )
-            if path.startswith(("/setup/", "/upgrade/", "/logins/")):
+            if path.startswith(("/setup/", "/upgrade/", "/logins/", "/backups/")):
                 return self._setup(path, form, s, lang)
             if path == "/search/save":
                 return self._save_search(form, s, lang)
@@ -1442,7 +1561,8 @@ def handler(app: App):
             if path.startswith("/logins/"):
                 q = {k: (form.get(k) or [""])[0] for k in ("q", "group") if form.get(k)}
                 return self._redirect(to="/logins" + ("?" + urlencode(q) if q else ""))
-            self._redirect(to="/upgrade" if path.startswith("/upgrade/") else "/setup")
+            back = next((p for p in ("/upgrade", "/backups") if path.startswith(p + "/")), "/setup")
+            self._redirect(to=back)
 
         def _setup_act(self, path: str, form: dict, lang: str, s: dict) -> tuple[str, str]:
             """-> (message for the page, detail for the audit log)."""
@@ -1547,6 +1667,15 @@ def handler(app: App):
                 write_request(cfg["upgrade"], f"upgrade {st['release']}")
                 done = t("settings.upgrade.done.run", lang, release=st["release"])
                 return done, f"update to release {st['release']} requested (snapshot {note})"
+            if path == "/backups/now" and cfg.get("backup"):
+                if read_status(cfg["backup"]).get("state") == "running":
+                    raise rules.FormError("settings.backups.busy")
+                write_request(cfg["backup"], "now", "settings.backups.no_folder")
+                return t("settings.backups.done.now", lang), "backup requested"
+            if path == "/backups/schedule" and cfg.get("backup"):
+                line = schedule_line(form)
+                write_request(cfg["backup"], line, "settings.backups.no_folder")
+                return t("settings.backups.done.saved", lang), f"backup {line}"
             if path == "/setup/restart":
                 service = one("service")
                 if service not in cfg["containers"]:
