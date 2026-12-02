@@ -862,9 +862,7 @@ def logins_page(s: dict, lang: str, cfg: dict, key: str, form: dict,
     spent = unlock.spent_today(state, datetime.now(UTC)) if state else 0
     groups = "".join(f'<option value="{g}"{" selected" if g == group else ""}>'
                      f"{tx(GROUP_LABELS[g])}</option>" for g in unlock.GROUPS)  # fmt: skip
-    body = f"""<main>{_flash(s)}<h1>{tx("settings.logins.title")}</h1>
-<p class="hint">{tx("settings.logins.help")}</p>
-<section class="card"><form method="get" action="/logins" class="add">
+    body = f"""<section class="card"><form method="get" action="/logins" class="add">
 <div class="wide"><label class="field" for="q">{tx("settings.logins.target")}</label>
 <input id="q" type="text" name="q" value="{_e(target)}" maxlength="254" required></div>
 <div><label class="field" for="group">{tx("settings.logins.group")}</label>
@@ -890,9 +888,18 @@ def logins_page(s: dict, lang: str, cfg: dict, key: str, form: dict,
         with _BOUGHT:  # only what was shown: not a newer unlock, not twice
             if shown is not None and s.get("unlocked_logins") is bought:
                 del s["unlocked_logins"]
+    # #287: today's spending as headline; search and logins wide, the spending card beside them
+    cls = "unknown" if cap == 0 else "run" if spent >= cap else "good"  # off, cap hit, room
+    line = tx("settings.logins.today", spent=spent, cap=cap)
     if state:
-        body += _spending_card(state, cap, spent, hidden, tx)
-    return page(lang, t("settings.logins.title", lang), body + "</main>", s, "/logins")
+        spending = _spending_card(state, cap, spent, hidden, tx)
+        body = f'<div class="split"><div class="col">{body}</div>'
+        body += f'<div class="col">{spending}</div></div>'
+    hint = f'<p class="hint">{tx("settings.logins.help")}</p>'
+    body = f"""<main class="wide">{_flash(s)}<div class="list-head top-head">
+<h1>{tx("settings.logins.title")}</h1></div>
+<div class="page-head"><div><p class="headline {cls}">{line}</p>{hint}</div></div>{body}</main>"""
+    return page(lang, t("settings.logins.title", lang), body, s, "/logins")
 
 
 GROUP_LABELS = {"employees": "settings.logins.group.employees",
