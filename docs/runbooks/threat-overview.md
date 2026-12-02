@@ -30,7 +30,7 @@ From the top:
 
 | Panel | Data |
 |---|---|
-| HEX703 tools | Links to the settings page, each with who may open it: Watchlist and alert rules and Health (everyone), dark web Search (group `HEX703 Search`), Setup (alerts, LeakRadar watches; admins). The links use `http://127.0.0.1:8090`; edit the text widget if people reach the settings page at another address |
+| HEX703 tools | Links to the settings page, each with who may open it: Watchlist and alert rules and Health (everyone), dark web Search (group `HEX703 Search`), Setup (alerts, LeakRadar watches; admins). The links use `http://127.0.0.1:8090` (Watchlist: `/watchlist`, since Health opens first); edit the text widget if people reach the settings page at another address |
 | Counts | Intrusion sets, malware, reports, indicators, known-exploited CVEs, HEX703 alerts (Notes labelled `hex-alert`), each with its 24-hour change |
 | How to read | One line: "last 3 months" counts by when data was added to OpenCTI (see Known limits) |
 | Most active threats / targeted victims / active malware | `targets` and `uses` relationships of the last 3 months, by source or target (bars, polar chart) |

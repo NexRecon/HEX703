@@ -382,9 +382,14 @@ def plain(text):
 
 def health_rows(body):
     """(class, name, text, state) of each listed part, HTML as it stands."""
-    found = r'<li class="status (\w+)"><span class="dot" aria-hidden="true"></span>'
-    found += r'<span class="what">(.*?)</span><span class="hint">(.*?)</span>'
-    found += r'<span class="state">(.*?)</span></li>'
+    return [r[:4] for r in health_boxes(body)]
+
+
+def health_boxes(body):
+    """(class, name, text, state, what it does) of each tile."""
+    found = r'<li class="box (\w+)" tabindex="0"><span class="dot" aria-hidden="true"></span>'
+    found += r'<span class="box-name">(.*?)</span><span class="box-note">(.*?)</span>'
+    found += r'<span class="state">(.*?)</span><span class="tip" role="tooltip">(.*?)</span></li>'
     return re.findall(found, plain(body))
 
 
@@ -397,13 +402,41 @@ def test_health_tab_lists_every_container_and_connector(tmp_path):
         problem("container:hex703-redis-1"), problem("queue:CVE"), problem("connector:OTX"),
         problem("connector:CVE")]}  # fmt: skip
     assert health_rows(health_body(tmp_path, state)) == [
-        ("good", "hex703-&lt;x&gt;-1", "Up 2 hours (&lt;b&gt;)", "OK"),
-        ("bad", "hex703-redis-1", "Exited (137)", "Problem"),
+        ("bad", "redis", "Exited (137)", "Problem"),  # OpenCTI and its stores come first
+        ("good", "&lt;x&gt;", "Up 2 hours (&lt;b&gt;)", "OK"),
         ("good", "[FEED] busy", "3 messages waiting", "OK"),  # an idle one is not listed
         ("bad", "CVE", "12 messages waiting", "Problem"),
         ("good", "KEV", "0 messages waiting", "OK"),
         ("bad", "OTX", "0 messages waiting", "Problem"),
     ]
+
+
+def test_each_tile_says_what_it_is_for_grouped_by_role(tmp_path):
+    names = [
+        "hex703-opencti-1",
+        "hex703-worker-1",
+        "hex703-worker-2",
+        "hex703-connector-kev-1",
+        "hex703-settings-1",
+        "hex703-newthing-1",
+    ]
+    parts = {"containers": [{"name": n, "status": "Up"} for n in names], "disk": 1.0,
+             "connectors": [{"name": "VirusTotal", "built_in": False, "queue": 0},
+                            {"name": "Someone's feed", "built_in": False, "queue": 0}]}  # fmt: skip
+    body = health_body(tmp_path, {"checked": 990.0, "parts": parts})
+    tips = {b[1]: b[4] for b in health_boxes(body)}
+    assert tips["opencti"].startswith("OpenCTI itself") and tips["worker-2"] == tips["worker-1"]
+    assert tips["kev"].startswith("Marks vulnerabilities that CISA")  # its group says connector
+    assert tips["newthing"] == "Part of the HEX703 stack."  # not described in this version
+    assert tips["VirusTotal"].startswith("Looks up files") and tips[
+        "Someone&#x27;s feed"
+    ].startswith("A connector")
+    containers = plain(body).split("<h2>Containers")[1].split("<h2>Connectors")[0]
+    marks = ("OpenCTI and its data stores", "worker-2", "Connectors: data coming in",
+             ">kev<", "HEX703 add-ons", "newthing")  # fmt: skip
+    order = [containers.index(x) for x in marks]
+    assert order == sorted(order)
+    assert web.t("dash.what.opencti", "ar") in web._parts(parts, set(), "ar", False)
 
 
 def test_health_tab_shows_a_part_that_was_not_read_as_unknown(tmp_path):
