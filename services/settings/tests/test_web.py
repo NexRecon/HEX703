@@ -317,6 +317,22 @@ def test_the_watchlist_tab_heads_with_the_terms_and_puts_adding_beside_them():  
     assert 'class="headline unknown">The watchlist is empty.' in web.terms_page(app, sess, "en", [])
 
 
+def test_the_search_tab_heads_with_the_result_and_puts_the_search_beside_the_posts():  # #287
+    sess, acme = {"csrf": "c", "name": "n", "flash": None}, web.leakradar.Search("acme")
+    html = web.search_page(sess, "en", None, None)
+    assert 'class="headline unknown">Search LeakRadar' in html and 'class="split"' not in html
+    found = {"total": 40, "items": [{"id": "p1", "title": "acme dump"}]}
+    html = web.search_page(sess, "en", acme, found, points=7)
+    head = html.split('class="page-head"')[1].split('class="split"')[0]
+    assert 'class="headline good">40 dark web posts mention acme' in head
+    assert 'action="/search/save"' in head and "Points left: 7" in head
+    split = html.split('class="split"')[1]
+    assert split.index("acme dump") < split.index('class="col"') < split.index('action="/search"')
+    html = web.search_page(sess, "en", acme, {"items": []})
+    assert 'class="headline unknown">No dark web posts mention acme.' in html
+    assert 'class="headline bad">down' in web.search_page(sess, "en", acme, None, error="down")
+
+
 def health_server(tmp_path, state, now=1000.0):
     path = tmp_path / "health.json"
     if state is not None:

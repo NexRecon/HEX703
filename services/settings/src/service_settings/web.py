@@ -544,7 +544,7 @@ def post_page(s: dict, lang: str, post: dict | None, error: str = "") -> str:
         for f in POST_FIELDS if post.get(f) not in (None, "")
     )  # fmt: skip
     body = f"""<section class="card"><h2>{_e(post.get("title") or post.get("id"))}</h2>
-<p class="err">{t("settings.post.warning", lang)}</p><dl>{rows}</dl>
+<p class="err">{t("settings.post.warning", lang)}</p><dl class="facts">{rows}</dl>
 <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{_e(post.get("content") or "")}</pre>
 </section>"""
     return page(lang, t("settings.post.title", lang), body, s)
@@ -566,7 +566,10 @@ def _post_card(post: dict, lang: str) -> str:
         link = f'<p><a href="{href}">{_e(t("settings.search.full_post", lang))}</a></p>'
     title = _e(redact(str(post.get("title") or "")))
     text = _e(snippet(post.get("content") or "", 600))
-    return f'<section class="card"><h2>{title}</h2><dl>{rows}</dl><p>{text}</p>{link}</section>'
+    return (
+        f'<section class="card"><h2>{title}</h2><dl class="facts">{rows}</dl>'
+        f"<p>{text}</p>{link}</section>"
+    )
 
 
 OPTION_LABELS = {  # select value -> text key (#176)
@@ -648,29 +651,37 @@ def search_page(s: dict, lang: str, search, found: dict | None, error: str = "",
 
     query = search.query if search else ""
     job = _job_line(s.get("save_job"), tx)
-    body = f"""<main>{_flash(s)}{job}<h1>{tx("settings.search.title")}</h1>
-<p class="hint">{tx("settings.search.help")}</p>
-<section class="card"><form method="get" action="/search" class="add">
+    form = f"""<section class="card"><form method="get" action="/search" class="add">
 <div class="wide"><label class="field" for="q">{tx("settings.search.query")}</label>
 <input id="q" type="text" name="q" value="{_e(query)}" minlength="2" maxlength="254" required></div>
 <button class="btn">{tx("settings.search.submit")}</button>
 {_options_form(search, list(sources), tx)}</form></section>"""
-    if error:
-        body += f'<section class="card"><p class="err">{_e(error)}</p></section>'
     posts = (found or {}).get("items") or []
-    if found is not None and not posts:
-        body += f'<section class="card"><p>{tx("settings.search.none", q=query)}</p></section>'
+    cls, line, notes, action = "unknown", tx("settings.search.start"), "", ""
+    if error:
+        cls, line = "bad", _e(error)
+    elif found is not None and not posts:
+        line = tx("settings.search.none", q=query)
     elif posts:
         total = found.get("total", len(posts))
-        cost = tx("settings.search.cost", n=search.wanted(total),
-                  points="?" if points is None else points)  # fmt: skip
-        found_line = tx("settings.search.total", n=total, shown=len(posts), q=query)
-        save = tx("settings.search.save_n", n=search.wanted(total))
-        body += f"""<section class="card"><p>{found_line}</p>
-<p>{cost}</p><form method="post" action="/search/save">
+        cls, line = "good", tx("settings.search.total", n=total, shown=len(posts), q=query)
+        notes = tx("settings.search.cost", n=search.wanted(total),
+                   points="?" if points is None else points)  # fmt: skip
+        action = f"""<form method="post" action="/search/save">
 <input type="hidden" name="csrf" value="{_e(s["csrf"])}">{_hidden_search(search)}
-<button class="btn">{save}</button></form></section>"""
-        body += "".join(_post_card(post, lang) for post in posts)
+<button class="btn">{tx("settings.search.save_n", n=search.wanted(total))}</button></form>"""
+    notes = f'<p class="hint">{notes or tx("settings.search.help")}</p>'
+    # #287: the result as headline with Save beside it; posts wide, the search beside them
+    body = f"""<main class="wide">{_flash(s)}{job}<div class="list-head top-head">
+<h1>{tx("settings.search.title")}</h1></div>
+<div class="page-head"><div><p class="headline {cls}">{line}</p>{notes}</div>
+<div class="row">{action}</div></div>"""
+    if posts:
+        cards = "".join(_post_card(post, lang) for post in posts)
+        body += f'<div class="split"><div class="stack">{cards}</div>'
+        body += f'<div class="col">{form}</div></div>'
+    else:
+        body += form
     return page(lang, t("settings.search.title", lang), body + "</main>", s, "/search")
 
 
