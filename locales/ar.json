@@ -192,7 +192,7 @@
   "dash.what.monitor": "يفحص كل حاوية وموصل والجهاز كل دقيقة؛ ومنه تأتي بيانات صفحة الصحة هذه.",
   "dash.what.settings": "صفحة الإعدادات هذه: المراقبة والصحة والبحث والنسخ الاحتياطي والتحديثات والإعداد.",
   "dash.what.docker-proxy": "يتيح للمراقب قراءة حالة الحاويات واستهلاكها، قراءة فقط، دون صلاحية Docker كاملة.",
-  "dash.what.restart-proxy": "يتيح لهذه الصفحة إعادة تشغيل alerting وmonitor فقط، لا غير.",
+  "dash.what.restart-proxy": "يتيح لهذه الصفحة إعادة تشغيل alerting وmonitor وموصل LeakRadar فقط، لا غير.",
   "dash.what.tls-proxy": "اتصال HTTPS أمام OpenCTI وهذه الصفحة، بشهادة الشركة الخاصة.",
   "dash.what.reporting": "يُعدّ تقارير PDF من بيانات OpenCTI على الخادم عند الطلب.",
   "dash.what.connector-cve": "يجلب ثغرات CVE من قاعدة NVD التابعة لـ NIST.",

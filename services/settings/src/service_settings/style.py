@@ -91,7 +91,7 @@ border:1px solid var(--border);border-inline-start:4px solid var(--ok);border-ra
 .box-name{font-weight:600;overflow-wrap:anywhere} .box-note{grid-column:2;font-size:12px;color:var(--muted)}
 .box .state{grid-column:2;font-size:12px;font-weight:600} .box.good .state{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .box.bad .state{color:var(--danger)} .box:hover,.box:focus-visible{border-color:var(--accent);outline:none}
-.tip{display:none;position:absolute;z-index:5;inset-inline:0;top:calc(100% + 6px);padding:8px 10px;border-radius:8px;
+.tip{display:none;position:absolute;z-index:5;inset-inline:0;top:calc(100% - 2px);padding:8px 10px;border-radius:8px;
 background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow);font-size:13px;line-height:1.45;color:var(--text);cursor:auto}
 .box:hover .tip,.box:focus .tip{display:block} h3.role{font-size:13px;color:var(--muted);font-weight:600;margin:16px 0 8px} h3.role:first-of-type{margin-top:4px}
 main.wide{max-width:1280px} .top-head{margin:0 0 12px} .reload{font-size:13px}

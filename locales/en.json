@@ -192,7 +192,7 @@
   "dash.what.monitor": "Checks every container, connector and the PC each minute; feeds this Health page.",
   "dash.what.settings": "This settings page: watchlist, health, search, backups, updates and setup.",
   "dash.what.docker-proxy": "Lets the monitor read container states and usage, read-only, without full Docker access.",
-  "dash.what.restart-proxy": "Lets this page restart alerting and monitor only, nothing else.",
+  "dash.what.restart-proxy": "Lets this page restart alerting, monitor and the LeakRadar connector only, nothing else.",
   "dash.what.tls-proxy": "HTTPS in front of OpenCTI and this page, with the company's own certificate.",
   "dash.what.reporting": "Makes PDF reports from OpenCTI data on the server, when asked.",
   "dash.what.connector-cve": "Brings CVE vulnerabilities from NIST's NVD.",
