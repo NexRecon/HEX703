@@ -12,10 +12,14 @@ up here at once.
 - **Alert rules per term:** a toggle per alert channel (`alert:<channel>`, the names from
   `deploy/alerts/alert-channels.env`), severity (`severity:<level>`, #17) and minimum score
   (`min-score:N`). Only these rule labels are changed; other labels are left as they are.
+- **Look** (#186): a dark "cinematic" theme (near-black stage, light type, white accents, colour only for
+  status) with a light variant that follows the system setting; the tabs sit in two pill groups, the pages
+  people use and the admin ones (Backups, Upgrade, Setup). No fonts, images or scripts are loaded.
 - **Health** tab (#116, #250), the first one and what a person sees after signing in: a dashboard of what the stack monitor (`monitor`, see
   `services/alerting/README.md`) saw at its last check. It loads itself again each minute ("Stop refreshing"
   keeps it still; the sign-in still ends at its time).
-  - At a glance: everything works, how many problems are open, or unknown.
+  - At a glance: everything works, how many problems are open, or unknown; open problems and recent
+    recoveries side by side.
   - Gauges for the PC's CPU, memory and data disk; tiles for the newest backup (age, size, duration, how many
     are kept), alerts not sent, messages waiting and containers running; the open problems with their
     severity, alert code (e.g. `H-S2`, once alerted) and start time.
