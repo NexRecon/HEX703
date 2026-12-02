@@ -503,6 +503,8 @@ def test_health_tab_has_every_part_of_the_dashboard(tmp_path):
     body = body.split("</style>")[1]
     places = [body.index(x) for x in order]
     assert places == sorted(places)
+    usage = body.rindex('class="pair"')  # the second pair: memory and CPU per container
+    assert body.count('class="pair"') == 2 and places[-3] < usage < places[-2]
     assert body.count("card gauge") == 3 and body.count("card tile") == 4
     assert body.count("card chart") == 4 and body.count('class="strip"') == 7
 

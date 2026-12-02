@@ -15,7 +15,8 @@ CSS = """
 html,body{margin:0;background:var(--bg);color:var(--text);
 font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Naskh Arabic",sans-serif}
 body{min-height:100vh;background:radial-gradient(60% 50% at 15% 0%,var(--glow),transparent 70%) fixed,var(--bg)}
-a{color:var(--accent);text-decoration:none} a:hover{text-decoration:underline}
+a{color:var(--accent);text-decoration:underline;text-underline-offset:3px;
+text-decoration-color:color-mix(in srgb,var(--accent) 40%,transparent)} a:hover{text-decoration-color:currentColor}
 .top{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 24px;flex-wrap:wrap}
 .brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.3px}
 .brand svg{width:28px;height:28px} .brand small{color:var(--muted);font-weight:500}
@@ -37,15 +38,15 @@ input:focus-visible,select:focus-visible,button:focus-visible,.chip input:focus-
 outline:2px solid var(--accent);outline-offset:2px}
 button{font:inherit;font-weight:500;border-radius:999px;padding:10px 18px;cursor:pointer;
 border:1px solid transparent}
-.btn{background:var(--accent);color:var(--accent-ink)} .btn:hover{filter:brightness(1.08)}
+.btn{background:var(--accent);color:var(--accent-ink)} .btn:hover{opacity:.85}
 .btn-ghost{background:transparent;color:var(--muted);border-color:var(--border);padding:6px 12px}
 .btn-ghost:hover{color:var(--text)}
 .btn-danger{background:transparent;color:var(--danger);border-color:color-mix(in srgb,var(--danger) 45%,transparent)}
 .btn-danger:hover{background:color-mix(in srgb,var(--danger) 12%,transparent)}
-.login{min-height:calc(100vh - 57px);display:grid;place-items:center;padding:24px 16px}
+.login{min-height:calc(100vh - 90px);display:grid;place-items:center;padding:24px 16px}
 .login .card{width:100%;max-width:440px}
 .login .mark{display:flex;justify-content:center;margin-bottom:8px} .login .mark svg{width:48px;height:48px}
-.login h1{text-align:center} .login .lead{text-align:center}
+.login h1{text-align:center;font-size:28px} .login .lead{text-align:center}
 .login button{width:100%;margin-top:16px}
 .login details{margin-top:12px} .login summary{cursor:pointer;color:var(--muted);font-size:13px}
 .note{font-size:12px;color:var(--muted);margin-top:14px;text-align:center}
@@ -77,12 +78,12 @@ border-color:var(--accent);color:var(--text)}
 .empty{text-align:center;color:var(--muted);padding:40px 16px}
 .hint{font-size:13px;color:var(--muted)}
 .tabs{display:flex;gap:8px;flex-wrap:wrap;margin-inline-end:auto;margin-inline-start:24px}
-.pill{display:flex;gap:2px;flex-wrap:wrap;padding:4px;border:1px solid var(--border);border-radius:999px;background:var(--glass)}
+.pill{display:flex;gap:2px;flex-wrap:wrap;padding:4px;border:1px solid var(--border);border-radius:22px;background:var(--glass)}
 .tabs a{color:var(--muted);padding:7px 14px;border-radius:999px;font-weight:500;font-size:14px}
-.tabs a:hover{color:var(--text);text-decoration:none}
+.tabs a,.tabs a:hover{text-decoration:none} .tabs a:hover{color:var(--text)}
 .tabs a.on{color:var(--text);background:color-mix(in srgb,var(--text) 12%,transparent)}
 .tag{display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border:1px solid var(--border);
-border-radius:999px;font-size:13px;color:var(--muted)} .tag:hover{color:var(--text);text-decoration:none}
+border-radius:999px;font-size:13px;color:var(--muted);text-decoration:none} .tag:hover{color:var(--text)}
 .tag::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--muted)}
 .tag.live::before{background:var(--ok);box-shadow:0 0 10px var(--ok);animation:blink 2s infinite}
 @keyframes blink{50%{opacity:.35}} @media (prefers-reduced-motion:reduce){.tag.live::before{animation:none}}
