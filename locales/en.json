@@ -326,7 +326,6 @@
   "settings.upgrade.state.done": "Last run: {step}. {result}",
   "settings.upgrade.no_folder": "The server's update folder (deploy/upgrade/request) is missing or not writable; see docs/setup.md.",
   "settings.tab.backups": "Backups",
-  "settings.backups.title": "Back up now",
   "settings.backups.help": "A backup stops everything for about a minute, saves all data, settings and secrets on the server, then starts it all again. The server does the work; this page only asks.",
   "settings.backups.now": "Back up now",
   "settings.backups.running": "Backing up now. These pages stop for about a minute; refresh later.",

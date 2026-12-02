@@ -21,7 +21,7 @@ text-decoration-color:color-mix(in srgb,var(--accent) 40%,transparent)} a:hover{
 .brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.3px}
 .brand svg{width:28px;height:28px} .brand small{color:var(--muted);font-weight:500}
 .top .side{display:flex;align-items:center;gap:14px;color:var(--muted);font-size:14px}
-.top form{margin:0}
+.top form{margin:0} .top .side a{text-decoration:none}
 main{max-width:1100px;margin:0 auto 24px;padding:40px 40px 48px;border:1px solid var(--border);border-radius:24px;
 background:radial-gradient(70% 60% at 20% 0%,var(--glow),transparent 65%),var(--stage);box-shadow:var(--shadow)}
 @media (max-width:1140px){main{margin-inline:16px}} @media (max-width:640px){main{padding:24px 16px;border-radius:18px}}
@@ -160,6 +160,13 @@ fieldset{border:0;padding:0;margin:0;min-width:0} fieldset legend{margin-bottom:
 .add .wide{grid-column:span 2}
 .stack+.add,.add+.add{margin-top:20px}
 @media (max-width:700px){.chan{grid-template-columns:1fr}}
+.page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;margin-bottom:20px}
+.page-head form{margin:0;flex:none} @media (max-width:640px){.page-head{flex-direction:column}}
+.headline{display:flex;align-items:center;gap:14px;margin:0 0 6px;font-size:clamp(26px,3.5vw,38px);
+font-weight:300;letter-spacing:-.03em;line-height:1.15;--c:var(--muted)}
+.headline::before{content:"";flex:none;width:12px;height:12px;border-radius:50%;background:var(--c);box-shadow:0 0 12px var(--c)}
+.headline.good{--c:var(--ok)} .headline.bad{--c:var(--danger)} .headline.run{--c:var(--warn)}
+.pair>.card{min-width:0}
 """
 
 LOGO = """<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3 42 13.5v21L24 45 6 34.5v-21Z"

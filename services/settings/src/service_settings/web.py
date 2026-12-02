@@ -1080,14 +1080,15 @@ def backups_card(backup_dir: str, hidden: str, tx) -> str:
     state, at = st.get("state"), st.get("at") if isinstance(st.get("at"), int) else None
     if state == "running" and (not at or time.time() - at > STUCK):  # cut off: a reboot
         state = "failed"
+    # #287: the state is the page's headline, Back up now its action at the top right
+    action = ""
     if state == "running":
-        now = f'<p class="msg">{tx("settings.backups.running")}</p>'
+        cls, now = "run", tx("settings.backups.running")
     else:
         key = {"done": "settings.backups.done", "failed": "settings.backups.failed"}.get(state)
-        kind = "err" if state == "failed" else "hint"
-        now = (f'<p class="{kind}">{tx(key, time=_when(at))}</p>' if key and at
-               else f'<p class="hint">{tx("settings.backups.never")}</p>')  # fmt: skip
-        now += f"""<form method="post" action="/backups/now">{hidden}
+        cls = "bad" if state == "failed" else "good" if key and at else "unknown"
+        now = tx(key, time=_when(at)) if key and at else tx("settings.backups.never")
+        action = f"""<form method="post" action="/backups/now">{hidden}
 <button class="btn">{tx("settings.backups.now")}</button></form>"""
     names = [tx(f"settings.backups.day.{d}") for d in DAYS]
     if not sch["on"]:
@@ -1137,11 +1138,11 @@ required></div></div>
         listed = f'<p class="hint">{tx("settings.backups.kept", n=len(kept), size=total)}</p>{rows}'
     else:
         listed = f'<p class="hint">{tx("settings.backups.none")}</p>'
-    return f"""<section class="card"><h2>{tx("settings.backups.title")}</h2>
-<p class="hint">{tx("settings.backups.help")}</p>{now}</section>
-<section class="card"><h2>{tx("settings.backups.when")}</h2>
+    return f"""<div class="page-head"><div><p class="headline {cls}">{now}</p>
+<p class="hint">{tx("settings.backups.help")}</p></div>{action}</div>
+<div class="pair"><section class="card"><h2>{tx("settings.backups.when")}</h2>
 <p class="lead">{summary}</p>{form}</section>
-<section class="card bars"><h2>{tx("settings.backups.list")}</h2>{listed}</section>"""
+<section class="card bars"><h2>{tx("settings.backups.list")}</h2>{listed}</section></div>"""
 
 
 def backups_page(app: App, s: dict, lang: str) -> str:
@@ -1150,8 +1151,8 @@ def backups_page(app: App, s: dict, lang: str) -> str:
     def tx(key: str, **kw) -> str:
         return _e(t(key, lang, **kw))
 
-    body = f"""<main>{_flash(s)}<h1>{tx("settings.tab.backups")}</h1>
-{backups_card(app.setup["backup"], hidden, tx)}</main>"""
+    body = f"""<main class="wide">{_flash(s)}<div class="list-head top-head">
+<h1>{tx("settings.tab.backups")}</h1></div>{backups_card(app.setup["backup"], hidden, tx)}</main>"""
     return page(lang, t("settings.title", lang), body, s, "/backups")
 
 
