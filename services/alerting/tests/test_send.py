@@ -1,6 +1,7 @@
 import json
 import re
 import smtplib
+import ssl
 from pathlib import Path
 
 import pytest
@@ -515,6 +516,7 @@ def test_email_uses_starttls_or_tls_and_logs_in_only_with_a_user():
     msg = smtp.sent[0]
     assert msg["To"] == "a@example.org" and msg["From"] == "hex@example.org"
     assert msg["Subject"] == "🔔 HEX703 C-1: x" and "more" in msg.get_content()
+    assert msg["Date"] and msg["Message-ID"].endswith("@example.org>")
     smtp = FakeSMTP()
     send.email("mail.example.org", 465, "hex@example.org", smtp=smtp)("a@example.org", "hi")
     assert smtp.log == [("ssl", "mail.example.org", 465), "quit"]
@@ -529,7 +531,11 @@ def test_email_errors_never_carry_the_password_and_a_refusal_is_permanent():
     with pytest.raises(send.SendError) as e:
         send.email("h", 587, "f@x.org", "u", "pw", down)("a@x.org", "hi")
     assert not e.value.permanent
-    for fail in (smtplib.SMTPDataError(550, b"policy"), smtplib.SMTPNotSupportedError()):
+    for fail in (
+        smtplib.SMTPDataError(550, b"policy"),
+        smtplib.SMTPNotSupportedError(),
+        ssl.SSLCertVerificationError("certificate verify failed"),  # an untrusted company CA
+    ):
         with pytest.raises(send.SendError) as e:  # will not change soon: retried slowly
             send.email("h", 587, "f@x.org", "u", "pw", FakeSMTP(fail=fail))("a@x.org", "hi")
         assert e.value.permanent
@@ -560,6 +566,10 @@ def test_senders_read_each_kind_only_when_used_and_a_kind_set_up_wrong_stays_apa
         got["email"]("a@example.org", "hi")
     assert e.value.permanent and "ALERT_SMTP_HOST" in str(e.value)
     assert "email destinations cannot be sent" in caplog.text
+    hooks.write_text("soc=hooks.slack.com/services/SECRET\n")
+    send.senders({"a": [("slack", "soc")]})
+    assert "ignored, their value is not an https:// URL: soc" in caplog.text
+    assert "SECRET" not in caplog.text
     hooks.write_text("")
     with pytest.raises(send.SendError) as e:  # an empty webhook file
         send.senders({"a": [("slack", "soc")]})["slack"]("soc", "hi")

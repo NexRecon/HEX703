@@ -75,7 +75,9 @@ text as Telegram (#106): the code, severity and term kind, never the details.
 - **E-mail:** `email:<address>` through the company's SMTP server: `ALERT_SMTP_HOST`,
   `ALERT_SMTP_PORT` (465: TLS from the start; any other port: STARTTLS, required),
   `ALERT_SMTP_USER` and `ALERT_SMTP_FROM` in `deploy/.env`, the password in
-  `deploy/secrets/alert_smtp_password`. The subject is the alert's first line.
+  `deploy/secrets/alert_smtp_password`. The subject is the alert's first line. The mail
+  server's certificate must be one the container trusts (a public CA); an untrusted one is
+  logged as a refusal and retried every 10 minutes.
 - A kind set up wrong (no webhook of that name, no SMTP host) is logged at start; its alerts are
   kept and retried every 10 minutes like a refusal, and the other kinds go on. After filling in a
   file or setting, restart alerting and monitor.
