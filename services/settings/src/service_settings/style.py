@@ -82,7 +82,7 @@ border-color:var(--accent);color:var(--text)}
 .status.good .dot{background:var(--ok)} .status.bad .dot{background:var(--danger)}
 .status.bad{border-color:color-mix(in srgb,var(--danger) 50%,var(--border))}
 .events li.status{padding:8px 0;gap:10px;border-width:1px 0 0} .events li.status.bad{border-color:var(--border)}
-.parts .what{flex:1;min-width:200px;overflow-wrap:anywhere} h2.after{margin-top:28px} .parts .state{min-width:70px;font-size:13px;font-weight:600} .parts .bad .state{color:var(--danger)}
+h2.after{margin-top:28px}
 main.wide{max-width:1280px} .top-head{margin:0 0 12px} .reload{font-size:13px}
 .hero{display:flex;align-items:center;gap:20px;padding:22px 24px;border-radius:14px;margin-bottom:16px;border:1px solid;--c:var(--muted)}
 .hero.good{--c:var(--ok)} .hero.bad{--c:var(--danger)}
@@ -133,6 +133,17 @@ main.wide{max-width:1280px} .top-head{margin:0 0 12px} .reload{font-size:13px}
 .status-pill.good{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 50%,transparent)}
 .status-pill.bad{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 50%,transparent)}
 .row{display:flex;gap:10px;flex-wrap:wrap} .row form{margin:0}
+.boxes{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+.box{position:relative;display:grid;grid-template-columns:auto 1fr;column-gap:8px;align-items:center;padding:10px 12px;
+border:1px solid var(--border);border-inline-start:4px solid var(--ok);border-radius:10px;background:var(--surface2);cursor:help}
+.box .dot{width:10px;height:10px;border-radius:50%;background:var(--ok)} .box.bad{border-inline-start-color:var(--danger)}
+.box.bad .dot{background:var(--danger)} .box.unknown{border-inline-start-color:var(--muted)} .box.unknown .dot{background:var(--muted)}
+.box-name{font-weight:600;overflow-wrap:anywhere} .box-note{grid-column:2;font-size:12px;color:var(--muted)}
+.box .state{grid-column:2;font-size:12px;font-weight:600} .box.good .state{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.box.bad .state{color:var(--danger)} .box:hover,.box:focus-visible{border-color:var(--accent);outline:none}
+.tip{display:none;position:absolute;z-index:5;inset-inline:0;top:calc(100% + 6px);padding:8px 10px;border-radius:8px;
+background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow);font-size:13px;line-height:1.45;color:var(--text);cursor:auto}
+.box:hover .tip,.box:focus .tip{display:block} h3.role{font-size:13px;color:var(--muted);font-weight:600;margin:16px 0 8px} h3.role:first-of-type{margin-top:4px}
 .add .wide{grid-column:span 2}
 .stack+.add,.add+.add{margin-top:20px}
 @media (max-width:700px){.chan{grid-template-columns:1fr}}

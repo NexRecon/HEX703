@@ -22,7 +22,7 @@ up here at once.
   - The last 7 days, an hour at a time, for each check group; the last 24 hours of CPU, memory, disk and
     messages; the containers with the most memory and CPU; the last recoveries. Point at a chart for the
     numbers of that half hour.
-  - Details: one card per check group, and every watched container and connector with its state (#185);
+  - Details: one card per check group, and every watched container and connector as a tile with its state (#185), grouped by role (OpenCTI and its stores, connectors, our add-ons); resting the mouse on a tile, or tabbing to it, says what it is for (#284);
     these names are shown to everyone signed in.
   - When the last check is older than 3 check intervals, the page says the monitor may have stopped and every
     state is shown as unknown; so is anything the monitor could not read, never as zero.

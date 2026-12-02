@@ -310,34 +310,73 @@ def _optional(part, *args) -> str:
         return ""
 
 
+CORE = {"opencti", "worker", "elasticsearch", "minio", "rabbitmq", "redis"}
+CONNECTOR_SERVICE = {  # OpenCTI's name of a connector -> its container, for what it does
+    "AlienVault": "connector-otx", "CISA Known Exploited Vulnerabilities": "connector-kev",
+    "First EPSS": "connector-epss", "LeakRadar dark web": "connector-leakradar-darkweb",
+    "MITRE ATT&CK": "connector-mitre", "NIST NVD CVE": "connector-cve",
+    "OpenCTI Datasets": "connector-datasets", "Ransomware Connector": "connector-ransomware",
+    "VirusTotal": "connector-virustotal",
+}  # fmt: skip
+
+
+def _what(service: str, lang: str) -> str:
+    """What a container is for, shown when the mouse rests on it (#284)."""
+    try:
+        return t(f"dash.what.{service}", lang)
+    except KeyError:  # one this version does not describe
+        return t("dash.what.unknown", lang)
+
+
 def _parts(parts: dict, keys: set, lang: str, stale: bool) -> str:
-    """Every container and connector the monitor watches (#185). `keys`: the open problems."""
+    """Every container and connector the monitor watches (#185), as tiles grouped by role; each
+    says what it does on hover or keyboard focus (#284). `keys`: the open problems."""
     if not parts:
         return ""
 
-    def row(key: str, name: str, text: str) -> str:
+    def box(key: str, name: str, note: str, what: str) -> str:
         cls = "unknown" if stale else "bad" if key in keys else "good"
         state = t(f"settings.health.part.{cls}", lang)
-        return (f'<li class="status {cls}"><span class="dot" aria-hidden="true"></span>'
-                f'<span class="what">{_e(_iso(name))}</span><span class="hint">{_e(text)}</span>'
-                f'<span class="state">{_e(state)}</span></li>')  # fmt: skip
+        return (f'<li class="box {cls}" tabindex="0"><span class="dot" aria-hidden="true"></span>'
+                f'<span class="box-name">{_e(_iso(name))}</span>'
+                f'<span class="box-note">{_e(note)}</span><span class="state">{_e(state)}</span>'
+                f'<span class="tip" role="tooltip">{_e(what)}</span></li>')  # fmt: skip
 
-    def section(title: str, rows: list | None) -> str:
-        body = (f'<p class="hint">{_e(t("settings.health.unknown", lang))}</p>' if rows is None
-                else f'<ul class="events parts">{"".join(rows)}</ul>')  # fmt: skip
+    def grid(boxes: list[str]) -> str:
+        return f'<ul class="boxes">{"".join(boxes)}</ul>'
+
+    def section(title: str, body: str | None) -> str:
+        body = (
+            f'<p class="hint">{_e(t("settings.health.unknown", lang))}</p>'
+            if body is None
+            else body
+        )
         return f'<section class="card"><h2>{_e(t(title, lang))}</h2>{body}</section>'
 
     found, nodes = parts["containers"], parts["connectors"]
-    boxes = None if found is None else [
-        row(f"container:{c['name']}", c["name"], _iso(c["status"])) for c in found
-    ]  # fmt: skip
+    boxes = None
+    if found is not None:
+        names = dashboard.short([c["name"] for c in found])
+        roles: dict[str, list[str]] = {"core": [], "feeds": [], "ours": []}
+        for c in found:
+            name = names[c["name"]]
+            service = name[:-2] if name[-2:-1] == "-" and name[-1:].isdigit() else name
+            role = ("core" if service in CORE else "feeds" if service.startswith("connector-")
+                    else "ours")  # fmt: skip
+            shown = name.removeprefix("connector-")  # its group already says so
+            roles[role].append(
+                box(f"container:{c['name']}", shown, _iso(c["status"]), _what(service, lang))
+            )
+        boxes = "".join(f'<h3 class="role">{_e(t("dash.role." + r, lang))}</h3>{grid(b)}'
+                        for r, b in roles.items() if b)  # fmt: skip
     if nodes is not None:
         nodes = [n for n in nodes if not n["built_in"] or n["queue"]]  # idle feeds say nothing
-    lines = None if nodes is None else [
-        row(f"queue:{n['name']}" if f"queue:{n['name']}" in keys else f"connector:{n['name']}",
-            n["name"], t("settings.health.queued", lang, n=_iso(n["queue"])))
+    lines = None if nodes is None else grid([
+        box(f"queue:{n['name']}" if f"queue:{n['name']}" in keys else f"connector:{n['name']}",
+            n["name"], t("settings.health.queued", lang, n=_iso(n["queue"])),
+            _what(CONNECTOR_SERVICE.get(n["name"], "connector"), lang))
         for n in nodes
-    ]  # fmt: skip
+    ])  # fmt: skip
     return section("settings.health.group.containers", boxes) + section(
         "settings.health.group.connectors", lines)  # fmt: skip
 
