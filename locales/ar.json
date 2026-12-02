@@ -326,7 +326,6 @@
   "settings.upgrade.state.done": "آخر تشغيل: {step}. {result}",
   "settings.upgrade.no_folder": "مجلد التحديث على الخادم (deploy/upgrade/request) غير موجود أو غير قابل للكتابة؛ راجع docs/setup.md.",
   "settings.tab.backups": "النسخ الاحتياطي",
-  "settings.backups.title": "نسخ احتياطي الآن",
   "settings.backups.help": "النسخ الاحتياطي يوقف كل شيء لنحو دقيقة، ويحفظ كل البيانات والإعدادات والأسرار على الخادم، ثم يعيد تشغيل كل شيء. الخادم ينفّذ العمل؛ هذه الصفحة تطلب فقط.",
   "settings.backups.now": "نسخ احتياطي الآن",
   "settings.backups.running": "النسخ الاحتياطي جارٍ الآن. تتوقف هذه الصفحات لنحو دقيقة؛ حدّثها لاحقًا.",
