@@ -996,6 +996,7 @@ def upgrade_page(app: App, s: dict, lang: str) -> str:
 HHMM = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")  # as deploy/backup-job.sh
 BACKUP_NAME = re.compile(r"(20[0-9]{2})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})[0-9]{2}Z")
 DAYS = "1234567"  # 1 = Monday, as date +%u
+STUCK = 6 * 3600  # "running" longer than this: the backup was cut off and never reported
 DEFAULT_SCHEDULE = {"on": True, "time": "03:30", "days": DAYS, "keep": 7}  # until one is saved
 
 
@@ -1028,6 +1029,8 @@ def backups_card(backup_dir: str, hidden: str, tx) -> str:
     zone = f" ({_e(saved['zone'])})" if isinstance(saved.get("zone"), str) else ""
 
     state, at = st.get("state"), st.get("at") if isinstance(st.get("at"), int) else None
+    if state == "running" and (not at or time.time() - at > STUCK):  # cut off: a reboot
+        state = "failed"
     if state == "running":
         now = f'<p class="msg">{tx("settings.backups.running")}</p>'
     else:
@@ -1668,7 +1671,9 @@ def handler(app: App):
                 done = t("settings.upgrade.done.run", lang, release=st["release"])
                 return done, f"update to release {st['release']} requested (snapshot {note})"
             if path == "/backups/now" and cfg.get("backup"):
-                if read_status(cfg["backup"]).get("state") == "running":
+                st = read_status(cfg["backup"])
+                at = st.get("at") if isinstance(st.get("at"), int) else 0
+                if st.get("state") == "running" and time.time() - at <= STUCK:
                     raise rules.FormError("settings.backups.busy")
                 write_request(cfg["backup"], "now", "settings.backups.no_folder")
                 return t("settings.backups.done.now", lang), "backup requested"

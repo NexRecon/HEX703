@@ -7,8 +7,8 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 t=$(mktemp -d)
 trap 'find "$t" -delete 2>/dev/null || rm -rf "$t"' EXIT
 d="$t/deploy"
-mkdir -p "$d/backup/request" "$t/bk/20261201T003000Z" "$t/bk/20261202T003000Z" "$t/bk/.partial-x"
-printf 'BACKUP_DIR=../bk\nBACKUP_KEEP=5\n' >"$d/.env"
+mkdir -p "$d/backup" "$t/bk/20261201T003000Z" "$t/bk/20261202T003000Z" "$t/bk/.partial-x"
+printf 'BACKUP_DIR=../bk\nBACKUP_KEEP=5\nHEX_UID=%s\n' "$(id -u)" >"$d/.env"
 echo data >"$t/bk/20261202T003000Z/a"
 HEX_STATE_OWNER=$(id -un)
 export HEX_DEPLOY_DIR="$d" HEX_STATE_OWNER HEX_BACKUP_START="touch $t/started"
@@ -16,6 +16,14 @@ job() { HEX_NOW="$1" "$here/backup-job.sh" "${@:2}"; }
 started() { [ -e "$t/started" ] && rm "$t/started"; }
 ask() { printf '%s\n' "$1" >"$d/backup/request/request"; }
 st="$d/backup/state"
+
+# installed before the time: that night's backup still runs (a fresh state of its own)
+fresh=$(mktemp -d -p "$t") && mkdir "$fresh/backup" && cp "$d/.env" "$fresh/"
+HEX_DEPLOY_DIR=$fresh job "2026-12-02 02:00" tick
+! started || fail "backed up before the time on the first day"
+[ "$(stat -c %a "$fresh/backup/request")" = 700 ] || fail "request/ not made for the page"
+HEX_DEPLOY_DIR=$fresh job "2026-12-02 03:30" tick
+started || fail "the first night after installing had no backup"
 
 # 2026-12-02 is a Wednesday (day 3). No schedule saved: daily at 03:30, as the old timer.
 job "2026-12-02 10:00" tick

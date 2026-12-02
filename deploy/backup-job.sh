@@ -22,11 +22,16 @@ usage() { echo "usage: sudo deploy/backup-job.sh --from-request | tick | started
 when=${HEX_NOW:-now} # tests set the clock
 start_backup() { ${HEX_BACKUP_START:-systemctl start --no-block hex703-backup.service}; }
 
-# deploy/backup/ and state/ root-owned: nobody else can swap state/ for a link
+# deploy/backup/ and state/ root-owned: nobody else can swap state/ for a link. Made here when
+# missing (also by compose, root-owned), with request/ for the page (HEX_UID, 700).
+[ -e "$deploy/backup" ] || [ -L "$deploy/backup" ] || install -d -m 755 -o "$owner" "$deploy/backup"
 [ "$(stat -c %u "$deploy/backup")" = "$(id -u "$owner")" ] && [ ! -L "$deploy/backup" ] ||
   { echo "deploy/backup must be a root-owned folder (docs/runbook.md, Backup)" >&2; exit 2; }
-[ ! -L "$dir" ] || { echo "deploy/backup/state is a link: refused" >&2; exit 2; }
+for d in "$dir" "$inbox"; do [ ! -L "$d" ] || { echo "$d is a link: refused" >&2; exit 2; }; done
 install -d -m 755 -o "$owner" "$dir"
+page_uid=$(conf HEX_UID 1000)
+[[ $page_uid =~ ^[0-9]+$ ]] || { echo "HEX_UID must be a number, got '$page_uid'" >&2; exit 2; }
+install -d -m 700 -o "$page_uid" "$inbox"
 
 write() { # write <file> <jq filter> [jq args]: whole or not at all, readable by the page
   local f=$1
@@ -75,7 +80,8 @@ case ${1:-} in
     [ -f "$dir/schedule.json" ] || save_schedule on 03:30 1234567 "$(backup_keep)"
     s=$(jq -c . "$dir/schedule.json")
     time=$(jq -r .time <<<"$s")
-    [ -f "$dir/last-day" ] || { mark_if_past "$time"; exit 0; } # first run: from the next time on
+    # first run: today's time counts if it is still ahead; if it has passed, from tomorrow on
+    [ -f "$dir/last-day" ] || { date -d "$when -1 day" +%F >"$dir/last-day"; mark_if_past "$time"; }
     [ "$(jq -r .on <<<"$s")" = true ] || exit 0
     [[ $(jq -r .days <<<"$s") == *"$(date -d "$when" +%u)"* ]] || exit 0
     [[ "$(date -d "$when" +%H:%M)" < "$time" ]] && exit 0

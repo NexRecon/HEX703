@@ -525,9 +525,10 @@ services:
       # one-click update (#172): only these two folders, never deploy/upgrade itself (docs/setup.md)
       - {type: bind, source: ./upgrade/request, target: /upgrade/request, bind: {create_host_path: false}}
       - {type: bind, source: ./upgrade/state, target: /upgrade/state, read_only: true, bind: {create_host_path: false}}
-      # the Backups tab (#282): the same two folders under deploy/backup
-      - {type: bind, source: ./backup/request, target: /backup/request, bind: {create_host_path: false}}
-      - {type: bind, source: ./backup/state, target: /backup/state, read_only: true, bind: {create_host_path: false}}
+      # the Backups tab (#282): the same two folders under deploy/backup. Created when missing
+      # (root's, so an update never stops this page); deploy/backup-job.sh hands request/ to HEX_UID
+      - {type: bind, source: ./backup/request, target: /backup/request}
+      - {type: bind, source: ./backup/state, target: /backup/state, read_only: true}
       - type: bind
         source: ./alerts
         target: /alerts

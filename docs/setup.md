@@ -122,8 +122,8 @@ destination is set.
 The LeakRadar key file must exist too (`settings` mounts it for its LeakRadar card); it may stay
 empty while LeakRadar is not used.
 The `deploy/upgrade/request` and `deploy/upgrade/state` folders must exist too (`settings` mounts
-them for its Upgrade tab), and so must `deploy/backup/request` and `deploy/backup/state` (its Backups tab,
-docs/runbook.md, Backup); the one-click update itself is switched on in docs/runbook.md, "One-click
+them for its Upgrade tab), `deploy/backup/request` and `deploy/backup/state` (its Backups tab, docs/runbook.md, Backup) are made
+when missing; the one-click update itself is switched on in docs/runbook.md, "One-click
 update from the settings page".
 
 ```bash
@@ -132,8 +132,6 @@ for f in alert_slack_webhooks alert_smtp_password; do [ -e deploy/secrets/$f ] |
 [ -e deploy/secrets/leakradar_token ] || install -m 600 /dev/null deploy/secrets/leakradar_token
 sudo install -d -m 755 -o root deploy/upgrade deploy/upgrade/state   # one-click update (#172): root's folders
 sudo install -d -m 700 -o "$USER" deploy/upgrade/request          # the only folder the settings page writes
-sudo install -d -m 755 -o root deploy/backup deploy/backup/state     # the Backups tab (#282): root's folders
-sudo install -d -m 700 -o "$USER" deploy/backup/request           # what the Backups tab writes
 cp deploy/alert-channels.env.example deploy/alerts/alert-channels.env
 ```
 

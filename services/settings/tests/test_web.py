@@ -1158,13 +1158,18 @@ def test_the_backups_tab_sets_the_schedule_and_backs_up_now(setup_server):
     assert "Last backup: done, 2025-12-02 00:30 UTC." in plain(page)
     assert "2 backups, 3.0 GB in all." in page and "etc" not in page
     assert "2026-12-02 00:30 UTC" in plain(page) and 'style="width:50.0%"' in page
-    backup_state(bk, "status.json", {"state": "running", "at": 1764635400})
+    backup_state(bk, "status.json", {"state": "running", "at": int(time.time()) - 60})
     page = call(port, "GET", "/backups", cookie=cookie)[2]
     assert "Backing up now." in page and 'action="/backups/now"' not in page
     request.unlink()
     call(port, "POST", "/backups/now", {"csrf": csrf}, cookie)  # a second one while running
     assert not request.exists()
     assert "A backup is already running." in call(port, "GET", "/backups", cookie=cookie)[2]
+    backup_state(bk, "status.json", {"state": "running", "at": 1764635400})  # cut off long ago
+    page = call(port, "GET", "/backups", cookie=cookie)[2]
+    assert "The last backup failed" in page and 'action="/backups/now"' in page
+    call(port, "POST", "/backups/now", {"csrf": csrf}, cookie)
+    assert request.read_text() == "now\n"
     backup_state(bk, "status.json", {"state": "failed", "at": 1764635400})
     assert "The last backup failed" in call(port, "GET", "/backups", cookie=cookie)[2]
     backup_state(bk, "schedule.json", {"on": False, "time": "x", "days": "9", "keep": "7"})
