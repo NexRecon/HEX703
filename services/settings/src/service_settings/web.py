@@ -1188,9 +1188,10 @@ aria-label="{tx("settings.setup.col.dest")}">
 <input type="hidden" name="service" value="{_e(name)}">
 <button class="btn-ghost">{tx("settings.setup.restart_one", name=name)}</button></form>"""
                        for name in sorted(cfg["containers"]))  # fmt: skip
-    body = f"""<main>{msg}<h1>{tx("settings.setup.title")}</h1>
-<p class="lead">{tx("settings.setup.help")}</p>
-<section class="card"><h2>{tx("settings.setup.channels")}</h2>
+    # #287: alert channels wide, with the bot and the test beside them; then LeakRadar, restarts
+    body = f"""<main class="wide">{msg}<div class="list-head top-head">
+<h1>{tx("settings.setup.title")}</h1></div><p class="lead">{tx("settings.setup.help")}</p>
+<div class="split"><section class="card"><h2>{tx("settings.setup.channels")}</h2>
 <p class="hint">{tx("settings.setup.channels_help")}</p>{problem}<div class="stack">{rows}</div>
 <form method="post" action="/setup/channel" class="add">{hidden}
 <div><label class="field" for="new-name">{tx("settings.setup.col.name")}</label>
@@ -1199,7 +1200,7 @@ aria-label="{tx("settings.setup.col.dest")}">
 <input id="new-dest" type="text" name="destinations" dir="ltr" required
 placeholder="telegram:-1001234567890, log:owner"></div>
 <button class="btn" name="op" value="save">{tx("settings.setup.add")}</button></form></section>
-<section class="card"><h2>{tx("settings.setup.bot")}</h2>
+<div class="col"><section class="card"><h2>{tx("settings.setup.bot")}</h2>
 <p class="hint">{tx("settings.setup.bot_help")}</p>
 <p><span class="status-pill {bot[0]}">{tx(bot[1])}</span></p>
 <form method="post" action="/setup/bot" class="add">{hidden}
@@ -1209,7 +1210,7 @@ placeholder="telegram:-1001234567890, log:owner"></div>
 <section class="card"><h2>{tx("settings.setup.test")}</h2>
 <p class="hint">{tx("settings.setup.test_help")}</p>
 <form method="post" action="/setup/test">{hidden}
-<button class="btn">{tx("settings.setup.test_send")}</button></form></section>
+<button class="btn">{tx("settings.setup.test_send")}</button></form></section></div></div>
 {leakradar_card(cfg.get("leakradar"), hidden, tx)}
 <section class="card"><h2>{tx("settings.setup.restart")}</h2>
 <p class="hint">{tx("settings.setup.restart_help")}</p><div class="row">{restarts}</div></section>

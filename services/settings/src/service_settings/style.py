@@ -170,6 +170,10 @@ font-weight:300;letter-spacing:-.03em;line-height:1.15;--c:var(--muted)}
 .facts{display:grid;grid-template-columns:max-content 1fr;gap:8px 20px;margin:0 0 14px}
 .facts dt{color:var(--muted);font-size:13px} .facts dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .pair>.card{min-width:0}
+.split{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px;margin-bottom:16px}
+.col{display:grid;gap:12px;align-content:start} .col>section.card+section.card,.split+section.card{margin-top:0}
+@media (max-width:900px){.split{grid-template-columns:1fr}}
+.col .add{grid-template-columns:1fr} .col .add .wide{grid-column:auto}
 """
 
 LOGO = """<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3 42 13.5v21L24 45 6 34.5v-21Z"
