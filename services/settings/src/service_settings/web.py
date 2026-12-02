@@ -992,42 +992,47 @@ def update_ready(st: dict) -> bool:
             and st.get("state") != "running")  # fmt: skip
 
 
-def upgrade_card(upgrade_dir: str, hidden: str, tx) -> str:
+def upgrade_card(upgrade_dir: str, hidden: str, tx) -> tuple[str, str]:
     """Check for updates and one-click update (#172). The page only writes a request; the
-    server's job does the upgrade, so this card shows what it reports."""
+    server's job does the upgrade, so this shows what it reports: the state as the page's
+    headline with its actions, and a card of the versions (#287)."""
     st = read_status(upgrade_dir)
     rows = "".join(
         f"<dt>{tx('settings.upgrade.' + k)}</dt><dd>{_e(st[k])}</dd>"
         for k in ("running", "release", "tested", "newest", "checked") if st.get(k)
     )  # fmt: skip
-    state, notes = st.get("state"), ""
-    step, result = st.get("step", ""), st.get("result", "")
-    key = {"running": "settings.upgrade.state.running", "failed": "settings.upgrade.state.failed",
-           "done": "settings.upgrade.state.done"}.get(state)  # fmt: skip
-    if key:
-        kind = "err" if state == "failed" else "msg"
-        notes += f'<p class="{kind}">{tx(key, step=step, result=result)}</p>'
+    state, step, result = st.get("state"), st.get("step", ""), st.get("result", "")
     newest, tested = _version(st.get("newest")) or (), _version(st.get("tested"))
+    hints, action = [], ""
     if not st.get("running"):
-        notes += f"<p>{tx('settings.upgrade.unchecked')}</p>"
+        cls, line = "unknown", tx("settings.upgrade.unchecked")
     elif update_ready(st):
-        ready = tx("settings.upgrade.ready", release=st["release"], version=st.get("tested") or "?")
-        notes += f"""<p class="msg">{ready}</p>
-<form method="post" action="/upgrade/run">{hidden}
+        cls = "new"
+        line = tx("settings.upgrade.ready", release=st["release"], version=st.get("tested") or "?")
+        action = f"""<form method="post" action="/upgrade/run">{hidden}
 <button class="btn">{tx("settings.upgrade.update_now", release=st["release"])}</button></form>"""
-    elif tested and newest > max(tested, _version(st["running"]) or ()):
-        notes += f'<p class="hint">{tx("settings.upgrade.untested", version=st["newest"])}</p>'
-    elif state != "running":
-        key = "up_to_date" if st.get("release") else "no_release"
-        notes += f"<p>{tx('settings.upgrade.' + key)}</p>"
-    check = (
-        ""
-        if state == "running"
-        else f"""<form method="post" action="/upgrade/check">{hidden}
-<button class="btn">{tx("settings.upgrade.check")}</button></form>"""
-    )
-    return f"""<section class="card"><h2>{tx("settings.upgrade.title")}</h2>
-<p class="hint">{tx("settings.upgrade.help")}</p><dl>{rows}</dl>{notes}{check}</section>"""
+    else:
+        cls = "good" if st.get("release") else "unknown"
+        known = st.get("release")
+        line = tx("settings.upgrade.up_to_date" if known else "settings.upgrade.no_release")
+        if tested and newest > max(tested, _version(st["running"]) or ()):
+            hints.append(tx("settings.upgrade.untested", version=st["newest"]))
+    if state == "running":  # nothing to start while it runs
+        cls, line, hints, action = "run", tx("settings.upgrade.state.running", step=step), [], ""
+    elif state == "failed":
+        hints.insert(0, line)
+        cls, line = "bad", tx("settings.upgrade.state.failed", step=step, result=result)
+    elif state == "done":
+        hints.append(tx("settings.upgrade.state.done", step=step, result=result))
+    if state != "running":
+        action += f"""<form method="post" action="/upgrade/check">{hidden}
+<button class="{"btn-ghost" if action else "btn"}">{tx("settings.upgrade.check")}</button></form>"""
+    notes = "".join(f'<p class="hint">{h}</p>' for h in hints)
+    head = f"""<div class="page-head"><div><p class="headline {cls}">{line}</p>{notes}</div>
+<div class="row">{action}</div></div>"""
+    versions = f"""<section class="card"><h2>{tx("settings.upgrade.title")}</h2>
+<dl class="facts">{rows}</dl><p class="hint">{tx("settings.upgrade.help")}</p></section>"""
+    return head, versions
 
 
 def upgrade_page(app: App, s: dict, lang: str) -> str:
@@ -1036,9 +1041,10 @@ def upgrade_page(app: App, s: dict, lang: str) -> str:
     def tx(key: str, **kw) -> str:
         return _e(t(key, lang, **kw))
 
-    body = f"""<main>{_flash(s)}<h1>{tx("settings.tab.upgrade")}</h1>
-{upgrade_card(cfg["upgrade"], hidden, tx) if cfg.get("upgrade") else ""}
-{inventory_card(cfg.get("state"), s, hidden, tx)}</main>"""
+    head, versions = upgrade_card(cfg["upgrade"], hidden, tx) if cfg.get("upgrade") else ("", "")
+    body = f"""<main class="wide">{_flash(s)}<div class="list-head top-head">
+<h1>{tx("settings.tab.upgrade")}</h1></div>{head}
+<div class="pair">{versions}{inventory_card(cfg.get("state"), s, hidden, tx)}</div></main>"""
     return page(lang, t("settings.title", lang), body, s, "/upgrade")
 
 

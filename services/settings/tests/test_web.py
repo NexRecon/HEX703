@@ -1121,6 +1121,7 @@ def test_the_upgrade_tab_checks_and_starts_a_signed_release(setup_server, monkey
     cookie, _, _ = sign_in(port, ADMIN)
     page = call(port, "GET", "/upgrade", cookie=cookie)[2]
     assert 'href="/upgrade"' in page and "Not checked yet" in page and "Upgrade check" in page
+    assert 'class="headline unknown">Not checked yet' in page  # #287: the state is the headline
     assert "Upgrade check" not in call(port, "GET", "/setup", cookie=cookie)[2]  # moved here
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     call(port, "POST", "/upgrade/check", {"csrf": csrf}, cookie)
@@ -1130,6 +1131,7 @@ def test_the_upgrade_tab_checks_and_starts_a_signed_release(setup_server, monkey
     page = call(port, "GET", "/upgrade", cookie=cookie)[2]
     assert "OpenCTI 7.2.0 is out, but no HEX703 release uses it yet" in page
     assert 'action="/upgrade/run"' not in page and "2026.12.01" in page
+    assert 'class="headline good">Up to date.' in page  # nothing to install; the news is a hint
     status(up, running="7.2.0", tested="7.1.0", newest="7.2.0", state="idle", ready=False,
            release="2026.12.01", checked="<b>now</b>")  # fmt: skip
     page = call(port, "GET", "/upgrade", cookie=cookie)[2]
@@ -1139,6 +1141,9 @@ def test_the_upgrade_tab_checks_and_starts_a_signed_release(setup_server, monkey
     page = call(port, "GET", "/upgrade", cookie=cookie)[2]  # the same OpenCTI (#228)
     assert "Update ready: HEX703 release 2026.12.02.2, with OpenCTI 7.1.0" in page
     assert "Update now to release 2026.12.02.2" in page
+    head = page.split('class="page-head"')[1].split('class="pair"')[0]
+    assert 'class="headline new"' in head
+    assert head.index("/upgrade/run") < head.index("/upgrade/check")
     with caplog.at_level("INFO"):
         call(port, "POST", "/upgrade/run", {"csrf": csrf}, cookie)
     assert (up / "request" / "request").read_text() == "upgrade 2026.12.02.2\n"
@@ -1266,7 +1271,7 @@ def test_the_upgrade_tab_shows_a_running_or_failed_update_and_refuses_a_second(s
            release="2026.12.02")  # fmt: skip
     page = call(port, "GET", "/upgrade", cookie=cookie)[2]
     assert "Updating now: back up." in page and 'action="/upgrade/run"' not in page
-    assert 'action="/upgrade/check"' not in page
+    assert 'action="/upgrade/check"' not in page and 'class="headline run"' in page
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     call(port, "POST", "/upgrade/run", {"csrf": csrf}, cookie)
     assert not (up / "request" / "request").exists()
@@ -1276,6 +1281,7 @@ def test_the_upgrade_tab_shows_a_running_or_failed_update_and_refuses_a_second(s
            ready=False)  # fmt: skip
     page = call(port, "GET", "/upgrade", cookie=cookie)[2]
     assert "The last update stopped at: build our images." in page and "Up to date." in page
+    assert 'class="headline bad">The last update stopped' in page
 
 
 @pytest.mark.parametrize("st", [

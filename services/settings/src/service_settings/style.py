@@ -164,8 +164,11 @@ fieldset{border:0;padding:0;margin:0;min-width:0} fieldset legend{margin-bottom:
 .page-head form{margin:0;flex:none} @media (max-width:640px){.page-head{flex-direction:column}}
 .headline{display:flex;align-items:center;gap:14px;margin:0 0 6px;font-size:clamp(26px,3.5vw,38px);
 font-weight:300;letter-spacing:-.03em;line-height:1.15;--c:var(--muted)}
-.headline::before{content:"";flex:none;width:12px;height:12px;border-radius:50%;background:var(--c);box-shadow:0 0 12px var(--c)}
-.headline.good{--c:var(--ok)} .headline.bad{--c:var(--danger)} .headline.run{--c:var(--warn)}
+.headline::before{content:"";flex:none;align-self:flex-start;margin-top:.4em;width:12px;height:12px;border-radius:50%;background:var(--c);box-shadow:0 0 12px var(--c)}
+.headline.good{--c:var(--ok)} .headline.bad{--c:var(--danger)} .headline.run{--c:var(--warn)} .headline.new{--c:var(--sev-medium)}
+.page-head .row{flex:none;align-items:center} .page-head .btn-ghost{padding:10px 18px}
+.facts{display:grid;grid-template-columns:max-content 1fr;gap:8px 20px;margin:0 0 14px}
+.facts dt{color:var(--muted);font-size:13px} .facts dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .pair>.card{min-width:0}
 """
 
