@@ -285,6 +285,7 @@
   "settings.search.query": "الكلمة المراد البحث عنها",
   "settings.search.submit": "بحث",
   "settings.search.total": "{n} منشورًا في الويب المظلم تذكر {q}؛ الأحدث {shown} أدناه.",
+  "settings.search.start": "ابحث في فهرس الويب المظلم لدى LeakRadar.",
   "settings.search.none": "لا توجد منشورات في الويب المظلم تذكر {q}.",
   "settings.search.nothing_to_save": "لا شيء للحفظ: لا توجد منشورات في الويب المظلم تذكر هذه الكلمة.",
   "settings.search.full_post": "المنشور كاملًا",

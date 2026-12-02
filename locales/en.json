@@ -285,6 +285,7 @@
   "settings.search.query": "Word to search for",
   "settings.search.submit": "Search",
   "settings.search.total": "{n} dark web posts mention {q}; the newest {shown} are below.",
+  "settings.search.start": "Search LeakRadar's dark web index.",
   "settings.search.none": "No dark web posts mention {q}.",
   "settings.search.nothing_to_save": "Nothing to save: no dark web posts mention that word.",
   "settings.search.full_post": "Full post",
