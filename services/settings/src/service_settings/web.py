@@ -156,9 +156,18 @@ def page(lang: str, title: str, body: str, s: dict | None = None, tab: str = "",
     if s:
         mine = s.get("roles") or ()
         tabs = TABS + tuple(x for x in ADMIN_TABS if TAB_ROLE.get(x[0], "admin") in mine)
-        nav = '<nav class="tabs">' + "".join(
-            f'<a href="{p}"{' class="on" aria-current="page"' if p == tab else ""}>'
-            f"{_e(t(key, lang))}</a>" for p, key in tabs) + "</nav>"  # fmt: skip
+
+        def pill(group) -> str:  # the pages people use, then the admin ones (#186)
+            links = "".join(f'<a href="{p}"{' class="on" aria-current="page"' if p == tab else ""}>'
+                            f"{_e(t(key, lang))}</a>" for p, key in group)  # fmt: skip
+            return f'<div class="pill">{links}</div>' if links else ""
+
+        nav = (
+            '<nav class="tabs">'
+            + pill(x for x in tabs if x in TABS or x[0] in TAB_ROLE)
+            + pill(x for x in tabs if x not in TABS and x[0] not in TAB_ROLE)
+            + "</nav>"
+        )
         side += (f'<span>{_e(s["name"])}</span><form method="post" action="/logout">'
                  f'<input type="hidden" name="csrf" value="{_e(s["csrf"])}">'
                  f'<button class="btn-ghost">{_e(t("settings.sign_out", lang))}</button>'
@@ -385,7 +394,8 @@ def _parts(parts: dict, keys: set, lang: str, stale: bool) -> str:
 def health_page(s: dict, lang: str, state: dict | None, now: float, still: bool = False) -> str:
     reload, keep = (0, "&amp;still=1") if still else (REFRESH, "")
     to, key = ("/health", "start") if still else ("/health?still=1", "stop")
-    link = f'<a class="reload" href="{to}">{_e(t("dash.refresh." + key, lang))}</a>'
+    live = "" if still else " live"  # the tag pulses while the tab loads itself again
+    link = f'<a class="reload tag{live}" href="{to}">{_e(t("dash.refresh." + key, lang))}</a>'
 
     def body_of(content: str) -> str:
         return f"""<main class="wide"><div class="list-head top-head"><h1>
@@ -455,12 +465,12 @@ def health_page(s: dict, lang: str, state: dict | None, now: float, still: bool 
     charts = _optional(dashboard.charts, history, parts, now, lang, stale)
     usage = _optional(dashboard.usage, parts, lang, stale)
     listed = _optional(_parts, parts, keys, lang, stale)
-    content = f"""{hero}{head}{gauges}{tiles}
+    content = f"""{hero}{head}{gauges}{tiles}<div class="pair">
 <section class="card"><h2>{_e(t("settings.health.open", lang))}</h2>
 {'<ul class="events">' + "".join(rows) + "</ul>" if rows else none_open}</section>
-{week}{charts}{usage}
 <section class="card"><h2>{_e(t("settings.health.recovered", lang))}</h2>
-{'<ul class="events">' + "".join(gone) + "</ul>" if gone else none_gone}</section>
+{'<ul class="events">' + "".join(gone) + "</ul>" if gone else none_gone}</section></div>
+{week}{charts}{usage}
 <h2 class="after">{_e(t("dash.details", lang))}</h2>
 <div class="statuses">{"".join(cards)}</div>{listed}"""
     return page(lang, t("settings.title", lang), body_of(content), s, "/health", reload, keep)

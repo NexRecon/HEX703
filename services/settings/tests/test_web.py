@@ -202,6 +202,19 @@ def test_health_is_the_first_tab_and_the_first_page(server):
     assert call(port, "GET", "/")[0] == 200  # not signed in: the sign-in form
 
 
+def test_the_nav_puts_the_admin_tabs_in_their_own_group():
+    def groups(roles):
+        s = {"name": "n", "csrf": "c", "roles": frozenset(roles)}
+        nav = re.findall(r'<nav class="tabs">(.*?)</nav>', web.page("en", "t", "", s, "/health"))[0]
+        pills = re.findall(r'class="pill">(.*?)</div>', nav)
+        return [re.findall(r'href="(/\w+)"', g) for g in pills]
+
+    admin = {"admin", "search", "reveal"}
+    assert groups(admin) == [["/health", "/watchlist", "/search", "/logins"],
+                             ["/backups", "/upgrade", "/setup"]]  # fmt: skip
+    assert groups({"search"}) == [["/health", "/watchlist", "/search"]]  # no empty admin group
+
+
 def test_sessions_expire(server):
     port, _, _, clock = server
     cookie, _, _ = sign_in(port)
@@ -484,12 +497,14 @@ def test_health_tab_has_every_part_of_the_dashboard(tmp_path):
     parts = {"containers": [{"name": "hex703-x-1", "state": "running", "status": "Up", "cpu": 1.0,
                              "mem": 5}], "connectors": [], "disk": 1.0}  # fmt: skip
     body = health_body(tmp_path, {"checked": 990.0, "parts": parts})
-    order = ['class="hero ', 'class="gauges"', 'class="tiles"', "Open problems", "Last 7 days",
-             "Last 24 hours", 'class="charts"', 'class="pair"', "Recent recoveries",
+    order = ['class="hero ', 'class="gauges"', 'class="tiles"', 'class="pair"', "Open problems",
+             "Recent recoveries", "Last 7 days", "Last 24 hours", 'class="charts"',
              "Details", 'class="statuses"']  # fmt: skip
     body = body.split("</style>")[1]
     places = [body.index(x) for x in order]
     assert places == sorted(places)
+    usage = body.rindex('class="pair"')  # the second pair: memory and CPU per container
+    assert body.count('class="pair"') == 2 and places[-3] < usage < places[-2]
     assert body.count("card gauge") == 3 and body.count("card tile") == 4
     assert body.count("card chart") == 4 and body.count('class="strip"') == 7
 
