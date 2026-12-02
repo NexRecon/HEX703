@@ -1111,11 +1111,14 @@ def test_a_broken_snapshot_file_does_not_break_the_upgrade_page(setup_server):
     assert status == 200 and "No snapshot saved yet." in page
 
 
+SHA_A, SHA_B = "a" * 40, "b" * 40  # commits on main (#294)
+
+
 def status(upgrade_dir, **st):
     (upgrade_dir / "state" / "status.json").write_text(json.dumps(st))
 
 
-def test_the_upgrade_tab_checks_and_starts_a_signed_release(setup_server, monkeypatch, caplog):
+def test_the_upgrade_tab_checks_and_starts_an_update_to_main(setup_server, monkeypatch, caplog):
     port, chans, _, _ = setup_server
     up = chans.parent / "upgrade"
     taken = []
@@ -1131,31 +1134,33 @@ def test_the_upgrade_tab_checks_and_starts_a_signed_release(setup_server, monkey
     call(port, "POST", "/upgrade/check", {"csrf": csrf}, cookie)
     assert (up / "request" / "request").read_text() == "check\n"
     status(up, running="7.1.0", tested="7.1.0", newest="7.2.0", state="idle", ready=False,
-           release="2026.12.01")  # fmt: skip
+           release=SHA_A)  # fmt: skip
     page = call(port, "GET", "/upgrade", cookie=cookie)[2]
-    assert "OpenCTI 7.2.0 is out, but no HEX703 release uses it yet" in page
-    assert 'action="/upgrade/run"' not in page and "2026.12.01" in page
-    assert 'class="headline good">Up to date.' in page  # nothing to install; the news is a hint
+    assert 'action="/upgrade/run"' not in page and f"{SHA_A[:12]}<" in page
+    # #294: a newer OpenCTI that HEX703 does not use yet is flagged, not "up to date"
+    assert 'class="headline run">OpenCTI 7.2.0 is out; HEX703 does not use it yet.' in page
+    assert "Up to date." not in page and "merged into main first" in page
     status(up, running="7.2.0", tested="7.1.0", newest="7.2.0", state="idle", ready=False,
-           release="2026.12.01", checked="<b>now</b>")  # fmt: skip
+           release=SHA_A, checked="<b>now</b>")  # fmt: skip
     page = call(port, "GET", "/upgrade", cookie=cookie)[2]
     assert "is out" not in page and "&lt;b&gt;now" in page  # 7.2.0 runs already; escaped
+    assert 'class="headline good">Up to date.' in page
     status(up, running="7.1.0", tested="7.1.0", newest="7.3.0", state="idle", ready=True,
-           release="2026.12.02.2")  # fmt: skip
+           release=SHA_B)  # fmt: skip
     page = call(port, "GET", "/upgrade", cookie=cookie)[2]  # the same OpenCTI (#228)
-    assert "Update ready: HEX703 release 2026.12.02.2, with OpenCTI 7.1.0" in page
-    assert "Update now to release 2026.12.02.2" in page
+    assert f"Update ready: HEX703 {SHA_B[:12]}, with OpenCTI 7.1.0" in page
+    assert f"Update now to {SHA_B[:12]}<" in page
     head = page.split('class="page-head"')[1].split('class="pair"')[0]
     assert 'class="headline new"' in head
     assert head.index("/upgrade/run") < head.index("/upgrade/check")
     with caplog.at_level("INFO"):
         call(port, "POST", "/upgrade/run", {"csrf": csrf}, cookie)
-    assert (up / "request" / "request").read_text() == "upgrade 2026.12.02.2\n"
+    assert (up / "request" / "request").read_text() == f"upgrade {SHA_B}\n"
     assert (
         taken == [1]
         and json.loads((chans.parent / "inventory.json").read_text())["version"] == "7.1.0"
     )
-    assert "update to release 2026.12.02.2 requested (snapshot saved)" in caplog.text
+    assert f"update to {SHA_B} requested (snapshot saved)" in caplog.text
     call(port, "POST", "/upgrade/run", {"csrf": csrf}, cookie)  # a snapshot for 7.1.0 exists: kept
     assert taken == [1] and "requested (snapshot kept)" in caplog.text
 
@@ -1272,16 +1277,16 @@ def test_the_upgrade_tab_shows_a_running_or_failed_update_and_refuses_a_second(s
     up = chans.parent / "upgrade"
     cookie, _, _ = sign_in(port, ADMIN)
     status(up, running="7.1.0", tested="7.2.0", state="running", step="back up", ready=True,
-           release="2026.12.02")  # fmt: skip
+           release=SHA_A)  # fmt: skip
     page = call(port, "GET", "/upgrade", cookie=cookie)[2]
     assert "Updating now: back up." in page and 'action="/upgrade/run"' not in page
     assert 'action="/upgrade/check"' not in page and 'class="headline run"' in page
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     call(port, "POST", "/upgrade/run", {"csrf": csrf}, cookie)
     assert not (up / "request" / "request").exists()
-    assert "No signed release is ready" in call(port, "GET", "/upgrade", cookie=cookie)[2]
+    assert "No newer HEX703 code is ready" in call(port, "GET", "/upgrade", cookie=cookie)[2]
     status(up, running="7.2.0", tested="7.2.0", state="failed", step="build our images",
-           result="see deploy/upgrade/state/upgrade.log", release="2026.12.02",
+           result="see deploy/upgrade/state/upgrade.log", release=SHA_A,
            ready=False)  # fmt: skip
     page = call(port, "GET", "/upgrade", cookie=cookie)[2]
     assert "The last update stopped at: build our images." in page and "Up to date." in page
@@ -1291,10 +1296,12 @@ def test_the_upgrade_tab_shows_a_running_or_failed_update_and_refuses_a_second(s
 @pytest.mark.parametrize("st", [
     {"tested": "7.2.0"},  # written before #228
     {"tested": "7.2.0", "release": "", "ready": False},
-    {"tested": "7.2.0", "release": "2026.12.02", "ready": "true"},
-    {"tested": "7.2.0", "release": "2026.12.02\nupgrade 2026.12.01", "ready": True},
-    {"tested": "7.2.0", "release": "7.2.0", "ready": True},
-    {"tested": "7.2.0", "release": ["2026.12.02"], "ready": True},
+    {"tested": "7.2.0", "release": SHA_A, "ready": "true"},
+    {"tested": "7.2.0", "release": f"{SHA_A}\nupgrade {SHA_B}", "ready": True},
+    {"tested": "7.2.0", "release": "2026.12.02", "ready": True},  # a release name from before #294
+    {"tested": "7.2.0", "release": SHA_A.upper(), "ready": True},
+    {"tested": "7.2.0", "release": SHA_A[:12], "ready": True},
+    {"tested": "7.2.0", "release": [SHA_A], "ready": True},
 ])  # fmt: skip
 def test_the_upgrade_tab_offers_nothing_the_server_did_not_name_a_ready_release(setup_server, st):
     port, chans, _, _ = setup_server
@@ -1303,7 +1310,7 @@ def test_the_upgrade_tab_offers_nothing_the_server_did_not_name_a_ready_release(
     cookie, _, _ = sign_in(port, ADMIN)
     code, _, page = call(port, "GET", "/upgrade", cookie=cookie)
     assert code == 200 and 'action="/upgrade/run"' not in page
-    assert ("No signed HEX703 release yet" in page) == (not st.get("release"))
+    assert ("newest code is not known yet" in page) == (not st.get("release"))
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     call(port, "POST", "/upgrade/run", {"csrf": csrf}, cookie)
     assert not (up / "request" / "request").exists()
@@ -1312,7 +1319,7 @@ def test_the_upgrade_tab_offers_nothing_the_server_did_not_name_a_ready_release(
 def test_analysts_cannot_see_or_use_the_upgrade_tab(setup_server):
     port, chans, _, _ = setup_server
     status(chans.parent / "upgrade", running="7.1.0", tested="7.2.0", state="idle", ready=True,
-           release="2026.12.02")  # fmt: skip
+           release=SHA_A)  # fmt: skip
     cookie, csrf, _ = sign_in(port)
     assert call(port, "GET", "/upgrade", cookie=cookie)[0] == 404
     for path in ("/upgrade/check", "/upgrade/run"):

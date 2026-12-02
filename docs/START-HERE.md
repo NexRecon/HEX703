@@ -34,7 +34,7 @@ real Health monitoring (#185).
 - **LeakRadar points are money.** Unlocks spend them within the daily cap, after a confirm step
   (#187); a restore sets the cap back to 0 (#218). Changing the cap needs the owner's OK. Only `services/settings/src/service_settings/unlock.py` may spend.
 - **A restore replaces all data.** Only with the owner's OK for that restore (below).
-- **A one-click update runs a signed release as root** on the server (D14, #192): review `deploy/**` with care, above all before signing.
+- **A one-click update runs `main` as root** on the server (D16, #192): review `deploy/**` with care before it is merged.
 - **Stored leak data holds real passwords** (D13). Never paste it, logs or screenshots anywhere.
 - **Real secrets** are in `deploy/secrets/` (gitignored). Never open, print or commit them.
 - API keys come from the repo owner, handed over by hand, never in chat, issues or PRs.

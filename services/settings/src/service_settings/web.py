@@ -953,7 +953,7 @@ def _version(v) -> tuple | None:
     )
 
 
-RELEASE = re.compile(r"20[0-9]{2}\.[0-9]{2}\.[0-9]{2}(\.[0-9]{1,3})?")  # as deploy/upgrade.sh
+RELEASE = re.compile(r"[0-9a-f]{40}")  # main's commit, as deploy/upgrade.sh (#294)
 VERSION = re.compile(r"[0-9]{1,4}\.[0-9]{1,8}\.[0-9]{1,8}")
 
 
@@ -969,7 +969,7 @@ def read_status(job_dir: str, name: str = "status.json", kind: type = dict):
 
 
 def write_request(job_dir: str, line: str, missing: str = "settings.upgrade.no_folder") -> None:
-    """Ask a server job: deploy/upgrade.sh ("check" or "upgrade <release>") or
+    """Ask a server job: deploy/upgrade.sh ("check" or "upgrade <commit>") or
     deploy/backup-job.sh ("now" or "schedule ..."). `missing`: the message when it cannot."""
     folder = os.path.join(job_dir, "request")
     try:
@@ -986,7 +986,7 @@ def write_request(job_dir: str, line: str, missing: str = "settings.upgrade.no_f
 
 
 def update_ready(st: dict) -> bool:
-    """The server offers a signed release (#228) that is not installed; it checks again itself."""
+    """The server offers main's newest commit (#294), not installed; it checks again itself."""
     name = st.get("release")
     return (st.get("ready") is True and isinstance(name, str) and bool(RELEASE.fullmatch(name))
             and st.get("state") != "running")  # fmt: skip
@@ -997,8 +997,9 @@ def upgrade_card(upgrade_dir: str, hidden: str, tx) -> tuple[str, str]:
     server's job does the upgrade, so this shows what it reports: the state as the page's
     headline with its actions, and a card of the versions (#287)."""
     st = read_status(upgrade_dir)
+    short = st["release"][:12] if isinstance(st.get("release"), str) else ""  # a commit, shortened
     rows = "".join(
-        f"<dt>{tx('settings.upgrade.' + k)}</dt><dd>{_e(st[k])}</dd>"
+        f"<dt>{tx('settings.upgrade.' + k)}</dt><dd>{_e(short if k == 'release' else st[k])}</dd>"
         for k in ("running", "release", "tested", "newest", "checked") if st.get(k)
     )  # fmt: skip
     state, step, result = st.get("state"), st.get("step", ""), st.get("result", "")
@@ -1008,15 +1009,16 @@ def upgrade_card(upgrade_dir: str, hidden: str, tx) -> tuple[str, str]:
         cls, line = "unknown", tx("settings.upgrade.unchecked")
     elif update_ready(st):
         cls = "new"
-        line = tx("settings.upgrade.ready", release=st["release"], version=st.get("tested") or "?")
+        line = tx("settings.upgrade.ready", release=short, version=st.get("tested") or "?")
         action = f"""<form method="post" action="/upgrade/run">{hidden}
-<button class="btn">{tx("settings.upgrade.update_now", release=st["release"])}</button></form>"""
+<button class="btn">{tx("settings.upgrade.update_now", release=short)}</button></form>"""
     else:
         cls = "good" if st.get("release") else "unknown"
         known = st.get("release")
         line = tx("settings.upgrade.up_to_date" if known else "settings.upgrade.no_release")
-        if tested and newest > max(tested, _version(st["running"]) or ()):
-            hints.append(tx("settings.upgrade.untested", version=st["newest"]))
+        if tested and newest > max(tested, _version(st["running"]) or ()):  # flagged (#294)
+            cls, line = "run", tx("settings.upgrade.behind", version=st["newest"])
+            hints.append(tx("settings.upgrade.untested"))
     if state == "running":  # nothing to start while it runs
         cls, line, hints, action = "run", tx("settings.upgrade.state.running", step=step), [], ""
     elif state == "failed":
@@ -1725,8 +1727,8 @@ def handler(app: App):
                     )  # none for this version yet
                     note = "saved"
                 write_request(cfg["upgrade"], f"upgrade {st['release']}")
-                done = t("settings.upgrade.done.run", lang, release=st["release"])
-                return done, f"update to release {st['release']} requested (snapshot {note})"
+                done = t("settings.upgrade.done.run", lang, release=st["release"][:12])
+                return done, f"update to {st['release']} requested (snapshot {note})"
             if path == "/backups/now" and cfg.get("backup"):
                 st = read_status(cfg["backup"])
                 at = st.get("at") if isinstance(st.get("at"), int) else 0
