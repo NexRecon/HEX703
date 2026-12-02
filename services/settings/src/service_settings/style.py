@@ -172,7 +172,7 @@ font-weight:300;letter-spacing:-.03em;line-height:1.15;--c:var(--muted)}
 .pair>.card{min-width:0}
 .split{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px;margin-bottom:16px}
 .col{display:grid;gap:12px;align-content:start} .col>section.card+section.card,.split+section.card{margin-top:0}
-@media (max-width:900px){.split{grid-template-columns:1fr}}
+@media (max-width:1100px){.split{grid-template-columns:1fr}}
 .col .add{grid-template-columns:1fr} .col .add .wide{grid-column:auto}
 """
 

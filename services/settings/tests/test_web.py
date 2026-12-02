@@ -703,7 +703,7 @@ def test_an_admin_sets_channels_replaces_the_bot_and_restarts(setup_server, capl
     csrf = re.search(r'name="csrf" value="([^"]+)"', home).group(1)
     assert 'href="/setup"' in home and "owner" in home  # channel toggles come from the file
     page = call(port, "GET", "/setup", cookie=cookie)[2]  # #287: channels wide, bot and test beside
-    split = page.split('class="split"')[1].split("</div></div>")[0]
+    split = page.split('class="split"')[1].split("<h2>Restart</h2>")[0]
     assert "Alert channels" in split.split('class="col"')[0]
     assert "Alert bot" in split.split('class="col"')[1] and "Test message" in split
 
