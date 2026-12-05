@@ -51,6 +51,13 @@ done
 # Servers answer on a network of their own with no way out, asked from a second container:
 # one that listens only on 127.0.0.1 inside (SETTINGS_HOST dropped) fails here (#249).
 docker network create --internal "$net" >/dev/null
+# Any HTTP reply is an answer: settings refuses host names it does not know (#253) with one.
+answers='
+import sys, urllib.error, urllib.request
+try:
+    urllib.request.urlopen(sys.argv[1], timeout=5)
+except urllib.error.HTTPError:
+    pass'
 for s in $services; do
   image=$(jq -r --arg s "$s" '.services[$s].image' <<<"$model")
   port=$(jq -r --arg s "$s" '.services[$s].ports[0].target // empty' <<<"$model")
@@ -64,7 +71,7 @@ for s in $services; do
   if [ -n "$port" ]; then # a server: it must answer, from outside its container
     for _ in {1..30}; do
       if docker run --rm --pull never --network "$net" --entrypoint python "$image" \
-        -c "import urllib.request as u; u.urlopen('http://probe-me:$port/', timeout=5)" &>/dev/null; then
+        -c "$answers" "http://probe-me:$port/" &>/dev/null; then
         result=ok
         break
       fi
