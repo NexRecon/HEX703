@@ -23,6 +23,9 @@ services=$(jq -r "$ours | .key" <<<"$model")
 built=$(jq -r '.services[].build.dockerfile // empty' <<<"$model" | sort)
 unused=$(git ls-files '*Dockerfile*' ':!*.dockerignore' | sort | comm -23 - <(echo "$built"))
 [ -z "$unused" ] || { echo "FAIL: no compose service builds $unused" >&2; exit 1; }
+# Two services that build one image name race on a new version: "already exists" (#319).
+twice=$(jq -r '[.services[] | select(.build) | .image] | group_by(.) | map(select(length > 1)[0])[]' <<<"$model")
+[ -z "$twice" ] || { echo "FAIL: more than one service builds $twice; give each its own image name" >&2; exit 1; }
 
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env.example --profile '*' build
 

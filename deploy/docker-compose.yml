@@ -445,7 +445,7 @@ services:
     networks: [dockerapi] # only the monitor can reach it
 
   monitor: # our service (services/alerting, health.py): stack health -> alerts (#21)
-    image: hex703/service-alerting:${OPENCTI_VERSION:?} # the alerting image, other command
+    image: hex703/service-monitor:${OPENCTI_VERSION:?} # alerting's Dockerfile, another command; its own name: two builds of one name in parallel fail (#319)
     build:
       context: ..
       dockerfile: services/alerting/Dockerfile
