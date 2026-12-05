@@ -8,10 +8,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends fonts-noto-core
 FROM ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 AS uv
 
 FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
-# OpenSSL from Debian's security updates: the base image still carries 3.5.9 (#313).
-# Remove when the pinned base itself has this version or newer.
+# OpenSSL from Debian's security updates: the base image still carries 3.5.9 (#313). Debian's
+# newest, at least 3.5.10 (#321): an exact version vanishes from the archive with the next one.
+# Remove when the pinned base itself has 3.5.10 or newer.
 RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade \
-      openssl=3.5.10-1~deb13u1 libssl3t64=3.5.10-1~deb13u1 openssl-provider-legacy=3.5.10-1~deb13u1 \
+      openssl libssl3t64 openssl-provider-legacy \
+    && for p in openssl libssl3t64 openssl-provider-legacy; do \
+         dpkg --compare-versions "$(dpkg-query -W -f='${Version}' "$p")" ge 3.5.10-1~deb13u1 \
+           || { echo "$p is older than 3.5.10-1~deb13u1" >&2; exit 1; }; \
+       done \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=uv /uv /usr/local/bin/uv
 COPY --from=fonts /usr/share/fonts/truetype/noto/NotoSans-Regular.ttf /usr/share/fonts/truetype/noto/NotoSans-Bold.ttf /usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf /usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf /usr/share/fonts/truetype/noto/
