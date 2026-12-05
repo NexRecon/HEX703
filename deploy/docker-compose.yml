@@ -467,6 +467,7 @@ services:
       - MONITOR_INTERVAL_SECONDS=${MONITOR_INTERVAL_SECONDS:?}
       - MONITOR_FAILS_BEFORE_ALERT=${MONITOR_FAILS_BEFORE_ALERT:?}
       - MONITOR_QUEUE_MAX=${MONITOR_QUEUE_MAX:?}
+      - MONITOR_RUN_MAX_HOURS=${MONITOR_RUN_MAX_HOURS:-12} # a connector run in progress this long, nothing queued: alert (#307); 0 off
       - MONITOR_DISK_MAX_PERCENT=${MONITOR_DISK_MAX_PERCENT:?}
       - MONITOR_BACKUP_MAX_HOURS=${MONITOR_BACKUP_MAX_HOURS:-26} # 0: backups are not watched (#250)
       - MONITOR_OUTBOX_FILE=/alerting/outbox.json # alerts not sent yet: counted, never shown

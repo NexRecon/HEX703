@@ -154,7 +154,7 @@ class Waiting:
 
 GROUPS = {  # group of the Health tab -> the keys that make it bad
     "containers": ("docker", "container:"),
-    "connectors": ("opencti", "connector:"),
+    "connectors": ("opencti", "connector:", "run:"),
     "queues": ("opencti", "queue:"),
     "elastic": ("elastic",),  # also elastic:status
     "disk": ("elastic", "elastic:disk"),

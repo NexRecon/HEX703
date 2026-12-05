@@ -455,6 +455,17 @@ def test_health_tab_lists_every_container_and_connector(tmp_path):
     ]
 
 
+def test_a_stuck_connector_run_marks_its_tile_and_the_connectors_group(tmp_path):  # #307
+    body = health_body(
+        tmp_path, {"checked": 990.0, "parts": PARTS, "problems": [problem("run:KEV")]}
+    )
+    assert ("bad", "KEV", "0 messages waiting", "Problem") in health_rows(body)
+    assert (
+        '<div class="card status bad"><span class="dot"></span><div>'
+        '<div class="status-name">Connectors</div><div class="status-text">Problems: 1'
+    ) in body
+
+
 def test_each_tile_says_what_it_is_for_grouped_by_role(tmp_path):
     names = [
         "hex703-opencti-1",
