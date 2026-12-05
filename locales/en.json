@@ -384,7 +384,7 @@
   "settings.search.cost": "Saving {n} posts costs 0 points: dark web posts are free on your plan. Points left: {points}.",
   "settings.search.save_n": "Save {n} posts to OpenCTI",
   "settings.search.error.options": "One of the search options is not valid.",
-  "settings.search.job.running": "Saving posts about {q} in the background: {done} of {total} so far. Refresh to follow.",
+  "settings.search.job.running": "Saving posts about {q} in the background: {done} of {total} so far. This page follows it by itself.",
   "settings.search.job.done": "Saved to OpenCTI: {done} posts about {q}, one report each (posts already in OpenCTI were updated, not duplicated).",
   "settings.search.job.failed": "Saving posts about {q} stopped after {done}: {error}",
   "settings.error.not_taken": "OpenCTI did not take some of the objects, so this was only partly saved. The settings log lists them by id.",

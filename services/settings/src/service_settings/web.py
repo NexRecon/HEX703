@@ -683,17 +683,30 @@ def search_page(s: dict, lang: str, search, found: dict | None, error: str = "",
         body += f'<div class="col">{form}</div></div>'
     else:
         body += form
-    return page(lang, t("settings.search.title", lang), body + "</main>", s, "/search")
+    running = (s.get("save_job") or {}).get("state") == "running"  # follows itself (#183)
+    return page(lang, t("settings.search.title", lang), body + "</main>", s, "/search",
+                refresh=SAVE_REFRESH if running else 0)  # fmt: skip
 
 
-def save_search(api, key: str, search, reveal: str, job: dict, keep_going=lambda: True) -> int:
-    """Store a search in OpenCTI as the signed-in user: the word as an observable and each post
-    as its own Report (#174, never duplicated), up to the chosen number, a page at a time.
-    A post the search returned truncated is read in full first. `job` shows the progress."""
+SAVE_REFRESH = 10  # seconds: the Search tab reloads itself while a save runs (#183)
+
+
+def save_plan(key: str, search) -> tuple[dict, int]:
+    """The first page of a save and how many posts it will store; refused when nothing (#183)."""
     first = leakradar.dark_web_search(key, search, 1, leakradar.SAVE_PAGE)
     want = search.wanted(first.get("total", len(first["items"])))
     if not first["items"] or not want:
         raise rules.FormError("settings.search.nothing_to_save")
+    return first, want
+
+
+def save_search(api, key: str, search, reveal: str, job: dict, keep_going=lambda: True,
+                plan: tuple[dict, int] | None = None) -> int:  # fmt: skip
+    """Store a search in OpenCTI as the signed-in user: the word as an observable and each post
+    as its own Report (#174, never duplicated), up to the chosen number, a page at a time.
+    A post the search returned truncated is read in full first. `job` shows the progress;
+    `plan` is save_plan's answer when the caller already asked (the total shows at once)."""
+    first, want = plan or save_plan(key, search)
     job["total"] = want
     obs = lr_stix.observable(search.query)
     found, page_no = first, 1
@@ -1586,10 +1599,21 @@ def handler(app: App):
                 return self._redirect(to="/search")
             back = "/search?" + urlencode({"q": search.query})
             rid = app.audit.write(s, "search.save", "started", search.query, repr(search))
+            key, api = leakradar.read_key(key_file), s["api"]
+            try:  # the first page now: the tab shows the real total from the start (#183)
+                plan = save_plan(key, search)
+            except Exception as e:  # LeakRadar or anything else: its type, never its message
+                failed = not isinstance(e, rules.FormError)
+                why = type(e).__name__ if failed else str(e)
+                s["flash"] = ("err", t("settings.setup.leakradar_error", lang, error=why) if failed
+                              else t(why, lang))  # fmt: skip
+                self._note(s, "search.save", "failed" if failed else "refused", search.query,
+                           why, rid)  # fmt: skip
+                return self._redirect(to=back)
             with app.lock:  # one save at a time per session, even on a double click
                 busy = (s.get("save_job") or {}).get("state") == "running"
                 if not busy:
-                    job = s["save_job"] = {"q": search.query, "done": 0, "total": 0,
+                    job = s["save_job"] = {"q": search.query, "done": 0, "total": plan[1],
                                            "state": "running", "error": ""}  # fmt: skip
             if busy:
                 s["flash"] = ("err", t("settings.search.job.busy", lang))
@@ -1600,7 +1624,6 @@ def handler(app: App):
             def keep_going() -> bool:
                 return app.session(sid) is s and "search" in self._roles_now(s)
 
-            key, api = leakradar.read_key(key_file), s["api"]
             reveal = app.setup.get("reveal_url", "")
 
             def ended(result: str, why: str = "") -> None:
@@ -1612,7 +1635,7 @@ def handler(app: App):
 
             def work() -> None:
                 try:
-                    save_search(api, key, search, reveal, job, keep_going)
+                    save_search(api, key, search, reveal, job, keep_going, plan)
                     job["state"] = "done"
                     ended("ok")
                 except rules.FormError as e:
