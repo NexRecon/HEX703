@@ -47,7 +47,9 @@ _CONNECTORS = """query Monitor {
   connectors { name active built_in connector_queue_details { messages_number } }
 }"""
 _RUNS = """query MonitorRuns($f: FilterGroup) {
-  works(first: 500, orderBy: timestamp, orderMode: asc, filters: $f) { edges { node { timestamp connector { name } } } }
+  works(first: 500, orderBy: timestamp, orderMode: asc, filters: $f) {
+    edges { node { timestamp connector { name } } }
+  }
 }"""  # runs (works) not finished: an official connector can hang in one (#307)
 _RUNNING = {"mode": "and", "filterGroups": [],
             "filters": [{"key": "status", "values": ["wait", "progress"]}]}  # fmt: skip
