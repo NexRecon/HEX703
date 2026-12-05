@@ -31,6 +31,12 @@ jobs:
           fetch-depth: 0 # secret scan covers the whole history
       - name: No Arabic script outside locales/
         run: .github/scripts/no-arabic.sh
+      - name: An image's new version comes with its new digest (#317)
+        env: # a PR against its base; a push against the commit before it
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD^' }}
+        run: |
+          .github/scripts/test-image-digests.sh
+          .github/scripts/image-digests.sh "$BASE"
       - name: Secret scan (gitleaks v8.30.1)
         run: >
           docker run --rm -v "$PWD:/repo" -w /repo
