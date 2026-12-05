@@ -70,7 +70,7 @@ advisory links (#77). Two ways to fill them:
   `sudo docker compose -f deploy/docker-compose.yml up -d connector-cve`. The connector then
   imports every CVE since that year once, about 30,000-40,000 a year (hundreds of thousands
   of queue messages): give it the prod PC's workers (`WORKER_REPLICAS`), watch the queue
-  (`#14`), and set it back to `false` afterwards. With (a) done, `nvd-kev` finds little left.
+  (Order and limits for a full first import, below), and set it back to `false` afterwards. With (a) done, `nvd-kev` finds little left.
 
 ## Turn one on
 
