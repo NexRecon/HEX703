@@ -57,6 +57,7 @@
   "health.container.overdue": "الحاوية {name} تعمل لكنها لم تُكمل عملها في الوقت المحدد؛ راجع سجلها",
   "health.container.unhealthy": "الحاوية {name} غير سليمة",
   "health.connector.inactive": "الموصل {name} غير نشط",
+  "health.run.stuck": "الموصل {name}: عملية تعمل منذ {hours} ساعة دون أي رسالة في الطابور؛ أعد تشغيل حاويته (docs/connectors.md)",
   "health.queue": "طابور {name} فيه {n} رسالة",
   "health.elastic.red": "حالة مجموعة Elasticsearch حمراء",
   "health.elastic.disk": "قرص بيانات Elasticsearch ممتلئ بنسبة {used}%",

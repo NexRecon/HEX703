@@ -127,7 +127,9 @@ it alerts when the stack itself breaks, so a stopped service is noticed within m
   therefore alert and recover by itself. One container's last pass:
   `sudo docker inspect -f '{{json .State.Health}}' hex703-connector-telegram-1`.
 - **OpenCTI:** its API answers; every connector that is not built in is active (OpenCTI marks
-  one inactive when its heartbeat stops); no connector queue holds more than `MONITOR_QUEUE_MAX`.
+  one inactive when its heartbeat stops); no connector queue holds more than `MONITOR_QUEUE_MAX`;
+  no connector run stays in progress longer than `MONITOR_RUN_MAX_HOURS` with nothing queued (an
+  official connector can hang there, as MITRE's download did, #307).
 - **Elasticsearch:** cluster status is not red; its data disk is at most
   `MONITOR_DISK_MAX_PERCENT` full (the stack's data volumes share that disk).
 - **Backup** (#250): the newest one, as `deploy/backup.sh` reports it in this volume (`backup.json`), is older
@@ -213,6 +215,7 @@ resumes from the last event it handled, kept with the alerts already sent in its
 | `MONITOR_INTERVAL_SECONDS` | `60` | seconds between health checks |
 | `MONITOR_FAILS_BEFORE_ALERT` | `3` | failed checks in a row before an alert |
 | `MONITOR_QUEUE_MAX` | `10000` | messages in one connector queue before an alert |
+| `MONITOR_RUN_MAX_HOURS` | `12` | a connector run in progress this long with an empty queue is stuck; `0`: not watched (#307) |
 | `MONITOR_DISK_MAX_PERCENT` | `85` | Elasticsearch data disk use before an alert |
 | `MONITOR_BACKUP_MAX_HOURS` | `26` | age of the newest backup before an alert; `0`: not watched (set it with `BACKUP_ENABLED=false`) (`deploy/.env`) |
 | `MONITOR_OUTBOX_FILE` | `/alerting/outbox.json` | alerting's outbox, counted for **Alerts not sent** (compose mounts it read-only) |

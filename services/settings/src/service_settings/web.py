@@ -282,7 +282,7 @@ placeholder="0-100"></div>
 # check group -> (key of "could not check", key prefix of its problems); keys from health.py
 GROUPS = {
     "settings.health.group.containers": ("docker", "container:"),
-    "settings.health.group.connectors": ("opencti", "connector:"),
+    "settings.health.group.connectors": ("opencti", ("connector:", "run:")),  # run: #307
     "settings.health.group.queues": ("opencti", "queue:"),
     "settings.health.group.elastic": ("elastic", "elastic:status"),
     "settings.health.group.disk": ("elastic", "elastic:disk"),
@@ -389,7 +389,8 @@ def _parts(parts: dict, keys: set, lang: str, stale: bool) -> str:
     if nodes is not None:
         nodes = [n for n in nodes if not n["built_in"] or n["queue"]]  # idle feeds say nothing
     lines = None if nodes is None else grid([
-        box(f"queue:{n['name']}" if f"queue:{n['name']}" in keys else f"connector:{n['name']}",
+        box(next((k for k in (f"queue:{n['name']}", f"run:{n['name']}") if k in keys),
+                 f"connector:{n['name']}"),
             n["name"], t("settings.health.queued", lang, n=_iso(n["queue"])),
             _what(CONNECTOR_SERVICE.get(n["name"], "connector"), lang))
         for n in nodes

@@ -1,6 +1,7 @@
 import json
+from datetime import UTC, datetime
 
-from service_alerting import vitals
+from service_alerting import health, vitals
 from service_alerting.health import (
     Tracker,
     check,
@@ -12,6 +13,7 @@ from service_alerting.health import (
     load_history,
     sample,
     say,
+    stuck_runs,
 )
 
 
@@ -162,8 +164,60 @@ def test_check_filters_on_the_project_and_reports_unreachable_parts():
     problems, unknown, seen = check(Api(fail=True), Session(fail=["d:2375", "es:9200"]),
                               "http://d:2375", "http://es:9200", "hex703", CFG)  # fmt: skip
     assert set(problems) == {"docker", "opencti", "elastic"}
-    assert unknown == {"container:", "connector:", "queue:", "elastic:"}
+    assert unknown == {"container:", "connector:", "queue:", "run:", "elastic:"}
     assert seen == {"containers": None, "connectors": None, "disk": None}  # unknown, not empty
+
+
+NOW = datetime(2026, 12, 5, 14, 0, tzinfo=UTC).timestamp()
+
+
+def node(name, queued=0):
+    return {"name": name, "active": True, "built_in": False,
+            "connector_queue_details": {"messages_number": queued}}  # fmt: skip
+
+
+def run(name, started):
+    return {"timestamp": started, "connector": {"name": name}}
+
+
+def test_a_run_in_progress_too_long_with_nothing_queued_is_stuck():  # #307
+    nodes = [node("MITRE ATT&CK"), node("NIST NVD CVE", queued=900), node("KEV")]
+    works = [run("MITRE ATT&CK", "2026-12-05T01:44:05.548Z"),  # 12 h 16 min, empty queue: stuck
+             run("MITRE ATT&CK", "2026-12-05T13:00:00Z"),  # a newer one does not hide it
+             run("NIST NVD CVE", "2026-12-04T10:00:00Z"),  # long, but its queue is working
+             run("KEV", "2026-12-05T08:00:00Z"),  # 6 h: within the limit
+             run("Gone", "2026-12-01T00:00:00Z"),  # no such connector now
+             {"timestamp": "not a time", "connector": {"name": "KEV"}},
+             {"connector": None}]  # fmt: skip
+    assert stuck_runs(works, nodes, 12, NOW) == {
+        "run:MITRE ATT&CK": ("health.run.stuck", {"name": "MITRE ATT&CK", "hours": 12})
+    }
+    assert stuck_runs(works, nodes, 13, NOW) == {}
+
+
+def test_runs_that_cannot_be_read_are_unknown_not_an_opencti_outage(monkeypatch):  # #307
+    class Runs(Api):
+        def __init__(self, works):
+            super().__init__()
+            self.works = works
+
+        def query(self, q, variables=None):
+            if "works" not in q:
+                return {"data": {"connectors": [node("MITRE ATT&CK")]}}
+            if self.works is None:
+                raise RuntimeError("403")
+            return {"data": {"works": {"edges": [{"node": w} for w in self.works]}}}
+
+    monkeypatch.setattr(health.time, "time", lambda: NOW)
+    cfg = CFG | {"run_max_hours": 12}
+    problems, unknown, _ = check(Runs(None), Session(), "http://d", "http://es", "hex703", cfg)
+    assert "opencti" not in problems and unknown == {"run:"}
+    old = [run("MITRE ATT&CK", "2026-12-04T00:00:00Z")]
+    problems, unknown, _ = check(Runs(old), Session(), "http://d", "http://es", "hex703", cfg)
+    assert set(problems) == {"run:MITRE ATT&CK"} and unknown == set()
+    problems, _, _ = check(Runs(old), Session(), "http://d", "http://es", "hex703", CFG)
+    assert problems == {}  # 0 or unset: not watched
+    assert health.vitals.is_bad("connectors", {"run:MITRE ATT&CK"})  # the Health tab's group
 
 
 def test_check_an_elasticsearch_error_reply_is_not_healthy():
@@ -265,7 +319,7 @@ def test_an_odd_reply_is_a_part_not_reached_and_never_stops_the_monitor():
                 return {"data": {"connectors": [node]}}  # noqa: B023
 
         problems, unknown, seen = check(Odd(), Session(), "http://d", "http://e", "hex703", CFG)
-        assert set(problems) == {"opencti"} and unknown == {"connector:", "queue:"}
+        assert set(problems) == {"opencti"} and unknown == {"connector:", "queue:", "run:"}
         assert seen["connectors"] is None and seen["containers"] == []
 
 

@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import time
+from datetime import datetime
 from pathlib import Path
 
 import pycti
@@ -45,6 +46,13 @@ def say(problem: tuple, lang: str = "en") -> str:
 _CONNECTORS = """query Monitor {
   connectors { name active built_in connector_queue_details { messages_number } }
 }"""
+_RUNS = """query MonitorRuns($f: FilterGroup) {
+  works(first: 500, orderBy: timestamp, orderMode: asc, filters: $f) {
+    edges { node { timestamp connector { name } } }
+  }
+}"""  # runs (works) not finished: an official connector can hang in one (#307)
+_RUNNING = {"mode": "and", "filterGroups": [],
+            "filters": [{"key": "status", "values": ["wait", "progress"]}]}  # fmt: skip
 
 
 def watched(listing: list[dict]) -> list[dict]:
@@ -90,6 +98,23 @@ def connectors(nodes: list[dict], queue_max: int) -> dict[str, tuple]:
         if queued > queue_max:
             problems[f"queue:{name}"] = ("health.queue", {"name": name, "n": queued})
     return problems
+
+
+def stuck_runs(works: list[dict], nodes: list[dict], max_hours: int, now: float) -> dict:
+    """A run in progress longer than `max_hours` while its connector has nothing queued: it is
+    waiting on something that will not come (MITRE's download has no time limit, #307)."""
+    queued = {n["name"]: in_queue(n) for n in nodes}
+    oldest: dict[str, float] = {}
+    for w in works:
+        name = (w.get("connector") or {}).get("name")
+        try:
+            started = datetime.fromisoformat(w["timestamp"]).timestamp()
+        except (KeyError, TypeError, ValueError):
+            continue
+        if name and queued.get(name) == 0:
+            oldest[name] = min(started, oldest.get(name, started))
+    return {f"run:{name}": ("health.run.stuck", {"name": name, "hours": int((now - t) // 3600)})
+            for name, t in oldest.items() if now - t > max_hours * 3600}  # fmt: skip
 
 
 def disk_used(fs: dict) -> float | None:
@@ -225,7 +250,17 @@ def check(api, session, docker_url: str, es_url: str, project: str, cfg, usage=N
         seen["connectors"] = listed
     except Exception as e:
         problems["opencti"] = ("health.opencti.down", {"error": f"{type(e).__name__}: {e}"})
-        unknown |= {"connector:", "queue:"}
+        unknown |= {"connector:", "queue:", "run:"}
+    else:
+        if cfg.get("run_max_hours"):
+            try:  # its own failure is no OpenCTI outage: those keys are only not checked now
+                works = [
+                    e["node"] for e in api.query(_RUNS, {"f": _RUNNING})["data"]["works"]["edges"]
+                ]
+                problems |= stuck_runs(works, found, cfg["run_max_hours"], time.time())
+            except Exception as e:
+                log.warning("runs not checked: %s: %s", type(e).__name__, e)
+                unknown.add("run:")
     try:
         health = get(f"{es_url}/_cluster/health")
         found = get(f"{es_url}/_nodes/stats/fs")
@@ -248,7 +283,8 @@ def main() -> None:
             log.warning("MONITOR_CHANNELS names %s, but there is no ALERT_CHANNEL_%s", n, n.upper())
     dests = {n: known[n] for n in names if n in known}
     cfg = {"queue_max": settings.get_int("MONITOR_QUEUE_MAX"),
-           "disk_max": settings.get_int("MONITOR_DISK_MAX_PERCENT")}  # fmt: skip
+           "disk_max": settings.get_int("MONITOR_DISK_MAX_PERCENT"),
+           "run_max_hours": settings.get_int("MONITOR_RUN_MAX_HOURS", 12)}  # fmt: skip
     interval = settings.get_int("MONITOR_INTERVAL_SECONDS")
     tracker = Tracker(settings.get_int("MONITOR_FAILS_BEFORE_ALERT"))
     api = pycti.OpenCTIApiClient(  # no check at start: an OpenCTI that is down must be reported

@@ -57,6 +57,7 @@
   "health.container.overdue": "{name} runs but has not completed its work in time; see its log",
   "health.container.unhealthy": "container {name} is unhealthy",
   "health.connector.inactive": "connector {name} is not active",
+  "health.run.stuck": "connector {name}: a run has been in progress for {hours} h with nothing queued; restart its container (docs/connectors.md)",
   "health.queue": "queue of {name} holds {n} messages",
   "health.elastic.red": "Elasticsearch cluster status is red",
   "health.elastic.disk": "Elasticsearch data disk is {used}% full",
