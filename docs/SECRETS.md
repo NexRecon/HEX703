@@ -36,8 +36,8 @@ once and written to both.
 | `tls_cert`, `tls_key` | `tls-proxy` (profile `tls`, #20) | the HTTPS certificate and its private key | `deploy/make-certs.sh` on the owner's PC, or the company's authority (docs/setup.md, HTTPS); created only when HTTPS is turned on |
 | `telegram_alert_token` | `deploy/alert.sh` | Telegram bot token for failure alerts, the raw value only | by hand, from @BotFather (docs/runbook.md, Alerts) |
 | `telegram_alerting_bot_token` | `services/alerting` (alerting and monitor, `TELEGRAM_BOT_TOKEN_FILE`) | Telegram bot token of the alert bot (#17), the raw value only; may stay empty while no `telegram:` destination is set | by hand, from @BotFather (`services/alerting/README.md`, Telegram) |
-| `alert_slack_webhooks` | `services/alerting` (alerting and monitor, `ALERT_SLACK_WEBHOOKS_FILE`) | one line `<name>=<Slack incoming webhook URL>` per `slack:<name>` destination (#106); may stay empty while no `slack:` destination is set | by hand, from the Slack workspace's incoming webhooks |
-| `alert_smtp_password` | `services/alerting` (alerting and monitor, `ALERT_SMTP_PASSWORD_FILE`) | the password of `ALERT_SMTP_USER`, the raw value only (#106); empty when the SMTP server needs no login | by hand, from the company's mail administrator |
+| `alert_slack_webhooks` | `services/alerting` (alerting and monitor, `ALERT_SLACK_WEBHOOKS_FILE`); `services/settings` reads it for the Setup tab's test message (#278) | one line `<name>=<Slack incoming webhook URL>` per `slack:<name>` destination (#106); may stay empty while no `slack:` destination is set | by hand, from the Slack workspace's incoming webhooks |
+| `alert_smtp_password` | `services/alerting` (alerting and monitor, `ALERT_SMTP_PASSWORD_FILE`); `services/settings` reads it for the Setup tab's test message (#278) | the password of `ALERT_SMTP_USER`, the raw value only (#106); empty when the SMTP server needs no login | by hand, from the company's mail administrator |
 
 Our own connectors and services read one raw value per file through `<NAME>_FILE`
 (`hex_common.settings.secret`). External keys for our own code are added here by the issue that first needs them.
