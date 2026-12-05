@@ -1708,8 +1708,10 @@ def handler(app: App):
                 return t("settings.setup.done.bot", lang), "alert bot token replaced"
             if path == "/setup/test":
                 n, failed = setup.send_test(cfg["channels"], cfg["bot"], cfg["alert_lang"])
-                return (t("settings.setup.done.test", lang, n=n, failed=failed),
-                        f"test message to {n} destinations, {failed} failed")  # fmt: skip
+                why = "; ".join(f"{k}:{a} ({lg}): {w}" for k, a, lg, w in failed)  # #278
+                done = t("settings.setup.done.test", lang, n=n, failed=len(failed))
+                return (f"{done} {why}" if why else done,
+                        f"test message to {n} destinations, {len(failed)} failed")  # fmt: skip
             if path == "/setup/leakradar/monitor" and cfg.get("leakradar"):
                 on, name = one("on") == "1", one("name")
                 leakradar.set_active(leakradar.read_key(cfg["leakradar"]), one("id"), on)

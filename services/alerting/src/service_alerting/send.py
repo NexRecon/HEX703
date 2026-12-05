@@ -364,25 +364,30 @@ def outbox(known: dict, path: str = "") -> Outbox:
                   group=GROUP_SECONDS).start()  # fmt: skip
 
 
-def test(known: dict, send_by_kind: dict, langs=LANGS) -> int:
-    """Send a test message in each language to every destination. Returns the failures."""
+def test(known: dict, send_by_kind: dict, langs=LANGS, results: list | None = None) -> int:
+    """Send a test message in each language to every destination. Returns the failures.
+    `results`, when given, gets (kind, address, lang, why or None) for each send (#278); the
+    reasons never carry a secret (see the senders)."""
     failures = 0
     for name, dests in sorted(known.items()):
         for kind, address in dests:
             for lang in langs:
-                text = t("alert.test", lang, channel=name)
+                text, why = t("alert.test", lang, channel=name), None
                 if kind == "log":
                     log.info("TEST -> log:%s %s", address, text)
                 elif kind not in send_by_kind:  # never a pass: nothing would ever arrive there
-                    log.error("TEST not sent to %s:%s: no sender for %s here", kind, address, kind)
-                    failures += 1
+                    why = f"no sender for {kind} here"
+                    log.error("TEST not sent to %s:%s: %s", kind, address, why)
                 else:
                     try:
                         send_by_kind[kind](address, text)
                         log.info("TEST sent to %s:%s (%s)", kind, address, lang)
                     except SendError as e:
+                        why = str(e)
                         log.error("TEST to %s:%s (%s) failed: %s", kind, address, lang, e)
-                        failures += 1
+                failures += why is not None
+                if results is not None:
+                    results.append((kind, address, lang, why))
     return failures
 
 

@@ -115,16 +115,19 @@ def replace_bot(path: str, value: str) -> None:
         write_in_place(path, value + "\n")
 
 
-def send_test(channels_path: str, bot_path: str, lang: str) -> tuple[int, int]:
-    """A test message to every destination, as alerting sends it -> (destinations, failures)."""
+def send_test(channels_path: str, bot_path: str, lang: str) -> tuple[int, list]:
+    """A test message to every destination, as alerting sends it -> (destinations, the failed
+    sends as (kind, address, language, why)). Telegram uses the bot file this tab edits; Slack
+    and e-mail use alerting's own senders and the files compose mounts here (#278)."""
     known = channels.read({"ALERT_CHANNELS_FILE": channels_path})
-    by_kind = {}
+    by_kind = send.senders({n: [d for d in ds if d[0] != "telegram"] for n, ds in known.items()})
     if any(kind == "telegram" for dests in known.values() for kind, _ in dests):
         if not bot_is_set(bot_path):
             raise FormError("settings.setup.error.no_bot")
         by_kind["telegram"] = send.telegram(Path(bot_path).read_text(encoding="utf-8").strip())
-    failures = send.test(known, by_kind, send.languages(lang))
-    return sum(len(d) for d in known.values()), failures
+    results: list = []
+    send.test(known, by_kind, send.languages(lang), results)
+    return sum(len(d) for d in known.values()), [r for r in results if r[3] is not None]
 
 
 def restart(url: str, container: str, session=requests) -> None:

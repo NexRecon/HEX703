@@ -146,8 +146,10 @@ What it can do, and nothing more:
   The snapshot is kept in the `settingsstate` volume (`/state/inventory.json`, 600, part of every
   backup). It is the same check as `deploy/inventory.sh` (docs/runbook.md, Upgrade OpenCTI).
 - **Test message:** sends the test message to every destination, in the `ALERT_LANG`
-  languages, with the saved channels and token. The result per destination is in the settings
-  service log.
+  languages, with the saved channels and token: Telegram with the bot token this tab sets, Slack
+  and e-mail with alerting's own senders and the same files and `ALERT_SMTP_*` settings, which
+  compose mounts here read-only (#278). The page names each failed send and why (never a secret);
+  the settings service log has every one.
 - **Restart** alerting, monitor or connector-leakradar, which read their files when they start. This
   goes through its own Docker API proxy (`restart-proxy`, `deploy/restart-proxy.cfg`) that
   answers exactly three requests, `POST /containers/hex703-alerting-1/restart` and the same for

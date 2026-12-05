@@ -35,7 +35,7 @@ sudo docker compose -f deploy/docker-compose.yml logs --tail 50 <service>     # 
 | Symptom | Check |
 |---|---|
 | A watched term does not alert | the term needs an `alert:<channel>` label, and the channel must exist in `deploy/alerts/alert-channels.env` ([watchlist.md](watchlist.md)) |
-| No message in Telegram | Setup tab > Test message; the result per destination is in the settings log. After changing channels or the token, restart alerting and monitor from the Setup tab |
+| No message in Telegram | Setup tab > Test message: it names each Telegram, Slack or e-mail send that failed, and why. After changing channels or the token, restart alerting and monitor from the Setup tab |
 | Alerting log says "no live stream named 'hex703 alerting' for this user" | the live stream named `hex703 alerting` is missing or not shared with `connector-alerting` ([setup.md](setup.md), step 7) |
 | Nothing under OpenCTI's bell | the user is not in the group that has the `HEX703 alerts` trigger, and has no trigger of their own ([setup.md](setup.md), step 11) |
 
