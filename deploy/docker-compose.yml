@@ -502,7 +502,8 @@ services:
     restart: always
     # no OpenCTI token: each person signs in with their own (README.md). The Setup tab (#117,
     # OpenCTI admins only) may write the channels file, the alert bot token and the LeakRadar
-    # key, nothing else.
+    # key, nothing else. Slack and SMTP are only read, for the test message (#278).
+    secrets: [alert_slack_webhooks, alert_smtp_password]
     environment:
       - ALERT_CHANNELS_FILE=/alerts/alert-channels.env
       - SETTINGS_BOT_FILE=/bot/telegram_alerting_bot_token
@@ -511,6 +512,12 @@ services:
       - SETTINGS_RESTART_URL=http://restart-proxy:2375
       - SETTINGS_PROJECT=hex703 # the compose project name: containers hex703-alerting-1, -monitor-1
       - ALERT_LANG=${ALERT_LANG:?} # the test message's languages, as alerts are sent
+      - ALERT_SLACK_WEBHOOKS_FILE=/run/secrets/alert_slack_webhooks # the test message, as alerting (#278)
+      - ALERT_SMTP_PASSWORD_FILE=/run/secrets/alert_smtp_password
+      - ALERT_SMTP_HOST=${ALERT_SMTP_HOST:-}
+      - ALERT_SMTP_PORT=${ALERT_SMTP_PORT:-587}
+      - ALERT_SMTP_USER=${ALERT_SMTP_USER:-}
+      - ALERT_SMTP_FROM=${ALERT_SMTP_FROM:-}
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TLS_REJECT_UNAUTHORIZED=true
       - SETTINGS_LANG=${SETTINGS_LANG:?}

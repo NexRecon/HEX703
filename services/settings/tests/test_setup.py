@@ -67,8 +67,29 @@ def test_send_test_needs_a_bot_for_telegram(tmp_path, monkeypatch):
     sent = []
     monkeypatch.setattr(setup.send, "telegram", lambda token: lambda chat, text: sent.append(
         (token, chat, text)))  # fmt: skip
-    assert setup.send_test(str(chans), str(bot), "en,ar") == (2, 0)
+    assert setup.send_test(str(chans), str(bot), "en,ar") == (2, [])
     assert [(tk, c) for tk, c, _ in sent] == [(TOKEN, "-1"), (TOKEN, "-1")]  # both languages
+
+
+def test_send_test_tries_slack_and_email_with_alertings_senders(tmp_path, monkeypatch):  # #278
+    chans, hooks = tmp_path / "c.env", tmp_path / "hooks"
+    chans.write_text("ALERT_CHANNEL_SOC=slack:soc,slack:gone,email:soc@example.org\n")
+    hooks.write_text("soc=https://hooks.example.org/T/B/x\n")
+    monkeypatch.setenv("ALERT_SLACK_WEBHOOKS_FILE", str(hooks))
+    monkeypatch.delenv("ALERT_SMTP_HOST", raising=False)  # e-mail not set up here
+    posted = []
+
+    class Session:
+        def post(self, url, json, timeout):
+            posted.append(url)
+            return type("R", (), {"status_code": 200, "text": "ok", "headers": {}})()
+
+    monkeypatch.setattr(setup.send.requests, "Session", Session)
+    n, failed = setup.send_test(str(chans), str(tmp_path / "no-bot"), "en")  # no telegram: no bot
+    assert n == 3 and posted == ["https://hooks.example.org/T/B/x"]
+    assert [(k, a) for k, a, _, _ in failed] == [("slack", "gone"), ("email", "soc@example.org")]
+    assert "no Slack webhook named 'gone'" in failed[0][3]
+    assert failed[1][3].startswith("e-mail is not set up") and "hooks.example" not in str(failed)
 
 
 def test_restart_posts_to_that_container_only():

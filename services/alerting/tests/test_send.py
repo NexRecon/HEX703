@@ -155,6 +155,10 @@ def test_test_command_sends_each_destination_in_both_languages():
     assert "\u062a\u062c\u0631\u064a\u0628\u064a" in texts[1]  # the Arabic text
     assert send.test(known, {"telegram": Chat(fail=send.SendError("no"))}) == 4
     assert send.test({"owner": [("log", "me"), ("telegram", "-100")]}, {"telegram": Chat()}) == 0
+    results = []  # #278: each send, with the reason it failed
+    assert send.test(known, {"telegram": Chat(fail=send.SendError("no"))}, ("en",), results) == 2
+    assert results == [("log", "me", "en", None), ("telegram", "-100", "en", "no"),
+                       ("email", "x@y", "en", "no sender for email here")]  # fmt: skip
 
 
 REPORT = "report--5b1c8ab2-0000-4000-8000-000000000001"

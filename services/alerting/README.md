@@ -109,7 +109,8 @@ bot and limits.
    `printf 'url = "https://api.telegram.org/bot%s/getUpdates"\n' "$(cat deploy/secrets/telegram_alerting_bot_token)" | curl -sK - | jq '.result[].message.chat | {id, title}'`
 3. In `deploy/alerts/alert-channels.env`: `ALERT_CHANNEL_OWNER=telegram:<chat id>` (several
    destinations comma-separated), then restart: `sudo docker compose -f deploy/docker-compose.yml up -d alerting monitor`.
-4. Test every configured destination, once per `ALERT_LANG` language:
+4. Test every configured destination, once per `ALERT_LANG` language: the settings page's Setup
+   tab, **Test message** (it names each failed send and why), or
    `sudo docker compose -f deploy/docker-compose.yml run --rm alerting python -m service_alerting.send --test`
 
 ## Stack monitor (#21)
