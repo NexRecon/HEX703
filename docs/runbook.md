@@ -52,7 +52,7 @@ sudo docker compose -f deploy/docker-compose.yml logs -f --tail 100 opencti work
 `deploy/backup.sh` stops the stack, archives every data volume (of every profile, active or
 not; a volume never created is skipped) plus `deploy/.env`, `deploy/secrets/` and
 `deploy/alerts/` (who gets alerts) into `<BACKUP_DIR>/<UTC time>/`, restarts what was running
-and keeps the newest `BACKUP_KEEP`. The stack is down for about a minute. It takes
+and keeps the newest `BACKUP_KEEP`. It takes about 7 minutes on prod, with the stack down meanwhile (#280). It takes
 `/run/hex703-stack.lock` (shared with deploys and the one-click update) and exits non-zero on any
 failure, also when the restart fails or docker cannot list what runs (#191). A backup holds the secrets
 (the data is encrypted with `APP__ENCRYPTION_KEY`), so it is `700`/`600`; keep it private.

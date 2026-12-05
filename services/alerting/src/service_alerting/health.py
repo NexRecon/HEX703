@@ -2,7 +2,8 @@
 
 Every MONITOR_INTERVAL_SECONDS it looks at:
 - containers of the compose project, through a Docker API proxy that answers the container
-  list only: one that is not running (a stopped container stays listed as exited) or unhealthy;
+  list and each one's CPU and memory, nothing else: one that is not running (a stopped
+  container stays listed as exited) or unhealthy;
 - OpenCTI's API: not answering, a (non built-in) connector no longer active, or a connector
   queue holding more than MONITOR_QUEUE_MAX messages;
 - Elasticsearch: cluster status red, or its data disk more than MONITOR_DISK_MAX_PERCENT full;

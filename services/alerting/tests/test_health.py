@@ -339,6 +339,34 @@ def test_check_gives_what_each_part_answered():
     assert seen["connectors"][0] == {"name": "CVE", "active": True, "built_in": False, "queue": 0}
 
 
+def test_main_gives_check_the_usage_reader_and_watches_the_configured_backup_hours(
+    monkeypatch, tmp_path
+):  # #280: a main that drops either one fails here
+    from service_alerting import health
+
+    usage, hours = [], []
+
+    def check(*a):
+        usage.append(a[6] if len(a) > 6 else None)
+        return {}, set(), {"containers": [], "connectors": [], "disk": None}
+
+    def backup_problem(last, max_hours, now, running):
+        hours.append(max_hours)
+        return {}
+
+    monkeypatch.setenv("MONITOR_BACKUP_MAX_HOURS", "5")
+    test_main_starts_even_when_opencti_is_down(monkeypatch, tmp_path)  # one round, then stops
+    monkeypatch.setattr(health, "check", check)
+    monkeypatch.setattr(health.vitals, "backup_problem", backup_problem)
+    try:
+        health.main()
+    except Exception as e:  # the Stop of the harness above
+        assert type(e).__name__ == "Stop"
+    assert len(usage) == 1 and isinstance(usage[0], health.vitals.Usage)
+    assert hours == [5]
+    assert json.loads((tmp_path / "health.json").read_text())["parts"]["backup_max"] == 5
+
+
 def test_main_goes_on_with_the_kept_history(monkeypatch, tmp_path):
     (tmp_path / "health.json").write_text(json.dumps({"history": [POINT]}))
     test_main_starts_even_when_opencti_is_down(monkeypatch, tmp_path)

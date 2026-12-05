@@ -133,7 +133,8 @@ it alerts when the stack itself breaks, so a stopped service is noticed within m
 - **Backup** (#250): the newest one, as `deploy/backup.sh` reports it in this volume (`backup.json`), is older
   than `MONITOR_BACKUP_MAX_HOURS` (0: not watched), or none was reported while the monitor ran that long. A
   restored machine shows the age of the older one until its first backup.
-- **Alerts not sent** (#250): alerting's outbox was not empty for 30 minutes. Counted only.
+- **Alerts not sent** (#250): the oldest alert in alerting's outbox has waited 30 minutes (steady
+  sending, where the oldest keeps changing, is not a problem, #280). Counted only.
 
 A problem alerts after `MONITOR_FAILS_BEFORE_ALERT` checks in a row (a restart or a short
 blip is not an alert), once; when it clears, `HEALTH OK ... recovered` is logged. Alerts go to
@@ -213,6 +214,8 @@ resumes from the last event it handled, kept with the alerts already sent in its
 | `MONITOR_FAILS_BEFORE_ALERT` | `3` | failed checks in a row before an alert |
 | `MONITOR_QUEUE_MAX` | `10000` | messages in one connector queue before an alert |
 | `MONITOR_DISK_MAX_PERCENT` | `85` | Elasticsearch data disk use before an alert |
+| `MONITOR_BACKUP_MAX_HOURS` | `26` | age of the newest backup before an alert; `0`: not watched (set it with `BACKUP_ENABLED=false`) (`deploy/.env`) |
+| `MONITOR_OUTBOX_FILE` | `/alerting/outbox.json` | alerting's outbox, counted for **Alerts not sent** (compose mounts it read-only) |
 | `ALERT_STATE_FILE` | `alerting-state.json` | last event and alerts sent (`/state/...` in the container) |
 
 ## Checked on dev (2026-11-17)
