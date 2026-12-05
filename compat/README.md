@@ -15,8 +15,8 @@ so an OpenCTI upgrade (D12) that renames or removes something we use fails here 
   Introspection stays off on dev and prod (OpenCTI's default).
 
 ```bash
-compat/run-check.sh 7.261127.0                          # CI (Docker without sudo)
-HEX_DOCKER="sudo docker" compat/run-check.sh 7.261127.0 # dev PC
+compat/run-check.sh 7.261204.1                          # CI (Docker without sudo)
+HEX_DOCKER="sudo docker" compat/run-check.sh 7.261204.1 # dev PC
 ```
 
 Exit 0: every operation is fine. 1: the release breaks something (each failure is printed
