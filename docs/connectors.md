@@ -81,7 +81,7 @@ dev: a cve first start with 30 days fetched in 7 minutes and queued about 93,000
 about 1.5–1.8 hours of work for one worker (`WORKER_REPLICAS=1`); each new CVE also queues an
 EPSS lookup when `epss` is on. An otx first start from 2026-10-01 imported 328 pulses in
 about 4 minutes and queued about 296,000 messages (about 3 hours with `WORKER_REPLICAS=2`, about 1,500 a minute): pick a
-later `ALIENVAULT_PULSE_START_TIMESTAMP` for a quicker start. Order and limits for a full first import: #14.
+later `ALIENVAULT_PULSE_START_TIMESTAMP` for a quicker start.
 
 ```bash
 # 1. for cve/otx/virustotal: create its key file first
@@ -91,6 +91,36 @@ sudo docker compose -f deploy/docker-compose.yml up -d
 # 3. watch it: Integrations > Deployed in OpenCTI, or its log
 sudo docker compose -f deploy/docker-compose.yml logs --tail 50 connector-otx
 ```
+
+### Order and limits for a full first import (#14)
+
+Done on the production PC (2026-11-22 to 2026-11-29, `WORKER_REPLICAS=3`, about 2,300-3,000
+messages a minute). Turn on the next one only when the previous one's queue is 0 (the settings
+page's Health tab, queues card):
+
+| # | Profile | First import on prod | Limit |
+|---|---|---|---|
+| 1 | `datasets` | 660 objects, seconds | none |
+| 2 | `mitre` | about 29,000 objects, 9-12 minutes | none |
+| 3 | `kev` | about 9,300 messages, 7 minutes | none |
+| 4 | `epss` | nothing queued: one lookup per new CVE (enrichment) | none |
+| 5 | `ransomware` | about 960 messages, 2 minutes | none |
+| 6 | `cve` | the last 30 days, then new ones | `CVE_MAX_DATE_RANGE=30`; the full history is a separate choice (Old CVEs, above) |
+| 7 | `otx` | pulses from the start date | `ALIENVAULT_PULSE_START_TIMESTAMP` |
+| 8 | `nvd-kev` | details for KEV CVEs that lack them | `NVD_EXPLOIT_FIRST_RUN_DAYS` |
+| 9 | `virustotal` | nothing: runs only when someone asks for an enrichment | none |
+
+**It is done** when every queue is 0 and each connector's runs in OpenCTI (Integrations >
+Deployed, the connector, its works) end *complete* with no errors. Count imported objects as an
+administrator: the monitor's and connectors' own users see only what they need, so their counts
+are lower (MITRE showed 15 attack patterns to the monitor user, 1,547 to others).
+
+**Run a connector's import again** (for example a first import that was cut short): reset its
+state in OpenCTI (Integrations > Deployed, the connector, *Reset the connector state*), then
+`sudo docker compose -f deploy/docker-compose.yml restart connector-<profile>`. It imports
+everything again; existing objects are updated, not duplicated. MITRE downloads its files from
+GitHub without a time limit: if its run stays *in progress* with an empty queue and no CPU, the
+download stalled; restart it (its state is still empty, so it starts over).
 
 Turn one off: remove its profile, then
 `sudo docker compose -f deploy/docker-compose.yml up -d --remove-orphans`.
