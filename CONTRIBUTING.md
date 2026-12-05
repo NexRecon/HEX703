@@ -43,6 +43,8 @@ Then start the stack with [docs/runbook.md](docs/runbook.md).
    (`redis:8.10.3@sha256:…`, #249). When you change its version, take the new digest with
    `sudo docker pull <image>:<version>` and `sudo docker image inspect -f '{{index .RepoDigests 0}}' <image>:<version>`.
    OpenCTI's own images stay on `${OPENCTI_VERSION}` only: the one-click update changes that tag.
+   CI fails a new version that keeps the old digest, and an image without one
+   (`.github/scripts/image-digests.sh`, #317): Docker would keep running the old build.
 5. Push and open a PR: fill the template, include `Closes #<issue#>`.
 6. `/hexchecker` reviews and squash-merges what passes (AGENTS.md §5); fix its comments in new commits.
 
