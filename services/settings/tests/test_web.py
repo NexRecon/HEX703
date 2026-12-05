@@ -1057,6 +1057,33 @@ def test_save_stores_the_word_and_one_report_as_the_signed_in_user(setup_server,
         port, "GET", "/search?q=corp.example", cookie=cookie)[2]  # fmt: skip
 
 
+def test_a_save_shows_its_real_total_at_once_and_the_tab_follows_it_by_itself(  # #183
+    setup_server, monkeypatch
+):
+    port, _ = search_server(setup_server, monkeypatch)
+    go = threading.Event()
+
+    def save(api, key, search, reveal, job, keep_going, plan=None):
+        assert plan is not None and job["total"] == plan[1] == 25  # known before the work
+        go.wait(10)
+        job["done"] = 25
+
+    monkeypatch.setattr(web, "save_search", save)
+    cookie, csrf, _ = sign_in(port, ADMIN)
+    call(port, "POST", "/search/save", {"csrf": csrf, "q": "corp.example"}, cookie)
+    page = call(port, "GET", "/search", cookie=cookie)[2]
+    assert "0 of 25 so far. This page follows it by itself." in page
+    assert '<meta http-equiv="refresh" content="10;url=/search">' in page
+    go.set()
+    assert wait_for(lambda: "Saved to OpenCTI" in call(port, "GET", "/search", cookie=cookie)[2])
+    assert 'http-equiv="refresh"' not in call(port, "GET", "/search", cookie=cookie)[2]
+    monkeypatch.setattr(web.leakradar, "dark_web_search", lambda *a, **k: {"items": [], "total": 0})
+    call(port, "POST", "/search/save", {"csrf": csrf, "q": "nothing.example"}, cookie)
+    page = call(port, "GET", "/search", cookie=cookie)[2]  # refused at once, nothing started
+    assert "nothing.example in the background" not in page and 'http-equiv="refresh"' not in page
+    assert "Nothing to save: no dark web posts mention that word." in page
+
+
 def test_save_search_takes_the_chosen_number_page_by_page_one_report_per_post(monkeypatch):
     def post(n, **kw):
         return {**FOUND["items"][0], "id": f"p{n}", **kw}
@@ -1815,7 +1842,7 @@ def test_a_save_that_did_not_finish_says_how_far_it_got(
     port, _ = search_server(setup_server, monkeypatch)
     state = setup_server[1].parent
 
-    def save(api, key, search, reveal, job, keep_going):
+    def save(api, key, search, reveal, job, keep_going, plan=None):
         if how != "nothing":
             job.update(done=100, total=250, lost=2)
         if how == "crash":
@@ -1828,14 +1855,14 @@ def test_a_save_that_did_not_finish_says_how_far_it_got(
     assert wait_for(lambda: audit(state)[-1]["action"] == "search.save"
                     and audit(state)[-1]["result"] != "started")  # fmt: skip
     last = audit(state)[-1]
-    counts = "0 of 0 posts, 0" if how == "nothing" else "100 of 250 posts, 2"
+    counts = "0 of 25 posts, 0" if how == "nothing" else "100 of 250 posts, 2"  # total at once
     assert last["result"] == result and last["detail"] == f"{counts} objects not taken {why}"
 
 
 def test_a_finished_save_with_rejected_objects_is_partial(setup_server, monkeypatch):
     port, _ = search_server(setup_server, monkeypatch)
     state = setup_server[1].parent
-    monkeypatch.setattr(web, "save_search", lambda api, key, q, u, job, go: job.update(
+    monkeypatch.setattr(web, "save_search", lambda api, key, q, u, job, go, plan: job.update(
         done=5, total=5, lost=1))  # fmt: skip
     cookie, csrf, _ = sign_in(port, ADMIN)
     call(port, "POST", "/search/save", {"csrf": csrf, "q": "corp.example"}, cookie)
