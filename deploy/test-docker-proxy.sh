@@ -4,7 +4,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 fail() { echo "FAIL: $*" >&2; exit 1; }
-image=$(grep -oE 'tecnativa/docker-socket-proxy:v[0-9.]+' "$here/docker-compose.yml" | sort -u)
+image=$(grep -oE 'tecnativa/docker-socket-proxy:v[0-9.]+(@sha256:[0-9a-f]{64})?' "$here/docker-compose.yml" | sort -u)
 name="hexproxytest$$"
 docker run -d --name "$name" -p 127.0.0.1::2375 -v /var/run/docker.sock:/var/run/docker.sock:ro \
   -v "$here/docker-proxy.cfg:/usr/local/etc/haproxy/haproxy.cfg.template:ro" "$image" >/dev/null

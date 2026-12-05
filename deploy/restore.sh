@@ -61,7 +61,7 @@ else # those backups held the active profiles' volumes only
 fi
 for v in "${listed[@]}"; do
   [ -f "$src/$v.tgz" ] || { echo "missing $v.tgz in $src; nothing was changed" >&2; exit 1; }
-  docker run --rm -v "$src:/b:ro" busybox:1.37.0 tar tzf "/b/$v.tgz" >/dev/null 2>&1 ||
+  docker run --rm -v "$src:/b:ro" busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec tar tzf "/b/$v.tgz" >/dev/null 2>&1 ||
     { echo "$v.tgz in $src is unreadable or truncated; nothing was changed" >&2; exit 1; }
 done
 added=()
@@ -95,13 +95,13 @@ for v in "${volumes[@]}"; do
       docker volume create --label "com.docker.compose.project=$project" \
         --label "com.docker.compose.volume=$v" "${project}_$v" >/dev/null
   fi
-  docker run --rm -v "${project}_$v:/v" -v "$src:/b:ro" busybox:1.37.0 \
+  docker run --rm -v "${project}_$v:/v" -v "$src:/b:ro" busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec \
     sh -c "find /v -mindepth 1 -delete && $untar"
 done
 # LeakRadar spending restarts off: the restored ledger may predate points spent since, so the
 # daily cap could be passed (#218). An admin sets the cap again in Settings > Leaked logins.
 if [[ " ${volumes[*]} " == *" settingsstate "* ]] && docker volume inspect "${project}_settingsstate" >/dev/null 2>&1; then
-  docker run --rm -v "${project}_settingsstate:/v" busybox:1.37.0 sh -c '
+  docker run --rm -v "${project}_settingsstate:/v" busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec sh -c '
     f=/v/leakradar-spend.json
     [ -e "$f" ] || exit 0 # no file: the cap is 0 already
     printf "{\"daily_cap\": 0}" >"$f.new" && chown "$(stat -c %u:%g "$f")" "$f.new" && chmod 600 "$f.new" && mv "$f.new" "$f"'

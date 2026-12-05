@@ -52,7 +52,7 @@ for v in "${volumes[@]}"; do
   # a profile never started has no volume yet: nothing to keep (docker run would create one)
   docker volume inspect "${project}_$v" >/dev/null 2>&1 || { echo "note: no volume $v yet; skipped" >&2; continue; }
   # chmod inside the container: the archive is owned by the container's root, not the caller
-  docker run --rm -v "${project}_$v:/v:ro" -v "$partial:/b" busybox:1.37.0 \
+  docker run --rm -v "${project}_$v:/v:ro" -v "$partial:/b" busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec \
     sh -c "tar czf /b/$v.tgz -C /v . && chmod 600 /b/$v.tgz"
   saved+=("$v")
 done
@@ -79,7 +79,7 @@ told() {
   report=$(jq -nc --arg at "$ts" --arg bytes "$(du -sb "$dir/$ts" | cut -f1)" --argjson seconds "$((SECONDS - started))" \
     --argjson kept "$(find "$dir" -mindepth 1 -maxdepth 1 -type d -name '20*Z' | wc -l)" \
     '{at: ($at | strptime("%Y%m%dT%H%M%SZ") | mktime), bytes: ($bytes | tonumber), seconds: $seconds, kept: $kept}') || return 1
-  timeout -k 5 60 docker run --rm -i -v "${project}_monitorstate:/v" busybox:1.37.0 \
+  timeout -k 5 60 docker run --rm -i -v "${project}_monitorstate:/v" busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec \
     sh -c 'cat >/v/backup.json.new && chmod 644 /v/backup.json.new && mv /v/backup.json.new /v/backup.json' <<<"$report"
 }
 if timeout -k 5 60 docker volume inspect "${project}_monitorstate" >/dev/null 2>&1; then
