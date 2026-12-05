@@ -1,6 +1,7 @@
 import json
 
 import pytest
+import requests
 
 from service_alerting import vitals
 
@@ -41,14 +42,42 @@ def test_cpu_is_the_work_since_the_round_before_and_memory_leaves_out_the_cache(
     assert found["a"]["cpu"] is None and found["b"]["cpu"] == 100.0
 
 
-def test_the_first_refusal_ends_the_round_and_the_next_one_starts_anew():
+def test_one_container_that_cannot_answer_is_skipped_a_time_out_ends_the_round():  # #280
     usage, asked = vitals.Usage(), []
 
-    def refuse(url):
+    def gone_then_ok(url):
         asked.append(url)
-        raise RuntimeError("403")
+        if "/1/" in url:
+            raise requests.HTTPError("404: stopped since the list")
+        return stats(0, 1000)
 
-    assert usage.read(refuse, "http://d", [one("a", "1"), one("b", "2")]) == {} and len(asked) == 1
+    found = usage.read(gone_then_ok, "http://d", [one("a", "1"), one("b", "2")])
+    assert found == {"b": {"cpu": None, "mem": 100}} and len(asked) == 2  # b still has numbers
+    for stop in (requests.Timeout("slow"), requests.ConnectionError("refused")):
+        asked.clear()
+
+        def fail(url, stop=stop):
+            asked.append(url)
+            raise stop
+
+        assert usage.read(fail, "http://d", [one("a", "1"), one("b", "2")]) == {}
+        assert len(asked) == 1
+
+
+def test_a_round_of_numbers_stops_at_its_deadline():  # #280
+    usage, asked, ticks = vitals.Usage(), [], iter([0, 0, 5, 31, 31])
+
+    def get(url):
+        asked.append(url)
+        return stats(0, 1000)
+
+    listing = [one("a", "1"), one("b", "2"), one("c", "3")]
+    found = usage.read(get, "http://d", listing, clock=lambda: next(ticks), budget=30)
+    assert list(found) == ["a", "b"] and len(asked) == 2
+
+
+def test_numbers_of_another_shape_are_left_out():
+    usage = vitals.Usage()
     for odd in ({}, {"cpu_stats": {}}, [], None):
         assert usage.read(lambda url: odd, "http://d", [one("a", "1")]) == {}  # noqa: B023
     assert usage.before == {}
@@ -115,7 +144,8 @@ def test_alerts_that_stay_unsent_are_counted_and_become_a_problem(tmp_path):
     }
     path.write_text("[]")
     assert waiting.read(path, NOW + 2000) == 0 and waiting.since is None
-    for odd in ("{", "5", '[{"items": 1}]', "[1]"):
+    for odd in ("{", "5", '[{"items": 1}]', "[1]", '[{"items": [], "extra": Infinity}]',
+                "[" * 100_000 + "]" * 100_000):  # fmt: skip  # #280: these must not stop it
         path.write_text(odd)
         assert waiting.read(path, NOW) is None and waiting.problem(None, NOW) == {}
 
@@ -146,3 +176,22 @@ def test_a_restart_keeps_the_week():
     assert vitals.load_hours({"hours": odd}) == [{"at": 1.0, "bad": ["disk"]}]
     for odd in (None, {}, [], {"hours": 5}, {"hours": [1]}, {"hours": [{"at": 1}]}):
         assert vitals.load_hours(odd) == []
+
+
+def test_steady_delivery_is_never_stuck_only_an_oldest_alert_that_stays(tmp_path):  # #280
+    waiting, path = vitals.Waiting(), tmp_path / "outbox.json"
+
+    def box(*items):
+        path.write_text(
+            json.dumps([{"dest": ["telegram", "-1"], "items": [[i, i] for i in items]}])
+        )
+
+    box("a", "b")
+    assert waiting.read(path, NOW) == 2
+    box("b", "c")  # a went out, c came in: as many waiting, but delivery goes on
+    assert waiting.read(path, NOW + 1700) == 2
+    assert waiting.problem(2, NOW + 1900) == {}  # the oldest has waited 200 s, not 1900
+    box("b", "c", "d")  # new ones behind the same oldest do not reset it
+    assert waiting.read(path, NOW + 3500) == 3 and waiting.problem(3, NOW + 3500) == {
+        "outbox": ("health.outbox.stuck", {"n": 3, "minutes": 30})
+    }

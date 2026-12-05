@@ -4,11 +4,15 @@ read is None. Only the backup's age and alerts that stay unsent are problems her
 
 import json
 import math
+import time
 from pathlib import Path
+
+import requests
 
 HOUR = 3600
 WEEK = 168  # hours kept
 STUCK_SECONDS = 1800  # alerts waiting longer than this are not only being gathered
+USAGE_SECONDS = 30  # at most this long for all containers' numbers in one round (#280)
 
 
 class Usage:
@@ -18,18 +22,24 @@ class Usage:
     def __init__(self):
         self.before: dict[str, tuple[int, int]] = {}
 
-    def read(self, get, docker_url: str, listing: list[dict]) -> dict[str, dict]:
-        """{container name: {"cpu", "mem"}}; `get(url)` -> JSON. The first refusal or time-out ends
-        the round: 26 of them would hold up the checks."""
-        found, now = {}, {}
+    def read(self, get, docker_url: str, listing: list[dict], clock=time.monotonic,
+             budget: float = USAGE_SECONDS) -> dict[str, dict]:  # fmt: skip
+        """{container name: {"cpu", "mem"}}; `get(url)` -> JSON. One container that cannot answer
+        (stopped since the list) is left out; a time-out or refusal, or the round's `budget` of
+        seconds used up, ends the round: 26 slow answers would hold up the checks (#280)."""
+        found, now, end = {}, {}, clock() + budget
         for c in listing:
             if c.get("State") != "running" or not c.get("Id"):
                 continue
+            if clock() > end:
+                break
             url = f"{docker_url}/containers/{c['Id']}/stats?stream=false&one-shot=true"
             try:
                 cpu, mem = self._numbers(get(url))
-            except Exception:
+            except (requests.Timeout, requests.ConnectionError):
                 break
+            except Exception:
+                continue
             now[c["Id"]] = cpu
             busy = None
             if (old := self.before.get(c["Id"])) and cpu[1] > old[1] and cpu[0] >= old[0]:
@@ -107,24 +117,31 @@ def backup_problem(last: dict | None, max_hours: int, now: float, running: float
 
 
 class Waiting:
-    """Alerts in alerting's outbox that were not sent yet: how many, and since when."""
+    """Alerts in alerting's outbox that were not sent yet: how many, and since when the oldest of
+    them has waited. A front item that changes means delivery goes on, so steady sending never
+    counts as stuck (#280)."""
 
     def __init__(self):
         self.since: float | None = None
+        self.front = None
 
     def read(self, path: Path, now: float) -> int | None:
-        """Counted only: who they go to and what they say stays where it is."""
+        """Counted only: who they go to and what they say stays where it is (the front items are
+        compared, never kept anywhere else)."""
         try:
             if not path.parent.is_dir():
                 return None
-            if not path.exists():  # nothing was ever queued
-                n = 0
-            else:
-                n = sum(len(d["items"]) + int(d.get("extra", 0))
-                        for d in json.loads(path.read_text()))  # fmt: skip
-        except (OSError, ValueError, KeyError, TypeError):
-            return None
-        self.since = None if not n else now if self.since is None else self.since
+            boxes = json.loads(path.read_text()) if path.exists() else []  # none: nothing queued
+            n = sum(len(d["items"]) + int(d.get("extra", 0)) for d in boxes)
+            front = [d["items"][0] if d["items"] else None for d in boxes]
+        except (OSError, ValueError, KeyError, TypeError, IndexError, OverflowError,
+                RecursionError):  # fmt: skip
+            return None  # a broken file (Infinity, nested too deep) must not stop the monitor
+        if not n:
+            self.since = None
+        elif self.since is None or front != self.front:
+            self.since = now
+        self.front = front
         return n
 
     def problem(self, n: int | None, now: float) -> dict:
