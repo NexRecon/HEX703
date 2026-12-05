@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build every add-on image as compose does and start each compose service that runs one (#205),
-# with no network and no settings: the code must load and reach its own settings check (or its
+# with no network (a server: an internal one, no way out) and no settings: the code must load and reach its own settings check (or its
 # usage text), or answer on its port. Uses deploy/.env.example; needs no secrets. The images stay in
 # the local Docker: the scheduled scan uses them.
 set -euo pipefail
@@ -8,7 +8,8 @@ cd "$(dirname "$0")/../.."
 
 # The compose model, read from a copy: `config` wants every secret file to exist, so empty ones stand in.
 t=$(mktemp -d)
-trap 'rm -rf "$t"' EXIT
+net=hex703-test-images-$$ # the servers' own network, below
+trap 'docker network rm "$net" >/dev/null 2>&1; rm -rf "$t"' EXIT
 mkdir "$t/secrets"
 cp deploy/docker-compose.yml "$t/"
 for f in $(grep -oE 'secrets/[A-Za-z0-9_.-]+' deploy/docker-compose.yml | sort -u); do : >"$t/$f"; done
@@ -35,21 +36,42 @@ assert len(names) > 1, names
 for n in names:
     for m in pkgutil.walk_packages(importlib.import_module(n).__path__, n + "."):
         importlib.import_module(m.name)
-print("imports ok:", *names)'
+print("imports ok:", *names)
+import os
+if os.environ.get("HEX_LOCALES_DIR"):  # i18n.load gives {} for a missing file: say so here (#249)
+    from hex_common import i18n
+    sizes = {lang: len(i18n.load(lang)) for lang in i18n.LANGS}
+    assert all(sizes.values()), f"locales missing from the image: {sizes}"
+    print("locales ok:", sizes)'
 for image in $images; do
   echo "== $image"
-  docker run --rm --network none --entrypoint python "$image" -c "$import_all" || failed=1
+  docker run --rm --pull never --network none --entrypoint python "$image" -c "$import_all" || failed=1
 done
 
+# Servers answer on a network of their own with no way out, asked from a second container:
+# one that listens only on 127.0.0.1 inside (SETTINGS_HOST dropped) fails here (#249).
+docker network create --internal "$net" >/dev/null
+# Any HTTP reply is an answer: settings refuses host names it does not know (#253) with one.
+answers='
+import sys, urllib.error, urllib.request
+try:
+    urllib.request.urlopen(sys.argv[1], timeout=5)
+except urllib.error.HTTPError:
+    pass'
 for s in $services; do
   image=$(jq -r --arg s "$s" '.services[$s].image' <<<"$model")
   port=$(jq -r --arg s "$s" '.services[$s].ports[0].target // empty' <<<"$model")
   mapfile -t cmd < <(jq -r --arg s "$s" '.services[$s].command // [] | .[]' <<<"$model")
-  id=$(docker run -d --network none "$image" "${cmd[@]}")
+  if [ -n "$port" ]; then
+    id=$(docker run -d --pull never --network "$net" --network-alias probe-me "$image" "${cmd[@]}")
+  else
+    id=$(docker run -d --pull never --network none "$image" "${cmd[@]}")
+  fi
   result=FAIL
-  if [ -n "$port" ]; then # a server: it must answer
+  if [ -n "$port" ]; then # a server: it must answer, from outside its container
     for _ in {1..30}; do
-      if docker exec "$id" python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:$port/', timeout=5)" &>/dev/null; then
+      if docker run --rm --pull never --network "$net" --entrypoint python "$image" \
+        -c "$answers" "http://probe-me:$port/" &>/dev/null; then
         result=ok
         break
       fi

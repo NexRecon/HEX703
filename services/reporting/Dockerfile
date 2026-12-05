@@ -1,13 +1,13 @@
 # Built from the repo root (deploy/docker-compose.yml, profile reporting): the service needs
 # the uv workspace (root pyproject.toml, uv.lock, libs/hex_common) and locales/ for its texts.
 # Only the files listed in Dockerfile.dockerignore reach the build; deploy/secrets never does.
-FROM debian:trixie-20261027-slim AS fonts
+FROM debian:trixie-20261027-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4 AS fonts
 # Open fonts (OFL) for Latin and Arabic; only the four files the reports use are kept.
 RUN apt-get update && apt-get install -y --no-install-recommends fonts-noto-core
 
-FROM ghcr.io/astral-sh/uv:0.13.7 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 AS uv
 
-FROM python:3.12.16-slim-trixie
+FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 COPY --from=uv /uv /usr/local/bin/uv
 COPY --from=fonts /usr/share/fonts/truetype/noto/NotoSans-Regular.ttf /usr/share/fonts/truetype/noto/NotoSans-Bold.ttf /usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf /usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf /usr/share/fonts/truetype/noto/
 COPY --from=fonts /usr/share/doc/fonts-noto-core/copyright /usr/share/doc/fonts-noto-core/copyright

@@ -39,6 +39,10 @@ Then start the stack with [docs/runbook.md](docs/runbook.md).
    `checks.yml` builds and starts every add-on image (`.github/scripts/test-images.sh`), runs shellcheck
    on the shell scripts and checks that `pycti` equals `OPENCTI_VERSION`; `scan.yml` looks for known
    vulnerabilities in `uv.lock` and the images weekly and on demand (Actions > scan > Run workflow).
+   Images: a third-party image or Dockerfile base is pinned by version **and** digest
+   (`redis:8.10.3@sha256:…`, #249). When you change its version, take the new digest with
+   `sudo docker pull <image>:<version>` and `sudo docker image inspect -f '{{index .RepoDigests 0}}' <image>:<version>`.
+   OpenCTI's own images stay on `${OPENCTI_VERSION}` only: the one-click update changes that tag.
 5. Push and open a PR: fill the template, include `Closes #<issue#>`.
 6. `/hexchecker` reviews and squash-merges what passes (AGENTS.md §5); fix its comments in new commits.
 

@@ -44,15 +44,23 @@ jobs:
         run: .github/scripts/test-images.sh
       - name: Scan uv.lock and the images
         # On a PR (one that changes this file) findings are shown but do not block; weekly they fail.
-        continue-on-error: ${{ github.event_name == 'pull_request' }}
+        # A scanner that breaks fails everywhere: no result is not a clean result (#249).
+        env:
+          EVENT: ${{ github.event_name }}
         run: |
           images=$(docker compose -f deploy/docker-compose.yml --env-file deploy/.env.example --profile '*' config --images |
             grep '^hex703/' | sort -u)
-          failed=0
+          failed=0 broken=0
           for target in file:uv.lock ${images//hex703\//docker:hex703/}; do
             rc=0
             "$RUNNER_TEMP/grype/grype" "$target" --only-fixed --fail-on high >out.txt 2>err.txt || rc=$?
             { echo "### $target (exit $rc)"; echo '```'; cat out.txt; tail -5 err.txt; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
-            [ "$rc" -eq 0 ] || failed=1
+            if [ "$rc" -ne 0 ] && grep -q 'severity threshold' err.txt; then
+              failed=1 # findings
+            elif [ "$rc" -ne 0 ]; then
+              echo "::error::grype could not scan $target (exit $rc)"
+              broken=1
+            fi
           done
-          exit "$failed"
+          [ "$broken" = 0 ] || exit 1
+          [ "$EVENT" = pull_request ] || exit "$failed"

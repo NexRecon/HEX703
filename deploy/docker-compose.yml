@@ -34,7 +34,7 @@ services:
   # connectors' key files (*.env) are created by hand with the real value only, never a
   # placeholder (docs/connectors.md). Prints only file names, never values.
   secrets-check:
-    image: busybox:1.37.0
+    image: busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
     logging: *logging
     labels: { hex703.monitor: "off" } # ends by design; the stack monitor (#21) skips it
     volumes:
@@ -42,7 +42,7 @@ services:
     command: ["sh", "-c", "grep -l CHANGE_ME /secrets/*.env; rc=$$?; if [ $$rc -eq 0 ]; then echo 'placeholder secrets above: fill them in' >&2; exit 1; elif [ $$rc -ne 1 ]; then echo 'cannot read /secrets' >&2; exit 2; fi"]
 
   redis:
-    image: redis:8.10.3
+    image: redis:8.10.3@sha256:1f88291b4c57bdf249f02eb085a8669889b2d2954e91d4de5118a5da6b78dd53
     logging: *logging
     restart: always
     networks: [stores] # only OpenCTI (and the monitor) reach the data stores (#196)
@@ -56,7 +56,7 @@ services:
       retries: 3
 
   elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.21
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.21@sha256:cbf5cd6cfe5532a9c02d510c66d238bf329cd51fe3d57170a2a880aca7d47419
     logging: *logging
     restart: always
     networks: [stores] # security is off: only OpenCTI and the monitor's health check reach it (#196)
@@ -84,7 +84,7 @@ services:
       retries: 50
 
   minio:
-    image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z
+    image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
     logging: *logging
     restart: always
     networks: [stores] # (#196)
@@ -100,7 +100,7 @@ services:
       retries: 3
 
   rabbitmq:
-    image: rabbitmq:4.3.7-management
+    image: rabbitmq:4.3.7-management@sha256:8e913a7748f808be4ce117c3df11817935775bcd83934d4de92441a7e93e9899
     logging: *logging
     restart: always
     env_file: secrets/rabbitmq.env
@@ -434,7 +434,7 @@ services:
         condition: service_healthy
 
   docker-proxy: # Docker API for the monitor (#21): the container list and their CPU and memory (#250), nothing else
-    image: tecnativa/docker-socket-proxy:v0.5.0
+    image: tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
     profiles: [monitor]
     logging: *logging
     restart: always
@@ -559,7 +559,7 @@ services:
         condition: service_started
 
   restart-proxy: # Docker API for the settings page (#117): restart alerting, monitor or connector-leakradar, nothing else
-    image: tecnativa/docker-socket-proxy:v0.5.0
+    image: tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
     profiles: [settings]
     logging: *logging
     restart: always
@@ -569,7 +569,7 @@ services:
     networks: [restartapi] # only the settings page can reach it
 
   tls-proxy: # HTTPS in front of OpenCTI and the settings page (#20), off by default (docs/setup.md, HTTPS)
-    image: caddy:2.11.9-alpine
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     profiles: [tls]
     logging: *logging
     restart: always
