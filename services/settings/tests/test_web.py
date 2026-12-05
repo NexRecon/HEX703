@@ -1327,6 +1327,26 @@ def test_the_upgrade_tab_shows_a_running_or_failed_update_and_refuses_a_second(s
     call(port, "POST", "/upgrade/run", {"csrf": csrf}, cookie)
     assert not (up / "request" / "request").exists()
     assert "No newer HEX703 code is ready" in call(port, "GET", "/upgrade", cookie=cookie)[2]
+
+    # #229: "running" with nothing written for longer than any step takes: the job was killed
+    def stamp(hours):
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - hours * 3600))
+
+    status(up, running="7.1.0", state="running", step="build our images", updated=stamp(1),
+           release=SHA_A)  # fmt: skip
+    assert 'class="headline run">Updating now: build our images.' in call(
+        port, "GET", "/upgrade", cookie=cookie)[2]  # fmt: skip
+    status(up, running="7.1.0", state="running", step="build our images", updated=stamp(7),
+           release=SHA_A, ready=True)  # fmt: skip
+    page = call(port, "GET", "/upgrade", cookie=cookie)[2]
+    assert 'class="headline bad">The update may have stopped: no news since' in page
+    assert "during: build our images." in page and "deploy/upgrade/state/upgrade.log" in page
+    head = page.split('class="page-head"')[1].split('class="pair"')[0]
+    assert 'action="/upgrade/check"' in head and 'action="/upgrade/run"' not in head
+    call(port, "POST", "/upgrade/run", {"csrf": csrf}, cookie)
+    assert not (up / "request" / "request").exists()  # still no second update meanwhile
+    status(up, running="7.1.0", state="running", step="x", updated="not a time", release=SHA_A)
+    assert 'class="headline run">Updating now' in call(port, "GET", "/upgrade", cookie=cookie)[2]
     status(up, running="7.2.0", tested="7.2.0", state="failed", step="build our images",
            result="see deploy/upgrade/state/upgrade.log", release=SHA_A,
            ready=False)  # fmt: skip

@@ -1018,6 +1018,14 @@ def update_ready(st: dict) -> bool:
             and st.get("state") != "running")  # fmt: skip
 
 
+def _age(stamp) -> float:
+    """Seconds since an ISO time the server's job wrote; 0 when there is none to trust."""
+    try:
+        return time.time() - datetime.fromisoformat(stamp).timestamp()
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def upgrade_card(upgrade_dir: str, hidden: str, tx) -> tuple[str, str]:
     """Check for updates and one-click update (#172). The page only writes a request; the
     server's job does the upgrade, so this shows what it reports: the state as the page's
@@ -1045,7 +1053,10 @@ def upgrade_card(upgrade_dir: str, hidden: str, tx) -> tuple[str, str]:
         if tested and newest > max(tested, _version(st["running"]) or ()):  # flagged (#294)
             cls, line = "run", tx("settings.upgrade.behind", version=st["newest"])
             hints.append(tx("settings.upgrade.untested"))
-    if state == "running":  # nothing to start while it runs
+    if state == "running" and _age(st.get("updated")) > STUCK:  # killed: nobody wrote since (#229)
+        cls, line = "bad", tx("settings.upgrade.state.stale", step=step, when=st["updated"])
+        hints, action, state = [tx("settings.upgrade.state.stale_help")], "", "stale"
+    elif state == "running":  # nothing to start while it runs
         cls, line, hints, action = "run", tx("settings.upgrade.state.running", step=step), [], ""
     elif state == "failed":
         hints.insert(0, line)
