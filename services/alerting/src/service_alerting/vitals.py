@@ -122,8 +122,8 @@ class Waiting:
     counts as stuck (#280)."""
 
     def __init__(self):
-        self.since: float | None = None
-        self.front = None
+        self.since: float | None = None  # when the longest-waiting front item was first seen
+        self.fronts: dict[str, tuple] = {}  # destination -> (its front item, first seen)
 
     def read(self, path: Path, now: float) -> int | None:
         """Counted only: who they go to and what they say stays where it is (the front items are
@@ -133,15 +133,16 @@ class Waiting:
                 return None
             boxes = json.loads(path.read_text()) if path.exists() else []  # none: nothing queued
             n = sum(len(d["items"]) + int(d.get("extra", 0)) for d in boxes)
-            front = [d["items"][0] if d["items"] else None for d in boxes]
+            front = {json.dumps(d["dest"]): d["items"][0] for d in boxes if d["items"]}
         except (OSError, ValueError, KeyError, TypeError, IndexError, OverflowError,
                 RecursionError):  # fmt: skip
             return None  # a broken file (Infinity, nested too deep) must not stop the monitor
-        if not n:
-            self.since = None
-        elif self.since is None or front != self.front:
-            self.since = now
-        self.front = front
+        # each destination on its own: one that delivers must not hide one that is stuck
+        old = self.fronts
+        self.fronts = {
+            k: old[k] if k in old and old[k][0] == v else (v, now) for k, v in front.items()
+        }
+        self.since = min((t for _, t in self.fronts.values()), default=now if n else None)
         return n
 
     def problem(self, n: int | None, now: float) -> dict:

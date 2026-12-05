@@ -195,3 +195,20 @@ def test_steady_delivery_is_never_stuck_only_an_oldest_alert_that_stays(tmp_path
     assert waiting.read(path, NOW + 3500) == 3 and waiting.problem(3, NOW + 3500) == {
         "outbox": ("health.outbox.stuck", {"n": 3, "minutes": 30})
     }
+
+
+def test_one_destination_that_delivers_does_not_hide_one_that_is_stuck(tmp_path):  # #280
+    waiting, path = vitals.Waiting(), tmp_path / "outbox.json"
+
+    def boxes(stuck, moving):
+        one = {"dest": ["telegram", "-1"], "items": [[stuck, stuck]]}
+        two = {"dest": ["telegram", "-2"], "items": [[moving, moving]]}
+        path.write_text(json.dumps([one, two]))
+
+    boxes("s", "a")
+    waiting.read(path, NOW)
+    boxes("s", "b")  # -2 delivers, -1 does not
+    n = waiting.read(path, NOW + 1800)
+    assert waiting.problem(n, NOW + 1800) == {
+        "outbox": ("health.outbox.stuck", {"n": 2, "minutes": 30})
+    }
